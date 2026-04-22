@@ -1,0 +1,98 @@
+---
+kind: section
+title: "isinstance and virtual subclasses"
+order: 7
+moduleSlug: "14-inheritance-mro"
+---
+
+Everything so far has required an actual subclass relationship — you write `class Deck(Sequence):` and Python wires it in. But Python lets you declare that a class is "a kind of" another class **without inheritance**, via two mechanisms: `register` and `__subclasshook__`. Both make `isinstance(x, Cls)` return `True` for objects that weren't declared as subclasses. This is how Python bridges duck typing and explicit interfaces.
+
+**`ABC.register(cls)` — retroactive subclass declaration.**
+
+```python
+from abc import ABC
+
+class MyProtocol(ABC):
+    pass
+
+MyProtocol.register(tuple)
+
+>>> isinstance((1, 2, 3), MyProtocol)
+True
+>>> issubclass(tuple, MyProtocol)
+True
+```
+
+`tuple` doesn't inherit from `MyProtocol`. There's no `class tuple(MyProtocol):` anywhere — `tuple` is a built-in, you can't modify it. But after `register`, Python's `isinstance`/`issubclass` machinery agrees that every `tuple` counts as a `MyProtocol`. This is how the standard library asserts that, for instance, `str` is a `collections.abc.Sequence` even though `str` was defined long before the ABCs existed:
+
+```python
+>>> from collections.abc import Sequence
+>>> isinstance("hello", Sequence)
+True
+>>> Sequence in type("hello").__mro__
+False
+```
+
+The `isinstance` check succeeds, but `Sequence` isn't in `str.__mro__` — it was registered post-hoc, not inherited. `register` creates a *virtual* subclass relationship: it affects type checks but not attribute lookup. A virtually-registered class does **not** inherit any mixin methods from the ABC. If you need the mixin methods, you have to actually subclass, not register.
+
+Use `register` when:
+
+- You want to assert "this existing third-party type implements my protocol" and your code checks `isinstance`.
+- You can't modify the class declaration (it's a built-in, it's generated code, it's in a dependency).
+
+Don't use `register` when you could simply inherit — inheritance is clearer, and you get the mixin methods.
+
+**`__subclasshook__` — structural subclass checks.**
+
+You can also make an ABC decide on its own whether a class "counts," based on that class's structure, by overriding `__subclasshook__`:
+
+```python
+from abc import ABC, ABCMeta, abstractmethod
+
+class Drawable(ABC):
+    @abstractmethod
+    def draw(self): ...
+
+    @classmethod
+    def __subclasshook__(cls, C):
+        if cls is Drawable:
+            if any("draw" in B.__dict__ for B in C.__mro__):
+                return True
+        return NotImplemented
+
+class Circle:
+    def draw(self): return "O"
+
+>>> issubclass(Circle, Drawable)
+True
+>>> isinstance(Circle(), Drawable)
+True
+```
+
+`Circle` doesn't inherit from `Drawable` and wasn't `register`ed. But `Drawable.__subclasshook__` says "if the candidate has a `draw` method anywhere in its MRO, it counts." Returning `NotImplemented` defers to the normal check (which falls through to `False` here, unless inheritance or `register` says otherwise).
+
+This is how `collections.abc.Iterable` is defined — it checks whether the candidate class has `__iter__`. So any class with an `__iter__` method is an `Iterable` as far as `isinstance` is concerned, even if it doesn't inherit from `Iterable`.
+
+**Trade-offs vs `typing.Protocol`.** The modern alternative — `typing.Protocol` — covers much of the same ground and plays better with static type checkers:
+
+```python
+from typing import Protocol, runtime_checkable
+
+@runtime_checkable
+class Drawable(Protocol):
+    def draw(self) -> str: ...
+```
+
+With `@runtime_checkable`, `isinstance(x, Drawable)` works too, and mypy/pyright can verify protocol conformance at type-check time without any runtime registration. The comparison:
+
+- **ABCs with `__subclasshook__`**: runtime-only. Full control over what counts. Can carry mixin methods when inherited. Older, more entrenched in the standard library.
+- **`typing.Protocol`**: structural. Integrates with static type checkers. `@runtime_checkable` gives you the `isinstance` behavior too, but the check is "does it have the named attributes," not "do those attributes have the right signatures" — the static checker catches that.
+- **`register`**: blunt instrument. Use when you can't modify the class and just want to assert conformance.
+
+In new code, prefer `typing.Protocol` for interface declarations — especially if you use a type checker. Reach for `abc.ABC` when you want *mixin methods* (like `collections.abc.Sequence` hands you `index` and `count` for free), or when the standard library is already using ABCs and you want to slot in.
+
+> **Note:** `isinstance` and `issubclass` cost more on ABCs with a `__subclasshook__` than on normal classes — they run your hook code every time (with a small cache). If you're doing a tight loop of isinstance checks against an ABC with a structural hook, measure. For ordinary code paths it doesn't matter.
+
+### What's next
+
+Module 15 is **Descriptors and Properties** — the protocol behind `@property`, `classmethod`, `staticmethod`, and every "how does Python know when I access this attribute" question. Module 11 introduced the lookup rules; this module made inheritance walk a real MRO; next you'll see how attribute access itself is actually dispatched through descriptor methods on class objects, and how to write your own for field validation, typed attributes, caching, and the rest. `@property` stops being magic once you've written your own descriptor once.

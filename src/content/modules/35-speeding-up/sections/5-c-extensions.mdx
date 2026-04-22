@@ -1,0 +1,41 @@
+---
+kind: section
+title: "Writing C extensions (briefly)"
+order: 5
+moduleSlug: "35-speeding-up"
+---
+
+Sometimes the speed you need is already implemented in a C library, and what you need is a bridge to call it from Python. Or you want to write the hot kernel in a language you know — C, C++, Rust — and expose it as a Python function. A short tour of the options, from least work to most.
+
+**`ctypes` — calling existing C libraries from the stdlib.** `ctypes` is included in Python, and it lets you load a shared library and call its functions directly:
+
+```python
+import ctypes
+libm = ctypes.CDLL("libm.so.6")   # or "msvcrt" on Windows
+libm.cos.restype = ctypes.c_double
+libm.cos.argtypes = [ctypes.c_double]
+print(libm.cos(1.0))  # 0.5403023058681398
+```
+
+You declare the function's signature (`argtypes`, `restype`) so `ctypes` can marshal Python values into C types and back. It works for any exported symbol in any shared library, on any platform Python runs on. It's slow per-call (the marshalling has meaningful overhead), but for calling into a library that does substantial work per call, it's fine. Use `ctypes` when you need to use an existing library and don't want to write any C yourself.
+
+**`cffi` — friendlier, third-party.** `cffi` has the same goal as `ctypes` but a nicer interface. You paste C header declarations into a Python string, `cffi` parses them, and you get typed proxy objects instead of hand-written `argtypes`. It also has two modes: "ABI mode" (`ctypes`-style, runtime marshalling, no build step) and "API mode" (generates and compiles a small shim, faster calls, requires a build step). For any C-binding project lasting more than a day, `cffi` is usually the better ergonomic choice; PyPy also handles it better than `ctypes`.
+
+**Writing a C extension by hand.** The actual CPython C API — the one documented at [docs.python.org/3/extending](https://docs.python.org/3/extending/) — lets you write the extension yourself in C. You write a `.c` file with `PyObject*` everywhere, implement `PyInit_modulename`, compile it against `Python.h`, and ship the resulting `.so`. This is the lowest level; it gives you full control and the fastest calls, but it is tedious and easy to get wrong (reference counting bugs are subtle and common). Almost nobody writes raw C extensions for new projects — they use Cython, `pybind11` (for C++), or `PyO3` (for Rust) as a generator. But the C API is what all of those tools ultimately produce, and it's worth knowing the layer exists.
+
+**`PyO3` + `maturin` — Rust.** If Rust is in your stack, `PyO3` is the current state of the art. You write a Rust function, annotate it with `#[pyfunction]`, and `maturin build` produces a wheel. The result is a Python-importable library whose hot code runs at native Rust speed, with Rust's memory safety, and whose calls from Python are as cheap as Cython's. Several performance-critical new libraries — `polars`, `pydantic v2`, `ruff` — are Rust with PyO3 bindings.
+
+The table of when to reach for each:
+
+| Situation | Tool |
+|---|---|
+| Call one function in an existing `.so` you didn't build | `ctypes` |
+| Heavy binding to an existing C library | `cffi` |
+| Small C extension, already know Cython | Cython |
+| New hot-path code, already know C++ | `pybind11` |
+| New hot-path code, already know Rust | `PyO3` + `maturin` |
+| Raw CPython C API | almost never — use a generator |
+
+The common thread is that all of these produce a CPython extension module, which means none of them help under PyPy as much as they help under CPython (recall the `cpyext` penalty from the previous section). That's the tradeoff space: bind to native code and enjoy C-speed hot paths under CPython, or stay in pure Python and consider PyPy as an alternative path to speed.
+
+> **Note:** If you find yourself choosing between "add a Rust crate" and "add a numba decorator," pick numba. The Rust option is superior for library authors shipping to users who shouldn't need a Rust toolchain; for a one-off speedup in an application you control, numba is less complexity. Reach for Rust/C++/Cython when you're committing to maintain the fast code as a real artifact.

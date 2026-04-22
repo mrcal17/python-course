@@ -1,0 +1,58 @@
+---
+kind: section
+title: "map vs submit"
+order: 4
+moduleSlug: "26-concurrent-futures"
+---
+
+The two common patterns for dispatching work look very similar on the surface and differ in exactly one place: what order you get results back.
+
+```python
+# Pattern A: map — results in input order.
+with ThreadPoolExecutor() as executor:
+    for result in executor.map(process, items):
+        handle(result)
+
+# Pattern B: submit + as_completed — results in finish order.
+with ThreadPoolExecutor() as executor:
+    futures = [executor.submit(process, item) for item in items]
+    for future in as_completed(futures):
+        handle(future.result())
+```
+
+Both schedule the same work on the same pool. Both run tasks in parallel. The difference is the consumption side.
+
+### `map` — input order, simpler code
+
+`executor.map(fn, iterable)` blocks when you try to read position `i` of the output until that position's task is done. Tasks for later positions can and do run in parallel, but the iterator yields them *in the input order*. If the first item is the slowest one in the batch, the iterator stalls on it while everything else finishes behind it.
+
+This is exactly what you want when:
+
+- The output is going to be re-associated with the input (you want a parallel list comprehension).
+- Tasks are roughly uniform in cost, so input order is basically finish order anyway.
+- The downstream code consumes results sequentially and doesn't care about overlap.
+
+`executor.map` also supports a `timeout` argument (per-item, applied when you fetch that item — not overall), and a `chunksize` argument (meaningful for `ProcessPoolExecutor`: it batches items per worker to amortize IPC overhead; has no effect on `ThreadPoolExecutor`).
+
+```python
+with ProcessPoolExecutor() as executor:
+    # chunksize=100 means each worker gets a batch of 100 items at a time.
+    results = list(executor.map(compute, items, chunksize=100))
+```
+
+### `submit` + `as_completed` — finish order, more control
+
+The manual pattern gives you finish order and access to the individual `Future` objects. That's worth it when:
+
+- Tasks have **very different durations** and you want to start processing the fast ones without waiting for the slow ones.
+- You need **per-task error handling**: wrap each `future.result()` in its own `try`/`except`, decide per task whether to retry, cancel others, etc.
+- You need to **react to the first winner** — use `wait(..., return_when=FIRST_COMPLETED)` or just `next(as_completed(futures))`.
+- You want to **cancel the pending ones** based on what comes back from the first few.
+
+The price is more code. You're explicitly tracking futures, explicitly mapping them back to their inputs if you need that association, and explicitly calling `.result()` inside try/except for each one.
+
+### A small taste of the difference
+
+Imagine a list of URLs where most respond in 50ms and one hangs for 10 seconds. With `map`, if that slow URL is first, you wait 10 seconds before seeing any output. With `as_completed`, you see 99 results stream back in the first second and then the slow one arrives at the end. Same pool, same work — different user experience entirely.
+
+> **Heuristic.** Reach for `map` first. If you notice yourself wanting the individual futures — for timeouts, for per-task error handling, for "process as they finish" — switch to `submit` + `as_completed`. Don't complicate a simple parallel map if you don't need to.

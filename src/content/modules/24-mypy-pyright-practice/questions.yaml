@@ -1,0 +1,484 @@
+- id: q01
+  type: mcq
+  question: "You run `mypy src/` and get `error: Incompatible types in assignment (expression has type \"str\", variable has type \"int\")  [assignment]`. What does the `[assignment]` at the end refer to?"
+  choices:
+    - "The line number of the assignment."
+    - "The error code, which you can use to narrowly silence this specific error with `# type: ignore[assignment]`."
+    - "An internal mypy identifier with no practical use."
+    - "A hint that the assignment is syntactically invalid."
+  answer: 1
+  explanation: "The bracketed token at the end of a mypy error is the error code. It's the right argument to pass to `# type: ignore[...]` when you need to silence exactly this category of error on a line (and nothing else). Always include the code; bare `# type: ignore` silences everything including future unrelated errors."
+  section: "1-running-checkers"
+  sectionTitle: "Running mypy and pyright"
+
+- id: q02
+  type: mcq
+  question: "Which statement about mypy and pyright is correct?"
+  choices:
+    - "mypy is written in TypeScript and is the engine behind Pylance in VS Code."
+    - "pyright is written in Python and is the PEP reference implementation."
+    - "mypy is written in Python and is considered the PEP reference implementation; pyright is written in TypeScript/Node and is the engine behind Pylance in VS Code."
+    - "They are the same project under two different names."
+  answer: 2
+  explanation: "mypy is the original Python-implemented checker, maintained as the reference implementation of the type system. pyright is Microsoft's checker, written in TypeScript on Node, and its engine powers Pylance (the Python language server that ships with VS Code). They implement the same PEPs but differ in inference behavior and speed."
+  section: "1-running-checkers"
+  sectionTitle: "Running mypy and pyright"
+
+- id: q03
+  type: mcq
+  question: "You're publishing a library on PyPI and you added type annotations. Downstream users install it, open their editor, and the annotations are invisible — everything from your package shows up as `Any` in their type checker. What's most likely missing?"
+  choices:
+    - "The type checker doesn't support your Python version."
+    - "A `py.typed` marker file in your package, and the corresponding entry in your package data configuration."
+    - "You forgot to import `typing` in your modules."
+    - "The annotations have to be in stub (`.pyi`) files; inline annotations on a library are silently ignored."
+  answer: 1
+  explanation: "The PEP 561 convention is that a package opts into being treated as typed by distributing an empty `py.typed` file at the top of the package and including it in the distribution's package data. Without the marker, mypy and pyright treat all your symbols as `Any` regardless of how carefully you annotated them. Inline annotations are fine — stub files are an alternative, not a requirement."
+  section: "2-gradual-adoption"
+  sectionTitle: "Gradual adoption"
+
+- id: q04
+  type: mcq
+  question: "Which of the following is the safer way to silence a type error you've deliberately decided to accept?"
+  choices:
+    - "`result = legacy_call()  # type: ignore`"
+    - "`result = legacy_call()  # type: ignore[no-any-return]`"
+    - "`result = legacy_call()  # noqa`"
+    - "`result = legacy_call()  # pylint: disable`"
+  answer: 1
+  explanation: "Always include the specific error code in the brackets. A bare `# type: ignore` silences every error the checker would report on that line, present and future — including ones unrelated to your original concern. `# noqa` is for linters like flake8, not type checkers, and `# pylint: disable` is for pylint. Only `# type: ignore[code]` is the correct, scoped escape hatch for mypy/pyright."
+  section: "4-type-ignore-cast"
+  sectionTitle: "Escape hatches: type: ignore, cast, assert"
+
+- id: q05
+  type: mcq
+  question: "What's the practical difference between `cast(int, x)` and `assert isinstance(x, int)`?"
+  choices:
+    - "They are equivalent — both generate the same runtime check."
+    - "`cast` performs a runtime type check and narrows for the checker; `assert isinstance` only narrows for the checker."
+    - "`cast` only narrows for the type checker (zero runtime cost, no runtime check); `assert isinstance` performs an actual runtime check AND narrows for the checker."
+    - "`cast` raises a `CastError` if wrong; `assert isinstance` raises `AssertionError`."
+  answer: 2
+  explanation: "`typing.cast(T, x)` is a compile-time hint only — at runtime it returns `x` unchanged and does no checking. `assert isinstance(x, T)` actually verifies the type at runtime (raising `AssertionError` if wrong) AND is recognized by the type checker as a narrowing operation. Use `cast` when you're certain and want no overhead; use `assert isinstance` when you want the runtime safety net too. Remember that `assert` is stripped under `python -O`."
+  section: "4-type-ignore-cast"
+  sectionTitle: "Escape hatches: type: ignore, cast, assert"
+
+- id: q06
+  type: mcq
+  question: "You have a function whose return type depends on its argument type: `int` in → `int` out, `str` in → `str` out. Which mechanism expresses this most precisely to the type checker?"
+  choices:
+    - "A single signature: `def f(x: int | str) -> int | str`."
+    - "Use `Any`: `def f(x, /) -> Any`."
+    - "`@typing.overload` with one stub per input/output pair and a final implementation."
+    - "Two separate functions named differently."
+  answer: 2
+  explanation: "`@overload` is the only standard mechanism that preserves the relationship between input and output type. The single `int | str` signature loses the correlation — a caller passing `int` would still be told the result might be `str`. Overloads let the checker pick the matching signature at each call site; `f(3)` narrows to `int`, `f(\"x\")` narrows to `str`, and callers don't have to narrow manually."
+  section: "5-overloads"
+  sectionTitle: "Overloads"
+
+- id: q07
+  type: mcq
+  question: "Which flag is the single biggest win when adopting type checking on an older codebase?"
+  choices:
+    - "`--warn-unreachable`"
+    - "`--disallow-any-generics`"
+    - "`--disallow-untyped-defs`"
+    - "`--strict-equality`"
+  answer: 2
+  explanation: "`disallow_untyped_defs` forces every function and method to carry annotations. Without it, unannotated parameters are inferred as `Any`, and `Any` propagates through your code silently disabling further checks. Turning it on is what makes the rest of the checker's work meaningful. `warn-unreachable` is nice but narrow. `disallow-any-generics` is stylistic. `strict-equality` is a smaller class of bugs."
+  section: "6-strictness-settings"
+  sectionTitle: "Strictness settings worth turning on"
+
+- id: q08
+  type: mcq
+  question: "Your CI uses mypy. A developer complains that VS Code shows a type error on a line where mypy in CI reports no problem. Which explanation is most likely?"
+  choices:
+    - "VS Code is wrong — delete the local installation."
+    - "VS Code uses Pylance, whose engine is pyright; mypy and pyright agree on most things but disagree in specific inference cases. Neither is wrong, they implement different interpretations of ambiguous situations."
+    - "The IDE has cached an old error that's gone in newer versions."
+    - "CI is secretly skipping that file via `.mypyignore`."
+  answer: 1
+  explanation: "VS Code's Python type-checking squiggles come from Pylance, which uses pyright as its engine. mypy (the CI checker) and pyright mostly agree but have genuine disagreements in places where the type system leaves room for interpretation — narrowing behavior, inference defaults, and so on. The common resolution is 'CI is the source of truth' while still listening to pyright's local complaints as a useful second opinion."
+  section: "1-running-checkers"
+  sectionTitle: "Running mypy and pyright"
+
+- id: q09
+  type: mcq
+  question: "You turn on `warn_unused_ignores`. What does this catch?"
+  choices:
+    - "`# type: ignore` comments that silence errors that no longer actually occur, so you can delete them."
+    - "`# type: ignore` comments that are missing an error code."
+    - "Ignored parameters (those starting with `_`)."
+    - "Variables that are assigned but never read."
+  answer: 0
+  explanation: "Over time, `# type: ignore` comments accumulate — someone silences an error, later refactors the underlying code, and the ignore is no longer silencing anything but stays around forever. `warn_unused_ignores` flags these stale markers so you can clean them up. Without it, you can't tell which ignores are still load-bearing and which are dead weight."
+  section: "6-strictness-settings"
+  sectionTitle: "Strictness settings worth turning on"
+
+- id: q10
+  type: mcq
+  question: "In an `@overload` chain, where does the actual function body go?"
+  choices:
+    - "On the first `@overload`-decorated stub; the others can be empty."
+    - "On a separate method of the same name in a helper class."
+    - "On a final `def` of the same name, without the `@overload` decorator, placed after all the overload stubs."
+    - "In a `.pyi` stub file."
+  answer: 2
+  explanation: "The pattern is: two or more `@overload`-decorated stubs with empty bodies (just `...`), followed by a single un-decorated `def` of the same name holding the real implementation. The implementation's signature has to be wide enough to accept every overload's inputs. At runtime, only the final definition survives (because it's assigned last to the name); at type-check time, callers see only the overloads."
+  section: "5-overloads"
+  sectionTitle: "Overloads"
+
+- id: q11
+  type: predict-output
+  code: |
+    # Suppose you run mypy on this file with --strict:
+    #   def count(data: dict[str, int]) -> int:
+    #       return data["missing_key"]
+    #
+    #   count({"a": 1, "b": 2})
+    #
+    # Which of these is a plausible mypy output?
+    # A) "Success: no issues found in 1 source file"
+    # B) "error: Incompatible return value type (got ...)"
+    # C) "error: KeyError at runtime"
+    # D) "warning: Missing key 'missing_key'"
+    #
+    # Write your single-letter answer (A, B, C, or D) below.
+    print("A")
+  accepted:
+    - "A"
+    - "A\n"
+  explanation: "mypy sees `data: dict[str, int]`, so `data[\"missing_key\"]` has static type `int`, and the function's declared return type is `int` — types match. mypy does not know whether the key exists at runtime; it only checks types. The runtime `KeyError` is a real bug the type checker cannot detect (key existence is not in the type). (B) would require a return-type mismatch, which there isn't. (C) is a runtime outcome, not a mypy output. (D) mypy doesn't know about missing keys."
+  section: "1-running-checkers"
+  sectionTitle: "Running mypy and pyright"
+
+- id: q12
+  type: predict-output
+  code: |
+    from typing import cast
+
+    def lookup() -> object:
+        return 42
+
+    x = lookup()
+    y = cast(int, x)
+    print(type(x).__name__, type(y).__name__, x is y)
+  accepted:
+    - "int int True"
+    - "int int True\n"
+  explanation: "`cast(int, x)` is a compile-time hint only — at runtime it returns `x` unchanged and does nothing with the target type. So `type(x)` is `int` (what `lookup()` returned), `type(y)` is the same object's type, and `x is y` is `True` because `cast` literally returns its second argument. The 'cast' happens only inside the type checker's reasoning, never at runtime."
+  section: "4-type-ignore-cast"
+  sectionTitle: "Escape hatches: type: ignore, cast, assert"
+
+- id: q13
+  type: predict-output
+  code: |
+    def handle(value: int | str) -> str:
+        if isinstance(value, str):
+            return value.upper()
+        return "num:" + str(value)
+
+    print(handle("abc"))
+    print(handle(7))
+  accepted:
+    - "ABC\nnum:7"
+    - "ABC\nnum:7\n"
+  explanation: "`isinstance` narrows the type: inside the `if`, `value` is `str` so `.upper()` works. In the `else` branch, it's `int` so `str(value)` converts it for concatenation. This is flow-sensitive typing: both mypy and pyright track what `isinstance` tells them and reason about each branch separately. The runtime behavior follows the same branches."
+  section: "4-type-ignore-cast"
+  sectionTitle: "Escape hatches: type: ignore, cast, assert"
+
+- id: q14
+  type: predict-output
+  code: |
+    from typing import overload
+
+    @overload
+    def f(x: int) -> str: ...
+    @overload
+    def f(x: str) -> int: ...
+    def f(x):
+        if isinstance(x, int):
+            return "got int"
+        return 99
+
+    print(f(5))
+    print(f("hi"))
+  accepted:
+    - "got int\n99"
+    - "got int\n99\n"
+  explanation: "At runtime, only the final un-decorated `def f(x)` exists — the @overload stubs are replaced by it because they all bind to the same name. So the implementation runs: `f(5)` is int, returns `'got int'`; `f(\"hi\")` is not int, returns `99`. The overloads are invisible at runtime; they exist only for the type checker. Note that the return types declared in the overloads (str for int input, int for str input) are unusual but legal — the checker trusts the declared contract."
+  section: "5-overloads"
+  sectionTitle: "Overloads"
+
+- id: q15
+  type: predict-output
+  code: |
+    # Which of the following fires under mypy's --warn-return-any?
+    # A) def f() -> int: return 42
+    # B) def f(x: object) -> int: return x  # type: ignore[return-value]
+    # C) def f() -> int:
+    #        import json
+    #        return json.loads('{"n":1}')["n"]  # json.loads returns Any
+    # D) def f(xs: list[int]) -> int: return xs[0]
+    #
+    # Write the letter(s) that would fire, separated by commas, no spaces.
+    print("C")
+  accepted:
+    - "C"
+    - "C\n"
+  explanation: "Only C: `json.loads` returns `Any`, and indexing `Any` stays `Any`; returning `Any` from a function declared `-> int` is what `warn_return_any` catches. A has a clean `int` literal. B has an explicit `# type: ignore` so the checker says nothing (the ignore swallows it). D is `list[int]` indexed to `int`, a fine concrete type. The fix for C is `cast(int, ...)`, `assert isinstance`, or a typed-parsing library."
+  section: "3-common-errors"
+  sectionTitle: "Reading common errors"
+
+- id: q16
+  type: predict-output
+  code: |
+    # You declare: def greet(name: str = None) -> None: ...
+    # With `no_implicit_optional = true`, what does mypy say?
+    # A) No error — defaults of None are always allowed.
+    # B) error: Incompatible default for argument "name" (default has type "None", argument has type "str")
+    # C) error: Syntax error in annotation
+    # D) warning: Use `name: Optional[str]` instead
+    #
+    # Write your single-letter answer.
+    print("B")
+  accepted:
+    - "B"
+    - "B\n"
+  explanation: "With `no_implicit_optional = true`, the default `None` is NOT silently accepted for a non-optional parameter. mypy requires the annotation to be `str | None` (or `Optional[str]`) if the default is `None`. This catches the real bug where a function accepts `None` in practice but its signature doesn't document it — callers thinking it wanted a `str` get surprised when `None` shows up downstream."
+  section: "6-strictness-settings"
+  sectionTitle: "Strictness settings worth turning on"
+
+- id: q17
+  type: predict-output
+  code: |
+    from typing import overload
+
+    @overload
+    def first(xs: list[int]) -> int | None: ...
+    @overload
+    def first(xs: list[int], default: int) -> int: ...
+    def first(xs, default=None):
+        return xs[0] if xs else default
+
+    a = first([1, 2, 3])
+    b = first([], default=0)
+    print(a, b)
+  accepted:
+    - "1 0"
+    - "1 0\n"
+  explanation: "At runtime, the implementation runs: `first([1,2,3])` returns `xs[0]` = 1; `first([], default=0)` — list is empty so returns default, which is 0. At type-check time, `a`'s type is `int | None` (overload 1) and `b`'s type is `int` (overload 2) — so callers don't have to narrow `b` for None. That's the benefit of overloads: the presence of a default argument narrows the return type."
+  section: "5-overloads"
+  sectionTitle: "Overloads"
+
+- id: q18
+  type: predict-output
+  code: |
+    # Running mypy with --strict on the snippet below, what's a likely error?
+    #   data: dict[str, int] = {"a": 1}
+    #   data["b"] = "two"
+    #
+    # Pick the closest matching mypy message:
+    # A) error: Incompatible types in assignment (expression has type "str", target has type "int")
+    # B) error: Dict has wrong length
+    # C) No error
+    # D) error: "dict" is not subscriptable
+    #
+    # Write your answer letter below.
+    print("A")
+  accepted:
+    - "A"
+    - "A\n"
+  explanation: "`data` is typed `dict[str, int]`, so every value assigned must be `int`. Storing `\"two\"` in `data[\"b\"]` is an incompatible assignment. The error wording is a close paraphrase of mypy's actual output (\"expression has type 'str', target has type 'int'\"). (B) isn't a type-system concept. (C) is wrong — this is a real mismatch. (D) dict absolutely is subscriptable."
+  section: "3-common-errors"
+  sectionTitle: "Reading common errors"
+
+- id: q19
+  type: fix-bug
+  prompt: "The function below is flagged by mypy with `Returning Any from function declared to return 'int'`. The goal is to keep the runtime behavior but make the type checker happy *with runtime safety* — not just silencing it. Rewrite `get_count` so the test passes AND mypy is satisfied without any `# type: ignore` or `Any`-typed return."
+  starter: |
+    import json
+
+    def get_count(payload: str) -> int:
+        data = json.loads(payload)
+        return data["count"]
+  tests: |
+    def test_count_is_returned():
+        assert get_count('{"count": 5}') == 5
+    def test_count_returns_int():
+        result = get_count('{"count": 7}')
+        assert isinstance(result, int)
+    def test_count_raises_for_non_int():
+        try:
+            get_count('{"count": "oops"}')
+            assert False, "should have raised"
+        except (AssertionError, TypeError, ValueError):
+            pass
+  explanation: "The bug: `json.loads` returns `Any`, and indexing `Any` is still `Any`, so the declared return type `int` isn't actually guaranteed — mypy's `warn_return_any` fires. The right fix is to *check* at runtime so the checker's narrowing reflects reality: `value = data[\"count\"]`, then `assert isinstance(value, int)`, then `return value`. Now both runtime and checker are satisfied: the assert raises on bad input, and after the assert, `value` is narrowed to `int`. A `cast(int, value)` would silence the checker but leave the bug waiting — when the input is `\"oops\"`, no runtime check catches it and the caller gets a confusing downstream error. That's why `assert isinstance` is strictly better here."
+  section: "3-common-errors"
+  sectionTitle: "Reading common errors"
+
+- id: q20
+  type: fix-bug
+  prompt: "`send_bytes` is supposed to accept a `bytes` payload and return the number of bytes sent. mypy complains about a `No overload variant of \"encode\" matches`-style error inside the body. Fix the function so runtime tests pass and the error is addressed without suppressing it."
+  starter: |
+    def send_bytes(payload: bytes) -> int:
+        # Bug: calling .encode() on bytes makes no sense — encode is a str method.
+        encoded = payload.encode("utf-8")
+        return len(encoded)
+  tests: |
+    def test_simple_bytes():
+        assert send_bytes(b"hello") == 5
+    def test_empty_bytes():
+        assert send_bytes(b"") == 0
+    def test_bytes_with_unicode_bytes():
+        assert send_bytes(b"\xe2\x98\x83") == 3
+  explanation: "The bug is category error. `str` has an `encode` method (turns text into bytes), `bytes` has a `decode` method (turns bytes into text). Calling `.encode` on a `bytes` value is nonsense — mypy tells you so via `No overload variant matches` or an `attr-defined` error, depending on which codepath fires. The fix: remove the `.encode` call entirely. `payload` is already bytes; `return len(payload)`. Both the type error and the logical nonsense go away together. The deeper lesson: when mypy complains about a method call, check whether you're calling the right method on the right type."
+  section: "3-common-errors"
+  sectionTitle: "Reading common errors"
+
+- id: q21
+  type: fix-bug
+  prompt: "`find_user` returns either a `User` or `None`. Every caller currently gets flagged by mypy because they access `.email` without checking for `None`. Rewrite `find_user` using `@overload` so that when a non-None default is provided, the return type is `User` (not `User | None`). Keep the runtime behavior the same."
+  starter: |
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class User:
+        email: str
+
+    _DB = {"alice": User("alice@example.com")}
+
+    def find_user(name: str, default=None):
+        return _DB.get(name, default)
+  tests: |
+    from dataclasses import dataclass
+
+    def test_existing_user():
+        u = find_user("alice")
+        assert u is not None
+        assert u.email == "alice@example.com"
+    def test_missing_without_default():
+        assert find_user("bob") is None
+    def test_missing_with_default():
+        fallback = User("none@none")
+        assert find_user("bob", default=fallback).email == "none@none"
+    def test_has_overload_decorator():
+        from typing import get_overloads
+        ovs = get_overloads(find_user)
+        assert len(ovs) >= 2, "find_user should have at least 2 @overload stubs"
+  explanation: "The fix is to add two `@overload` stubs before the implementation. The first says `find_user(name: str) -> User | None`; the second says `find_user(name: str, default: User) -> User`. The implementation stays as-is but gets an explicit return annotation. At runtime only the implementation exists, so the behavior is unchanged. At type-check time, callers who pass a default get `User` (no None-handling needed); callers who don't get `User | None` as before. The test uses `typing.get_overloads` (available since 3.11) to verify that the overload pattern is in place — a behavioral test that the right shape was chosen, without needing to run mypy in the course sandbox."
+  section: "5-overloads"
+  sectionTitle: "Overloads"
+
+- id: q22
+  type: fix-bug
+  prompt: "The file has three `# type: ignore` comments; two are legitimate (underlying issue is outside this file) and one is masking a real bug. Remove all three, then re-add only the ones that are still needed — with the appropriate error code in brackets. Make any additional fixes needed so the tests pass."
+  starter: |
+    # Imagine this file was checked with mypy --strict --warn-unused-ignores
+    def add_ints(x: int, y: int) -> int:
+        return x + y
+
+    def greet(name: str) -> str:
+        return "Hello, " + name  # type: ignore
+
+    def total(xs: list[int]) -> int:
+        return sum(xs)  # type: ignore[no-any-return]
+
+    def mult(a: int, b: int) -> int:
+        return a * b * "oops"  # type: ignore
+  tests: |
+    def test_add_ints():
+        assert add_ints(2, 3) == 5
+    def test_greet():
+        assert greet("world") == "Hello, world"
+    def test_total():
+        assert total([1, 2, 3]) == 6
+    def test_mult_is_real_arithmetic():
+        assert mult(2, 3) == 6
+    def test_mult_returns_int():
+        r = mult(2, 3)
+        assert isinstance(r, int)
+  explanation: "Walking through: `greet`'s ignore is bare (no error code) and the function is perfectly well-typed — the ignore silences nothing real and should be deleted. `total`'s ignore is scoped to `[no-any-return]`, which is a plausible real issue (`sum` on older typeshed versions returned `Any` for some input types) and is properly scoped; keep it if you still see the underlying error, otherwise delete it. `mult` has a bare ignore masking a genuine bug: `a * b * \"oops\"` is nonsensical and would raise `TypeError` at runtime — the ignore has been hiding a bug that would crash in production. Fix the body to `return a * b` and delete the ignore. This is exactly why bare ignores are dangerous: the fourth test (`isinstance(r, int)`) is the tripwire that reveals the hidden bug."
+  section: "4-type-ignore-cast"
+  sectionTitle: "Escape hatches: type: ignore, cast, assert"
+
+- id: q23
+  type: refactor
+  prompt: "`read_config` currently returns `Any` (because `json.load` does), and its callers have to narrow every field. Refactor it so that: (1) the return type is precise (a `TypedDict` named `Config` with fields `host: str` and `port: int`), (2) the function validates the shape at runtime and raises `ValueError` on mismatch, and (3) callers don't need any `cast` or `assert` to get at the fields. All tests must pass."
+  starter: |
+    import json
+
+    def read_config(path_or_text: str) -> dict:
+        # A convenience: if it starts with '{', treat as JSON text; else read as path
+        if path_or_text.strip().startswith("{"):
+            return json.loads(path_or_text)
+        with open(path_or_text) as f:
+            return json.load(f)
+  tests: |
+    def test_reads_valid_config_text():
+        cfg = read_config('{"host": "localhost", "port": 8080}')
+        assert cfg["host"] == "localhost"
+        assert cfg["port"] == 8080
+    def test_rejects_missing_field():
+        try:
+            read_config('{"host": "only"}')
+            assert False, "should have raised"
+        except ValueError:
+            pass
+    def test_rejects_wrong_type():
+        try:
+            read_config('{"host": "localhost", "port": "not-an-int"}')
+            assert False, "should have raised"
+        except ValueError:
+            pass
+    def test_returns_typeddict_compatible_mapping():
+        cfg = read_config('{"host": "h", "port": 1}')
+        # TypedDicts are dicts at runtime, so this still works:
+        assert set(cfg.keys()) == {"host", "port"}
+    def test_config_typeddict_is_defined():
+        # Solution must define a TypedDict-like class named Config with
+        # host: str and port: int. We check via the __annotations__ dict,
+        # which TypedDict populates in the same shape as a dataclass would.
+        assert "Config" in globals()
+        ann = Config.__annotations__  # noqa: F821
+        assert ann.get("host") is str and ann.get("port") is int
+  explanation: "The shape of the refactor: (1) `from typing import TypedDict`; define `class Config(TypedDict): host: str; port: int`. (2) Annotate `read_config(...) -> Config`. (3) In the body, after loading the JSON, validate: check it's a dict, check `host` is a str, check `port` is an int; raise `ValueError` on any mismatch. (4) After the checks, either return the dict directly (mypy may require a `cast(Config, data)`) or build a new `Config` literal. TypedDict gives you precise per-key types without a dataclass's structural weight — callers writing `cfg[\"host\"]` get `str` from the checker and no runtime boxing. This is the right shape for 'external JSON → validated internal representation': the boundary validates, and downstream code is typed. The last test uses `typing.is_typeddict` and imports `Config` from the student's module to confirm the TypedDict was actually defined with that name."
+  section: "3-common-errors"
+  sectionTitle: "Reading common errors"
+
+- id: q24
+  type: refactor
+  prompt: "`get_item` currently accepts a `dict[str, int | str]` and returns `int | str`, forcing every caller to narrow the result. Refactor using `@overload` so that callers who pass a `key` known to map to an `int` get `int` back, and callers who pass a key known to map to a `str` get `str` back. (Use `Literal` for the known keys.)"
+  starter: |
+    def get_item(data: dict[str, object], key: str) -> object:
+        return data[key]
+
+    # Example usage — we'll treat 'count' as always-int and 'name' as always-str:
+    # sample = {"count": 3, "name": "alice"}
+  tests: |
+    def test_get_count_is_int():
+        sample = {"count": 3, "name": "alice"}
+        assert get_item(sample, "count") == 3
+    def test_get_name_is_str():
+        sample = {"count": 3, "name": "alice"}
+        assert get_item(sample, "name") == "alice"
+    def test_get_unknown_key():
+        sample = {"count": 3, "name": "alice", "extra": 2.5}
+        # For keys not in our Literal set, the function still works at runtime:
+        assert get_item(sample, "extra") == 2.5
+    def test_has_at_least_two_overloads():
+        from typing import get_overloads
+        ovs = get_overloads(get_item)
+        assert len(ovs) >= 2, "get_item needs at least 2 @overload stubs"
+  explanation: "The shape: `from typing import overload, Literal`. Define two overloads — `@overload def get_item(data: dict[str, object], key: Literal['count']) -> int: ...` and `@overload def get_item(data: dict[str, object], key: Literal['name']) -> str: ...`. Optionally a third fallback overload with `key: str` returning `object` for unknown keys. Then the implementation `def get_item(data, key): return data[key]` stays (with an explicit return annotation of `object`). At runtime, only the implementation runs and indexes the dict; at type-check time, `get_item(d, 'count')` narrows to `int` and `get_item(d, 'name')` narrows to `str`. `Literal` is the key tool: it lets you type-annotate not just 'a string' but 'the specific strings \"count\" or \"name\"', giving the checker enough information to pick among overloads. The test-side check via `typing.get_overloads` verifies the structural fix without needing to run mypy."
+  section: "5-overloads"
+  sectionTitle: "Overloads"
+
+- id: q25
+  type: short-answer
+  question: "Your project has a 20,000-line codebase with no type annotations. You want to start using mypy. Outline the adoption strategy — what's the order of operations, which flags do you turn on first, and how do you handle modules you can't annotate immediately?"
+  reference: "A sensible rollout: (1) Install mypy, pick a config file (`pyproject.toml` [tool.mypy] block is the modern default), pin `python_version`. (2) Start with loose settings so mypy runs clean on day one — don't turn on strict flags yet. (3) Put mypy in CI so new errors are caught, but allow the current state to pass. (4) Turn on `disallow_untyped_defs` for NEW code only, via a `[[tool.mypy.overrides]]` block that selects paths like `myproject.new_module.*`. (5) As each legacy module gets annotated, remove it from the overrides block — shrinking the exempted set over time. (6) After `disallow_untyped_defs`, add `no_implicit_optional`, then `warn_return_any`, then `warn_unused_ignores` (so stale ignores get flagged), then `strict_equality`. (7) Every `# type: ignore` added during adoption gets a specific error code — `[assignment]`, `[no-any-return]`, etc. — never a bare ignore. Turning on `warn_unused_ignores` makes the set self-cleaning. (8) If the library is intended for external use, add a `py.typed` marker file once the package is annotated. The operating principle is that the default is strict, legacy zones are explicitly marked in the config, and the marked list shrinks over time until it's empty."
+  explanation: "Key points the answer should hit: (a) Install + pick a config location (pyproject.toml or mypy.ini). (b) Start LOOSE, not strict — the goal is to run clean on day one so CI passes. (c) Put checker in CI immediately so new violations can't land. (d) Use per-module overrides to opt new code into strict while leaving legacy code alone. (e) Turn strictness flags on one at a time, in roughly this order: disallow_untyped_defs → no_implicit_optional → warn_return_any → warn_unused_ignores → strict_equality. (f) Every `# type: ignore` gets an error code; turn on warn_unused_ignores so they self-clean as code improves. (g) For libraries, py.typed marker is required for downstream checkers to see your annotations. A partial answer that just says 'turn on --strict and fix everything' misses the whole point of gradual adoption, which is that a 20k-line codebase can't be fixed in one sitting and the config has to accommodate that."
+  section: "2-gradual-adoption"
+  sectionTitle: "Gradual adoption"

@@ -1,0 +1,39 @@
+---
+kind: section
+title: "Protocol recap (brief)"
+order: 1
+moduleSlug: "30-descriptors-deep"
+---
+
+If Module 13 is still warm in your head, skim this and move on. It exists so the rest of the module has solid ground to stand on.
+
+A **descriptor** is any object whose class defines at least one of three dunders:
+
+```python
+class MyDescriptor:
+    def __get__(self, instance, owner): ...   # obj.x
+    def __set__(self, instance, value): ...   # obj.x = value
+    def __delete__(self, instance): ...       # del obj.x
+```
+
+The descriptor lives on the *class*, not the instance. When you write `obj.x`, Python looks up `x` on `type(obj)`, notices it's a descriptor (has `__get__`), and calls `type(obj).__dict__['x'].__get__(obj, type(obj))` instead of returning the class attribute directly. The `instance` argument is `obj`; the `owner` argument is `type(obj)`. When you access the attribute on the class itself (`MyClass.x` rather than `obj.x`), `instance` is `None` — by convention you return `self` in that case so that introspection like `MyClass.x` gives back the descriptor object.
+
+### Data vs non-data descriptors
+
+The distinction from Module 13, re-stated because it's load-bearing for everything in this module:
+
+- A **data descriptor** defines `__set__` or `__delete__` (usually both with `__get__`). `@property`, your custom validators — all data descriptors.
+- A **non-data descriptor** defines only `__get__`. Plain functions are non-data descriptors. `@staticmethod`, `@classmethod`, and `functools.cached_property` are non-data descriptors.
+
+### Attribute-lookup precedence
+
+The one rule you have to internalize:
+
+1. **Data descriptor on the class (or a base class)** — if one exists, it wins. Its `__get__` is called; the instance `__dict__` is ignored.
+2. **The instance `__dict__`** — consulted next. If the key is there, the value is returned.
+3. **Non-data descriptor on the class** (or any other class attribute). Its `__get__` is called if it's a descriptor; the raw value is returned otherwise.
+4. `AttributeError`, possibly routed through `__getattr__` as a last-ditch hook.
+
+The only reason to memorize this is the difference between step 1 and step 3. Data descriptors outrank the instance dict, which is why `@property` always intercepts assignment and you can't shadow it by writing to `instance.__dict__`. Non-data descriptors are outranked by the instance dict, which is why `cached_property` works: its first call stores the computed value in `instance.__dict__`, and every subsequent access is served by step 2, never touching the descriptor again. The rest of this module leans on these mechanics without repeating them.
+
+> **Note:** Writing to `instance.__dict__[key]` directly (as a dict operation) bypasses the descriptor protocol — it's a raw dict `__setitem__`, not an attribute assignment. That's why `instance.__dict__[self._name] = value` inside a descriptor's `__set__` doesn't recurse. Only `instance.key = value` goes through the data-descriptor path.

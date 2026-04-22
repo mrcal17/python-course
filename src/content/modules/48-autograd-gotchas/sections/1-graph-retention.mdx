@@ -1,0 +1,47 @@
+---
+kind: section
+title: "Graph retention"
+order: 1
+moduleSlug: "48-autograd-gotchas"
+---
+
+Any operation on a tensor with `requires_grad=True` builds a node in the autograd graph. That node holds references to its inputs (so `backward()` can walk them), which hold references to *their* inputs, and so on. The entire chain lives in memory until one of two things happens: you call `.backward()` on an output, which frees the intermediate buffers by default; or the output tensor itself gets garbage-collected, which releases its reference to the graph and lets it fall apart.
+
+```python
+>>> import torch
+>>> x = torch.randn(4, requires_grad=True)
+>>> y = x * 2
+>>> y.grad_fn
+<MulBackward0 object at 0x7f...>
+>>> z = (y ** 2).sum()
+>>> z.grad_fn
+<SumBackward0 object at 0x7f...>
+```
+
+`y` and `z` both know how they were made. Their `.grad_fn` attributes are the backward nodes. Trace the chain and you reach `x`, which is a leaf — it has `requires_grad=True` but `grad_fn is None` because it wasn't produced by an operation.
+
+Now the bug that OOMs real training loops. You want to record the loss each step for plotting. You write this:
+
+```python
+losses = []
+for batch in loader:
+    loss = model(batch).loss
+    loss.backward()
+    optimizer.step()
+    optimizer.zero_grad()
+    losses.append(loss)   # BUG
+```
+
+The `losses` list now holds a reference to every `loss` tensor, and each `loss` tensor holds a reference to its backward graph — which holds references to activations, weights, *every intermediate tensor* from that step's forward pass. Yes, `backward()` freed the graph's intermediate *buffers*, but the Python-level references the list holds are enough to keep the `loss` tensor alive, and through it the `grad_fn`, which keeps its saved tensors around for as long as the node exists. Memory climbs linearly with training steps. A few hundred iterations in, you're out of RAM.
+
+The fix is one character. Unwrap the scalar first:
+
+```python
+losses.append(loss.item())   # Python float, no graph
+```
+
+`.item()` extracts the Python scalar from a zero-dimensional tensor. A Python `float` holds no reference to any tensor, which holds no reference to any graph. `losses` becomes a list of numbers and the graph from step N is garbage-collected before step N+1 begins.
+
+> **Note:** The same bug shows up with `loss.detach()` appended to a list — that works, because `detach()` returns a tensor that's *not in the graph*, so appending it doesn't keep the graph alive. But `.item()` is cheaper (no tensor allocation) and gives you a plain float that plots directly. Reach for `.item()` for scalars; reach for `.detach().cpu()` for larger tensors you want to keep around for logging.
+
+The general rule: **anything you store across training steps must not be in the graph**. Loss values, metric tensors, gradient norms, attention maps for visualization. If any of them carries a `grad_fn`, you're accumulating a graph that grows linearly with steps, and the OOM is a matter of time.

@@ -1,0 +1,475 @@
+- id: q01
+  type: mcq
+  question: "Basic slicing on a tensor (`x[1:3, :, 0]`) returns a new tensor. What is its relationship to the original?"
+  choices:
+    - "It is a copy — the data is duplicated so mutations to the slice don't affect the original."
+    - "It is a view — the slice shares storage with the original, so mutating the slice mutates the original."
+    - "It is a view only if the tensor is contiguous, otherwise a copy."
+    - "It is always a copy in eager mode and a view under `torch.compile`."
+  answer: 1
+  explanation: "Basic slicing (integers, slices, ellipsis, `None`) returns a view that shares storage with the source tensor. Writing through the view mutates the original. Advanced indexing (integer arrays, boolean masks, `gather`) is what always copies, because the selected elements may not lie at regular strides."
+  section: "1-basic-slicing"
+  sectionTitle: "Basic slicing recap"
+
+- id: q02
+  type: mcq
+  question: "`x` has shape `(3, 4)`. You write `x[[0, 2], [1, 3]]`. What is the output shape?"
+  choices:
+    - "`(2, 2)` — a submatrix of rows `[0, 2]` and cols `[1, 3]`."
+    - "`(2,)` — pairs: `(0, 1)` and `(2, 3)`."
+    - "`(4,)` — all combinations: `(0,1), (0,3), (2,1), (2,3)`."
+    - "`TypeError` — you cannot pass two lists."
+  answer: 1
+  explanation: "With two integer arrays, fancy indexing pairs them elementwise: the result is a 1D tensor of length equal to the (broadcast) index length. To get the 2x2 submatrix you need to broadcast the indices: `x[rows[:, None], cols]`."
+  section: "2-fancy-indexing"
+  sectionTitle: "Fancy (integer-array) indexing"
+
+- id: q03
+  type: mcq
+  question: "A gather: `x` has shape `(B, T, V)`, `index` has shape `(B, T, K)`. What is the output shape of `x.gather(dim=2, index=index)`?"
+  choices:
+    - "`(B, T, V)` — same as `x`."
+    - "`(B, T, K)` — same as `index`."
+    - "`(B, T, V * K)` — a gather produces the outer product."
+    - "`(B, T)` — the selected dimension is flattened."
+  answer: 1
+  explanation: "The fundamental rule for `gather`: the output has exactly the shape of `index`. `x` and `index` must have the same rank and agree on all dims except `dim`. The `V` dimension in `x` is replaced by the `K` from `index`."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q04
+  type: mcq
+  question: "You want the sum of `x` only over positions where a boolean `mask` is `True`, per row, keeping the batch structure. `x` and `mask` are both shape `(B, T)`. Which is branchless and shape-preserving?"
+  choices:
+    - "`x[mask].sum(dim=1)` — index then sum."
+    - "`(x * mask).sum(dim=1)` — multiply by mask (treating True=1.0) then sum."
+    - "`torch.where(mask, x, 0).sum()` — where then reduce all axes."
+    - "`torch.masked_select(x, mask).sum()` — masked_select then scalar sum."
+  answer: 1
+  explanation: "`x[mask]` flattens to 1D, losing the batch structure, so `.sum(dim=1)` fails or gives the wrong shape. Multiplying by the mask (with dtype-compatible boolean-as-1.0) zeros out masked positions and keeps the rectangular shape, letting the per-row sum work. This also compiles cleanly under `torch.compile`. Option C reduces across all axes and loses per-row granularity; option D returns a flat 1D tensor."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q05
+  type: mcq
+  question: "Which of these requires `unsqueeze` on the index to match `gather`'s rank requirement?"
+  choices:
+    - "`logits` of shape `(B, V)` with `labels` of shape `(B,)`."
+    - "`logits` of shape `(B, V)` with `labels` of shape `(B, 1)`."
+    - "`logits` of shape `(B, T, V)` with `labels` of shape `(B, T, 1)`."
+    - "`x` of shape `(B, N)` with `index` of shape `(B, N)`."
+  answer: 0
+  explanation: "`gather`'s index must have the same rank as the input tensor. `logits` is 2D but `labels` is 1D, so you need `labels.unsqueeze(1)` to make it `(B, 1)` before gathering along `dim=1`. The other options already have matching ranks."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q06
+  type: mcq
+  question: "Why is `x[mask]` (boolean mask select) less ideal than `torch.where(mask, a, b)` in a `torch.compile`d training loop?"
+  choices:
+    - "`torch.where` is always faster on GPU."
+    - "`x[mask]`'s output length depends on the data (the number of `True` entries), which is not known at graph-build time; `torch.where` has a static broadcast shape."
+    - "`x[mask]` does not support gradients."
+    - "`torch.where` is older and more stable; `x[mask]` is experimental."
+  answer: 1
+  explanation: "The issue is shape determinism. `x[mask]` returns a tensor whose length equals `mask.sum()` — that value isn't known until runtime, which prevents shape specialization, can trigger CPU-GPU syncs, and breaks graph compilation. `torch.where` has a fixed broadcast shape known at compile time. Both support gradients; both can be fast."
+  section: "3-boolean-masks"
+  sectionTitle: "Boolean masks"
+
+- id: q07
+  type: mcq
+  question: "What does `torch.index_select(x, dim=1, index=torch.tensor([0, 0, 2]))` return when `x` has shape `(3, 4)`?"
+  choices:
+    - "Shape `(3, 2)` — duplicates are deduplicated."
+    - "Shape `(3, 3)` — column 0 appears twice, column 2 once."
+    - "Shape `(3, 4)` — the original tensor."
+    - "`IndexError` because of the duplicate index."
+  answer: 1
+  explanation: "`index_select` allows duplicate indices. The output shape is `x.shape` with dim 1 replaced by the length of `index` — here `len([0, 0, 2]) = 3`, so shape `(3, 3)`. Column 0 of `x` appears twice in the output, then column 2 appears once."
+  section: "5-index-select-masked-select"
+  sectionTitle: "index_select and masked_select"
+
+- id: q08
+  type: mcq
+  question: "Why is `counts[tokens] += 1` (where `tokens` may have duplicates) unreliable for counting, while `counts.scatter_add_(0, tokens, ones)` is correct?"
+  choices:
+    - "The `+=` syntax is not supported on tensors."
+    - "Fancy-indexing assignment is not atomic for repeated indices — the read-modify-write sees the same pre-increment value for each duplicate, so duplicates contribute only once. `scatter_add_` accumulates correctly."
+    - "`scatter_add_` is faster, but both produce the same result."
+    - "`counts[tokens] += 1` casts to float; `scatter_add_` preserves the integer dtype."
+  answer: 1
+  explanation: "With repeated indices, `counts[tokens] += 1` effectively computes `counts[tokens] = counts[tokens] + 1` — but both the read and the write happen for each duplicate using the same original value, so duplicates only get one increment. `scatter_add_` is designed for this and accumulates each write correctly."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q09
+  type: mcq
+  question: "You want to mask out future positions in attention scores of shape `(B, T, T)` before the softmax. Which approach is standard?"
+  choices:
+    - "`scores[mask] = -float('inf')` — index-assign."
+    - "`scores.masked_fill(mask, float('-inf'))` — fills where mask is True."
+    - "`scores.gather(2, mask.long())` — gather with the mask as an index."
+    - "`torch.index_select(scores, 2, mask)` — select along the last axis."
+  answer: 1
+  explanation: "`masked_fill(mask, value)` returns a copy with `value` written wherever the mask is True, preserving shape. Using `-inf` before a softmax makes those positions have probability 0 after softmax. Option A also works in eager mode but is less graph-friendly; C and D are type errors (mask isn't an index)."
+  section: "3-boolean-masks"
+  sectionTitle: "Boolean masks"
+
+- id: q10
+  type: mcq
+  question: "Which of these is a VALID way to one-hot-encode `labels` of shape `(B,)` into a `(B, V)` tensor using `scatter_`?"
+  choices:
+    - "`torch.zeros(B, V).scatter_(1, labels, 1)` — pass `labels` directly as 1D index."
+    - "`torch.zeros(B, V).scatter_(1, labels.unsqueeze(1), 1)` — index of shape `(B, 1)`, scalar src."
+    - "`torch.zeros(B, V).scatter_(0, labels, 1)` — scatter along dim 0."
+    - "`torch.zeros(B, V).scatter_(1, labels.unsqueeze(0), 1)` — index of shape `(1, B)`."
+  answer: 1
+  explanation: "`scatter_`'s index must have the same rank as the destination tensor. `labels` is 1D (`(B,)`), `destination` is 2D (`(B, V)`), so you must `unsqueeze(1)` to get index shape `(B, 1)`. The scalar `1` broadcasts. Option A fails the rank check; C scatters along the wrong axis; D would try to write along the wrong axis of the output."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q11
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(12).reshape(3, 4)
+    print(x[[0, 2]].shape)
+    print(x[:, [1, 3]].shape)
+    print(x[[0, 2], [1, 3]].shape)
+    print(x[[[0], [2]], [1, 3]].shape)
+  accepted:
+    - "torch.Size([2, 4])\ntorch.Size([3, 2])\ntorch.Size([2])\ntorch.Size([2, 2])"
+    - "torch.Size([2, 4])\ntorch.Size([3, 2])\ntorch.Size([2])\ntorch.Size([2, 2])\n"
+  explanation: "`x[[0, 2]]` selects rows 0 and 2, keeping all columns: `(2, 4)`. `x[:, [1, 3]]` selects cols 1 and 3, keeping all rows: `(3, 2)`. `x[[0, 2], [1, 3]]` pairs the index arrays elementwise — two pairs, shape `(2,)`. `x[[[0], [2]], [1, 3]]` has indices of shapes `(2, 1)` and `(2,)` which broadcast to `(2, 2)` — the full submatrix."
+  section: "2-fancy-indexing"
+  sectionTitle: "Fancy (integer-array) indexing"
+
+- id: q12
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([[10, 20, 30, 40],
+                      [50, 60, 70, 80]])
+    idx = torch.tensor([[0, 2],
+                        [3, 1]])
+    out = x.gather(dim=1, index=idx)
+    print(out)
+    print(out.shape)
+  accepted:
+    - "tensor([[10, 30],\n        [80, 60]])\ntorch.Size([2, 2])"
+    - "tensor([[10, 30],\n        [80, 60]])\ntorch.Size([2, 2])\n"
+  explanation: "Output shape equals index shape `(2, 2)`. For row 0, index is `[0, 2]`, so we take cols 0 and 2 from row 0 of `x`: `[10, 30]`. For row 1, index is `[3, 1]`, so we take cols 3 and 1 from row 1 of `x`: `[80, 60]`."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q13
+  type: predict-output
+  code: |
+    import torch
+    x = torch.zeros(5)
+    idx = torch.tensor([0, 2, 0, 2, 4])
+    src = torch.tensor([1.0, 2.0, 10.0, 20.0, 100.0])
+    x.scatter_add_(0, idx, src)
+    print(x)
+  accepted:
+    - "tensor([ 11.,   0.,  22.,   0., 100.])"
+    - "tensor([ 11.,   0.,  22.,   0., 100.])\n"
+  explanation: "`scatter_add_` accumulates: position 0 gets 1.0 + 10.0 = 11.0; position 2 gets 2.0 + 20.0 = 22.0; position 4 gets 100.0; positions 1 and 3 stay 0. (A plain `scatter_` would show 'last write wins': position 0 would be 10.0 and position 2 would be 20.0.)"
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q14
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(10)
+    mask = (x > 2) & (x < 8)
+    print(mask.sum().item())
+    print(x[mask])
+    print(torch.where(mask, x, torch.zeros_like(x)))
+  accepted:
+    - "5\ntensor([3, 4, 5, 6, 7])\ntensor([0, 0, 0, 3, 4, 5, 6, 7, 0, 0])"
+    - "5\ntensor([3, 4, 5, 6, 7])\ntensor([0, 0, 0, 3, 4, 5, 6, 7, 0, 0])\n"
+  explanation: "The mask is True for entries in `(2, 8)` exclusive — that's 3, 4, 5, 6, 7. `x[mask]` flattens and returns just those five values. `torch.where` keeps shape: it substitutes 0 wherever the mask is False, preserving the original length of 10."
+  section: "3-boolean-masks"
+  sectionTitle: "Boolean masks"
+
+- id: q15
+  type: predict-output
+  code: |
+    import torch
+    x = torch.zeros(2, 5)
+    idx = torch.tensor([[0, 2],
+                        [1, 4]])
+    src = torch.tensor([[1.0, 2.0],
+                        [3.0, 4.0]])
+    x.scatter_(1, idx, src)
+    print(x)
+  accepted:
+    - "tensor([[1., 0., 2., 0., 0.],\n        [0., 3., 0., 0., 4.]])"
+    - "tensor([[1., 0., 2., 0., 0.],\n        [0., 3., 0., 0., 4.]])\n"
+  explanation: "`scatter_(dim=1, ...)` writes `src[i, j]` into `x[i, index[i, j]]`. Row 0: write 1.0 at col 0, 2.0 at col 2. Row 1: write 3.0 at col 1, 4.0 at col 4. Remaining positions stay 0."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q16
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(12).reshape(3, 4).float()
+    row = x[1]
+    row[0] = 999.0
+    print(x[1, 0].item())
+    clone = x[2].clone()
+    clone[0] = -1.0
+    print(x[2, 0].item())
+  accepted:
+    - "999.0\n8.0"
+    - "999.0\n8.0\n"
+  explanation: "`x[1]` is a view — writing to it mutates `x`, so `x[1, 0]` becomes 999.0. `x[2].clone()` is an independent copy — writing to it leaves `x[2, 0]` at its original value of 8.0. This is the view-vs-copy distinction that matters every day."
+  section: "1-basic-slicing"
+  sectionTitle: "Basic slicing recap"
+
+- id: q17
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(24).reshape(2, 3, 4)
+    idx = torch.tensor([0, 2])
+    a = torch.index_select(x, dim=1, index=idx)
+    b = torch.index_select(x, dim=2, index=idx)
+    print(a.shape)
+    print(b.shape)
+  accepted:
+    - "torch.Size([2, 2, 4])\ntorch.Size([2, 3, 2])"
+    - "torch.Size([2, 2, 4])\ntorch.Size([2, 3, 2])\n"
+  explanation: "`index_select` keeps all other axes and replaces the chosen one with the length of the index. For `dim=1` with `len(idx)=2`, the axis of size 3 becomes size 2: `(2, 2, 4)`. For `dim=2`, the axis of size 4 becomes size 2: `(2, 3, 2)`."
+  section: "5-index-select-masked-select"
+  sectionTitle: "index_select and masked_select"
+
+- id: q18
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([[1.0, 2.0, 3.0],
+                      [4.0, 5.0, 6.0],
+                      [7.0, 8.0, 9.0],
+                      [10.0, 11.0, 12.0]])
+    indices = torch.tensor([0, 2, 1, 2])
+    picked = x[torch.arange(4), indices]
+    print(picked)
+    print(picked.shape)
+  accepted:
+    - "tensor([ 1.,  6.,  8., 12.])\ntorch.Size([4])"
+    - "tensor([ 1.,  6.,  8., 12.])\ntorch.Size([4])\n"
+  explanation: "Two 1D index arrays pair elementwise. The row index is `[0, 1, 2, 3]` (from `arange`) and the col index is `[0, 2, 1, 2]`. So the picks are `x[0, 0]=1`, `x[1, 2]=6`, `x[2, 1]=8`, `x[3, 2]=12`. Output is 1D of length 4. This is the canonical 'per-batch pick a different column' idiom."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q19
+  type: fix-bug
+  prompt: "`masked_mean` should return the mean of each row's unmasked entries (where `mask` is True). It crashes or returns the wrong shape. Fix it with stdlib only — do not import torch. The stub models tensors as lists of lists; mask entries are bools."
+  starter: |
+    def masked_mean(x, mask):
+        # x is a list of rows; mask is a list of rows of bools.
+        # Return a list: for each row, the mean of x[i][j] where mask[i][j] is True.
+        out = []
+        for i in range(len(x)):
+            selected = [v for v, m in zip(x[i], mask[i]) if m]
+            out.append(sum(selected) / len(selected))
+        return out
+  tests: |
+    def test_basic_all_true():
+        x = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+        mask = [[True, True, True], [True, True, True]]
+        assert masked_mean(x, mask) == [2.0, 5.0]
+    def test_partial_mask():
+        x = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+        mask = [[True, False, True], [False, True, False]]
+        assert masked_mean(x, mask) == [2.0, 5.0]
+    def test_all_false_row_returns_zero():
+        x = [[1.0, 2.0], [3.0, 4.0]]
+        mask = [[False, False], [True, True]]
+        # An all-masked row should return 0.0, not raise.
+        assert masked_mean(x, mask) == [0.0, 3.5]
+  explanation: "The bug is the all-masked row: `selected` is empty, so `len(selected) == 0` and `sum / 0` is `ZeroDivisionError`. The fix is to guard the divisor: `out.append(sum(selected) / len(selected) if selected else 0.0)`. This is the list-of-lists analog of `lengths.clamp(min=1)` in the tensor version — you have to handle empty masks explicitly, and the natural value is 0.0."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q20
+  type: fix-bug
+  prompt: "`gather_along_dim` is supposed to implement a minimal `torch.gather`-like operation on lists-of-lists. It works for some cases but breaks when the index picks the last column. Fix it with stdlib only — no torch."
+  starter: |
+    def gather_along_dim(x, idx):
+        # x is a 2D list of shape (R, C); idx is a 2D list of shape (R, K).
+        # For each row i and each j in 0..K-1, return x[i][idx[i][j]].
+        # Equivalent to torch gather(dim=1).
+        out = []
+        for i in range(len(x)):
+            row = []
+            for j in range(len(idx[i])):
+                col = idx[i][j]
+                # ensure col is in range
+                if col >= len(x[i]) - 1:
+                    raise IndexError(col)
+                row.append(x[i][col])
+            out.append(row)
+        return out
+  tests: |
+    def test_pick_first():
+        x = [[10, 20, 30], [40, 50, 60]]
+        idx = [[0], [0]]
+        assert gather_along_dim(x, idx) == [[10], [40]]
+    def test_pick_last():
+        x = [[10, 20, 30], [40, 50, 60]]
+        idx = [[2], [2]]
+        assert gather_along_dim(x, idx) == [[30], [60]]
+    def test_pick_multiple():
+        x = [[10, 20, 30], [40, 50, 60]]
+        idx = [[0, 2], [2, 1]]
+        assert gather_along_dim(x, idx) == [[10, 30], [60, 50]]
+    def test_out_of_range_raises():
+        x = [[10, 20, 30]]
+        idx = [[3]]
+        try:
+            gather_along_dim(x, idx)
+        except IndexError:
+            return
+        raise AssertionError("should have raised")
+  explanation: "The bounds check is off by one: `col >= len(x[i]) - 1` rejects the last valid column. For a row of length 3 (valid indices 0, 1, 2) the check triggers on `col=2` because `2 >= 2`. The fix is `col >= len(x[i])` (strict: the valid range is `0 <= col < len(x[i])`) or equivalently `col > len(x[i]) - 1`. Off-by-one in bounds checks is a classic indexing bug and the reason tensor libraries make you specify shapes explicitly — the shape rules don't leave room for ambiguity."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q21
+  type: fix-bug
+  prompt: "`count_tokens` should count the occurrences of each value in `tokens` into a list of counts of length `V`. The current implementation tries to vectorize by snapshotting the list first and then assigning at each index — the list-of-lists analog of the buggy `counts[tokens] += 1` pattern. As a result duplicates are lost. Fix it with stdlib only."
+  starter: |
+    def count_tokens(tokens, V):
+        # tokens is a list of non-negative ints; V is the vocab size.
+        # Return counts: a list of length V where counts[t] = number of times t appears.
+        counts = [0] * V
+        # "Vectorized" attempt: snapshot the current counts, then for each token
+        # write back snapshot[t] + 1. This is the exact analog of the buggy
+        # counts[tokens] += 1 in tensor code.
+        snapshot = counts[:]
+        for t in tokens:
+            counts[t] = snapshot[t] + 1
+        return counts
+  tests: |
+    def test_no_repeats():
+        assert count_tokens([0, 1, 2], 3) == [1, 1, 1]
+    def test_with_repeats():
+        assert count_tokens([0, 1, 0, 2, 0], 3) == [3, 1, 1]
+    def test_all_same():
+        assert count_tokens([2, 2, 2, 2], 3) == [0, 0, 4]
+    def test_empty():
+        assert count_tokens([], 5) == [0, 0, 0, 0, 0]
+  explanation: "The `snapshot = counts[:]` freezes the counts at zero before the loop starts, so every write is `counts[t] = 0 + 1 = 1` regardless of how many times `t` appears. That's exactly the `counts[tokens] += 1` failure mode: the read happens once, writes collide, duplicates are lost. The fix is the sequential accumulator — drop the snapshot and read fresh each time: `counts[t] += 1` (or `counts[t] = counts[t] + 1`). That's the list-of-lists version of `scatter_add_`: read-update-write, one token at a time. The lesson: for tensor code the equivalent fix is `scatter_add_`, not trying to make the buggy `+=` work."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q22
+  type: fix-bug
+  prompt: "`top_k_per_row` should return, for each row of a 2D list, the indices of the top-k largest values (descending). It crashes or returns wrong shapes. Fix it with stdlib only."
+  starter: |
+    def top_k_per_row(x, k):
+        # x is a 2D list. For each row, return a list of the indices of the top-k
+        # values in descending order of value.
+        # Example: x = [[3, 1, 4, 1, 5]], k=2 -> [[4, 2]]  (values 5 and 4)
+        out = []
+        for row in x:
+            # sort indices by descending value, take first k
+            sorted_idx = sorted(range(len(row)), key=lambda i: row[i])
+            out.append(sorted_idx[:k])
+        return out
+  tests: |
+    def test_simple():
+        assert top_k_per_row([[3, 1, 4, 1, 5]], 2) == [[4, 2]]
+    def test_k_equals_n():
+        assert top_k_per_row([[3, 1, 2]], 3) == [[0, 2, 1]]
+    def test_two_rows():
+        assert top_k_per_row([[10, 20, 30], [5, 5, 1]], 1) == [[2], [0]]
+    def test_k_zero():
+        assert top_k_per_row([[1, 2, 3]], 0) == [[]]
+  explanation: "The `sorted(..., key=lambda i: row[i])` sorts ascending — you'd get the *smallest* values' indices, not the largest. Add `reverse=True` (or negate the key: `key=lambda i: -row[i]`, though that misbehaves on non-numeric keys). Fixed: `sorted_idx = sorted(range(len(row)), key=lambda i: row[i], reverse=True)`. This is the list-of-lists analog of `torch.topk(x, k, largest=True)`, which defaults to descending for the same reason — 'top' means 'largest'."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `per_batch_select` to be idiomatic. Remove the manual `for i in range(B)` loop over batches and use list comprehensions only. The function signature and the input/output shapes must stay the same. Stdlib only — no imports. The 2D list `x` has shape (B, N) and `indices` is a list of length B; return a list of length B where `out[i] = x[i][indices[i]]`."
+  starter: |
+    def per_batch_select(x, indices):
+        # x is a 2D list of shape (B, N); indices is a list of length B.
+        # Return a list of length B: out[i] = x[i][indices[i]]
+        B = len(x)
+        assert len(indices) == B
+        out = []
+        i = 0
+        while i < B:
+            if indices[i] < 0 or indices[i] >= len(x[i]):
+                raise IndexError(indices[i])
+            v = x[i][indices[i]]
+            out.append(v)
+            i += 1
+        return out
+  tests: |
+    def test_basic():
+        x = [[10, 20, 30], [40, 50, 60]]
+        indices = [2, 0]
+        assert per_batch_select(x, indices) == [30, 40]
+    def test_single_row():
+        assert per_batch_select([[1, 2, 3]], [1]) == [2]
+    def test_all_first_col():
+        x = [[1, 2], [3, 4], [5, 6]]
+        assert per_batch_select(x, [0, 0, 0]) == [1, 3, 5]
+    def test_bad_index_raises():
+        x = [[1, 2, 3]]
+        try:
+            per_batch_select(x, [5])
+        except IndexError:
+            return
+        raise AssertionError("should have raised")
+  explanation: "The idiomatic refactor uses `zip` and a list comprehension: `return [row[i] for row, i in zip(x, indices)]`. Python's negative-index semantics mean you lose the explicit range check, so if the tests require raising on out-of-bounds positives, handle that explicitly — the cleanest form is: `return [row[i] if 0 <= i < len(row) else (_ for _ in ()).throw(IndexError(i)) for row, i in zip(x, indices)]`, but that's ugly. A cleaner rewrite is a small helper: `def _pick(row, i): assert 0 <= i < len(row); return row[i]` and then `return [_pick(row, i) for row, i in zip(x, indices)]`. Either way, the manual `i = 0; while i < B` loop becomes a one-liner — that's the pattern this exercise is about."
+  section: "6-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `build_one_hot` to remove the nested loops. Current implementation iterates i and j explicitly. Use list comprehensions only — no imports, no torch. Signature: given `labels` (list of ints) and `V` (int), return a 2D list where row `i` has a 1 at column `labels[i]` and 0 elsewhere."
+  starter: |
+    def build_one_hot(labels, V):
+        # labels: list of ints in [0, V). V: int.
+        # Return 2D list of shape (len(labels), V).
+        result = []
+        for i in range(len(labels)):
+            row = []
+            for j in range(V):
+                if j == labels[i]:
+                    row.append(1)
+                else:
+                    row.append(0)
+            result.append(row)
+        return result
+  tests: |
+    def test_single():
+        assert build_one_hot([2], 5) == [[0, 0, 1, 0, 0]]
+    def test_multi():
+        assert build_one_hot([0, 1, 2], 3) == [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    def test_repeat():
+        assert build_one_hot([1, 1], 3) == [[0, 1, 0], [0, 1, 0]]
+    def test_first_and_last():
+        assert build_one_hot([0, 2], 3) == [[1, 0, 0], [0, 0, 1]]
+    def test_empty():
+        assert build_one_hot([], 3) == []
+  explanation: "Two nested loops become one comprehension per row plus an outer comprehension: `return [[1 if j == label else 0 for j in range(V)] for label in labels]`. This is the list-of-lists equivalent of `torch.zeros(B, V).scatter_(1, labels.unsqueeze(1), 1)`. The comprehension form is both shorter and more functional — no mutation, no intermediate `row = []`, no explicit index management."
+  section: "4-gather-scatter"
+  sectionTitle: "gather and scatter"
+
+- id: q25
+  type: short-answer
+  question: "Explain in your own words why `gather` specifies that 'the output shape equals the index shape' while `index_select` specifies that 'the output shape equals the input shape with one axis replaced.' Why aren't these the same rule? In what situation does each one's rule matter?"
+  reference: "The difference is what shape the index is allowed to take. `index_select` only accepts a 1D index and selects along one chosen axis — so the output differs from the input only by having that one axis replaced by the length of the 1D index, and all other axes are preserved in full. `gather` accepts an index with the same rank as the input, and walks along the chosen dim using that index's values at every point — so the output inherits the full shape of the index, because each `(i, j, k, ...)` position in the output corresponds to one `(i, j, k, ...)` position in the index (with the `dim` axis picking from the input via the index's value). `index_select` is the right tool when you want the same set of columns (say) for every row — one row-independent list of positions. `gather` is the right tool when you want a *different* position per row — the per-batch, per-sample selection pattern. That's why gather underlies cross-entropy (each sample has its own correct-class index) while index_select is common for picking out a fixed set of features or channels across a batch."
+  explanation: "Key points: (1) `index_select`'s index is 1D and row-independent (same positions for every row along other axes); `gather`'s index is same-rank and row-varying (potentially a different position per row/sample). (2) Output shape follows from this: `index_select` replaces one axis, everything else preserved; `gather` takes the index's full shape. (3) Canonical use cases: `gather` for per-sample cross-entropy and beam search; `index_select` for selecting a fixed subset of columns/channels across all batches. Answers that only describe the mechanics without this 'same-for-all vs different-per-row' insight are missing the point."
+  section: "5-index-select-masked-select"
+  sectionTitle: "index_select and masked_select"

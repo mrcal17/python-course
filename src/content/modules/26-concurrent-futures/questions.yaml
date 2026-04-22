@@ -1,0 +1,525 @@
+- id: q01
+  type: mcq
+  question: "What does `executor.submit(fn, *args)` return?"
+  choices:
+    - "The return value of `fn(*args)`, after blocking until it finishes."
+    - "A `Future` object that will eventually hold the result or exception of `fn(*args)`."
+    - "A tuple `(thread_id, result)` identifying the worker and the return value."
+    - "`None`; results must be collected via `executor.result()` afterwards."
+  answer: 1
+  explanation: "`submit` schedules the work and returns immediately with a `Future`. The function runs in the background on a worker; you read the result later via `future.result()`, which blocks until the task finishes (and re-raises any exception the task raised)."
+  section: "1-executor-basics"
+  sectionTitle: "Executor basics"
+
+- id: q02
+  type: mcq
+  question: "A `ThreadPoolExecutor(max_workers=4)` is created without a `with` block. What goes wrong if you never call `shutdown()`?"
+  choices:
+    - "Nothing — workers are daemon threads and exit automatically."
+    - "The interpreter hangs on exit (or waits for all workers before exiting), because the executor keeps worker threads alive in the background."
+    - "Memory corruption: the futures leak into the GC root set and eventually crash the interpreter."
+    - "The first `submit` call raises `RuntimeError` because the pool was not initialized."
+  answer: 1
+  explanation: "An executor holds worker threads that aren't marked daemon by default. Without `shutdown()`, the interpreter waits for them on exit — typically looking like a hang. The `with` block calls `shutdown(wait=True)` for you on the way out, which is why it's strongly preferred."
+  section: "1-executor-basics"
+  sectionTitle: "Executor basics"
+
+- id: q03
+  type: mcq
+  question: "You call `future.cancel()` on a future whose task is currently running. What happens?"
+  choices:
+    - "The worker thread is interrupted mid-execution and the task stops immediately."
+    - "`cancel()` returns `False` and the task keeps running to completion. Only pending (not-yet-started) tasks can be cancelled through this API."
+    - "The task is killed and `future.result()` will raise `CancelledError`."
+    - "`cancel()` raises `RuntimeError` because running tasks cannot be interrogated."
+  answer: 1
+  explanation: "`concurrent.futures` cannot interrupt a running Python task. `cancel()` succeeds only while the future is still pending; once a worker picks it up, the task runs to completion. The return value of `cancel()` tells you whether cancellation actually happened (`True` for yes, `False` for too-late)."
+  section: "2-future-object"
+  sectionTitle: "The Future object"
+
+- id: q04
+  type: mcq
+  question: "You have 10 futures submitted, and you want to process results in the order they finish. Which tool fits?"
+  choices:
+    - "`executor.map(fn, iterable)` — it yields in finish order."
+    - "`concurrent.futures.as_completed(futures)` — it yields each future the moment that future becomes done."
+    - "`concurrent.futures.wait(futures, return_when=ALL_COMPLETED)` — then iterate over `done`."
+    - "`future.result()` in a loop — results return in wall-clock order."
+  answer: 1
+  explanation: "`as_completed` is the streaming, finish-order iterator. `map` gives input order. `wait(..., ALL_COMPLETED)` gives you a set only after everything is done, not a stream. Calling `result()` in submission order blocks in submission order, defeating the point."
+  section: "3-as-completed"
+  sectionTitle: "as_completed and wait"
+
+- id: q05
+  type: mcq
+  question: "What is the default `max_workers` for `ThreadPoolExecutor` on a 16-core machine in Python 3.12?"
+  choices:
+    - "1 — threads are opt-in."
+    - "16 — one per core."
+    - "20 — `min(32, os.cpu_count() + 4)`, which evaluates to 20."
+    - "32 — always a fixed 32 regardless of machine."
+  answer: 2
+  explanation: "The thread pool default is `min(32, os.cpu_count() + 4)`. On a 16-core machine that's `min(32, 20) = 20`. The `+ 4` lets you overlap a few extra waiting-on-I/O tasks beyond the core count; the cap at 32 prevents 64-core machines from spawning 68 threads for small workloads."
+  section: "6-tuning-pools"
+  sectionTitle: "Tuning pool sizes"
+
+- id: q06
+  type: mcq
+  question: "A task raises `ValueError` inside a worker. When does the caller see the exception?"
+  choices:
+    - "Immediately inside `submit()`, which re-raises."
+    - "When the worker raises, the executor's error hook fires synchronously in the submitting thread."
+    - "When the caller calls `future.result()` or iterates past that future in `executor.map`."
+    - "Never — exceptions in worker threads are swallowed by `concurrent.futures`."
+  answer: 2
+  explanation: "The executor captures the exception, marks the future done, and surfaces it only when someone reads the result. `future.result()` re-raises; `executor.map` re-raises as you iterate past the failing position. If no one ever reads the result, the exception is silently lost — the classic 'batch finished but nothing actually happened' bug."
+  section: "5-exception-handling"
+  sectionTitle: "Exception handling"
+
+- id: q07
+  type: mcq
+  question: "`executor.map(fn, iterable)` vs `[executor.submit(fn, x) for x in iterable]` followed by `as_completed`. The essential difference?"
+  choices:
+    - "`map` runs in parallel; `submit` runs sequentially."
+    - "`map` yields results in input order (blocking as needed); `submit` + `as_completed` yields in finish order."
+    - "`map` uses processes; `submit` uses threads."
+    - "`map` can only accept single-argument functions; `submit` allows keyword arguments."
+  answer: 1
+  explanation: "Both schedule tasks on the same pool and run them in parallel. The difference is consumer-side ordering. `map` preserves input order — useful when you want a parallel list comprehension. `submit` + `as_completed` delivers in finish order — useful when task durations vary and you want to process the fast ones without waiting on the slow ones."
+  section: "4-map-vs-submit"
+  sectionTitle: "map vs submit"
+
+- id: q08
+  type: mcq
+  question: "What is `initializer` in `ThreadPoolExecutor(initializer=..., initargs=...)` for?"
+  choices:
+    - "Per-task setup run before every call."
+    - "Per-worker setup run once when each worker starts, before it handles any task. Used for things like opening a database connection or loading a large resource once per worker."
+    - "A validation callback that rejects arguments before `submit` dispatches them."
+    - "A cleanup function run when the executor shuts down."
+  answer: 1
+  explanation: "Each worker calls `initializer(*initargs)` exactly once at startup, before it processes any tasks. Common uses: opening a per-worker DB connection, seeding a per-worker RNG, loading a large model file. If the initializer raises, the pool is marked broken and further `submit`s fail loudly — which is what you want."
+  section: "6-tuning-pools"
+  sectionTitle: "Tuning pool sizes"
+
+- id: q09
+  type: mcq
+  question: "When would you switch from `ThreadPoolExecutor` to `ProcessPoolExecutor`?"
+  choices:
+    - "Whenever the workload grows beyond 100 tasks."
+    - "When the work is CPU-bound pure-Python code. Threads are held back by the GIL for CPU-bound Python work; processes each have their own interpreter and their own GIL, so they run in true parallel."
+    - "Whenever you need results in finish order."
+    - "Only on Windows; `ThreadPoolExecutor` is Linux-only."
+  answer: 1
+  explanation: "Process pools bypass the GIL and give true parallelism for CPU-bound Python code. The trade-off: processes are heavyweight to start, and arguments plus return values are pickled across the process boundary. For I/O-bound work (HTTP calls, file I/O, DB), stick with threads — the GIL is not your bottleneck there."
+  section: "1-executor-basics"
+  sectionTitle: "Executor basics"
+
+- id: q10
+  type: mcq
+  question: "`future.done()` returns `True`. Which of the following is true?"
+  choices:
+    - "The task definitely succeeded — use `future.result()` to read the value."
+    - "The task finished in some terminal state: it succeeded, raised an exception, or was cancelled. `result()` will return or re-raise accordingly; it will not block."
+    - "The worker thread has exited."
+    - "The executor has been shut down."
+  answer: 1
+  explanation: "`done()` is `True` for any terminal state: success, failure, or cancellation. It tells you `result()` and `exception()` will not block. It does *not* tell you whether the task succeeded — you need `exception() is None` or a `try`/`except` around `result()` for that."
+  section: "2-future-object"
+  sectionTitle: "The Future object"
+
+- id: q11
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def square(x):
+        return x * x
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        results = list(executor.map(square, [1, 2, 3, 4]))
+    print(results)
+  accepted:
+    - "[1, 4, 9, 16]"
+    - "[1, 4, 9, 16]\n"
+  explanation: "`executor.map` returns results **in input order**, not in finish order. Even though the four tasks may complete in any order across the two workers, the output preserves the order `[1, 4, 9, 16]` corresponding to the input `[1, 2, 3, 4]`. This is the parallel analogue of the built-in `map`."
+  section: "4-map-vs-submit"
+  sectionTitle: "map vs submit"
+
+- id: q12
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def boom():
+        raise ValueError("nope")
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    f = executor.submit(boom)
+    print("after submit")
+    try:
+        f.result()
+    except ValueError as e:
+        print("caught:", e)
+    executor.shutdown()
+  accepted:
+    - "after submit\ncaught: nope"
+    - "after submit\ncaught: nope\n"
+  explanation: "`submit` returns immediately — no exception yet, so 'after submit' prints. The worker runs `boom()` in the background, which raises `ValueError`. The exception is stashed on the future and re-raised when `.result()` is called, which is where the `except` catches it. The key observation: exceptions surface at `.result()` time, not at `submit()` time."
+  section: "5-exception-handling"
+  sectionTitle: "Exception handling"
+
+- id: q13
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+
+    def slow_then_value():
+        time.sleep(0.05)
+        return 42
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        f = executor.submit(slow_then_value)
+        value = f.result()
+        done_after = f.done()
+    print(value, done_after)
+  accepted:
+    - "42 True"
+    - "42 True\n"
+  explanation: "`f.result()` blocks until the task finishes, then returns `42`. After `result()` returns, the future is guaranteed to be in the done state, so `f.done()` is `True`. The key takeaway: `result()` both produces the value and guarantees the future has reached a terminal state."
+  section: "2-future-object"
+  sectionTitle: "The Future object"
+
+- id: q14
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    import time
+
+    def slow(x):
+        time.sleep(0.1 if x == "a" else 0.01)
+        return x
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futs = [executor.submit(slow, x) for x in ["a", "b", "c"]]
+        order = [f.result() for f in as_completed(futs)]
+    print(sorted(order) == ["a", "b", "c"])
+    print(order[-1])
+  accepted:
+    - "True\na"
+    - "True\na\n"
+  explanation: "All three tasks run roughly in parallel. `a` sleeps 100 ms, `b` and `c` sleep 10 ms. `as_completed` yields in **finish order**, so `b` and `c` come first (in some order) and `a` comes last. `sorted(order)` is still `['a', 'b', 'c']` (contents match), and the last item is `'a'` because it finishes last."
+  section: "3-as-completed"
+  sectionTitle: "as_completed and wait"
+
+- id: q15
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def flaky(x):
+        if x == 2:
+            raise RuntimeError("bad")
+        return x * 10
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        try:
+            results = list(executor.map(flaky, [1, 2, 3]))
+        except RuntimeError as e:
+            print("caught:", e)
+            results = None
+    print(results)
+  accepted:
+    - "caught: bad\nNone"
+    - "caught: bad\nNone\n"
+  explanation: "`executor.map` yields in input order. Position 0 (`x=1`) yields `10`. Position 1 (`x=2`) raised in the worker; iterating there re-raises the `RuntimeError` and the `list(...)` comprehension aborts. The successful result from position 2 is discarded. This is the classic 'one bad task kills the batch' behavior of `map` — use `submit` + `as_completed` with per-task `try`/`except` to get partial success instead."
+  section: "5-exception-handling"
+  sectionTitle: "Exception handling"
+
+- id: q16
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def get_exc(f):
+        return f.exception()
+
+    with ThreadPoolExecutor() as executor:
+        ok = executor.submit(lambda: "ok")
+        bad = executor.submit(lambda: 1/0)
+        print(type(get_exc(ok)).__name__)
+        print(type(get_exc(bad)).__name__)
+  accepted:
+    - "NoneType\nZeroDivisionError"
+    - "NoneType\nZeroDivisionError\n"
+  explanation: "`future.exception()` returns `None` if the task succeeded, or the exception object if it failed. Unlike `result()`, it does **not** re-raise. `type(None).__name__` is `'NoneType'`; `type(ZeroDivisionError(...)).__name__` is `'ZeroDivisionError'`. Both calls block until their respective tasks finish."
+  section: "5-exception-handling"
+  sectionTitle: "Exception handling"
+
+- id: q17
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+    import time
+
+    with ThreadPoolExecutor(max_workers=3) as executor:
+        futs = [executor.submit(time.sleep, d) for d in [0.05, 0.01, 0.03]]
+        done, not_done = wait(futs, return_when=FIRST_COMPLETED)
+        print(len(done), len(not_done))
+  accepted:
+    - "1 2"
+    - "1 2\n"
+  explanation: "`wait(..., return_when=FIRST_COMPLETED)` returns as soon as any one future finishes. With sleeps of 50ms, 10ms, 30ms, the 10ms one finishes first — so `done` has exactly one future and `not_done` has the other two. The `with` block then shuts the executor down, which waits for the remaining two to finish."
+  section: "3-as-completed"
+  sectionTitle: "as_completed and wait"
+
+- id: q18
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+
+    def work():
+        time.sleep(0.05)
+        return "done"
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        f1 = executor.submit(work)
+        f2 = executor.submit(work)
+        cancelled = f2.cancel()
+        print(cancelled)
+        print(f1.result())
+        print(f2.cancelled() or f2.result())
+  accepted:
+    - "True\ndone\nTrue"
+    - "True\ndone\nTrue\n"
+  explanation: "With `max_workers=1`, the sole worker picks up `f1` and runs it. `f2` is stuck in the pending queue. `f2.cancel()` succeeds because `f2` hasn't started yet — prints `True`. `f1.result()` blocks 50ms and returns `'done'`. Then `f2.cancelled()` is `True`, so the expression short-circuits to `True`. The whole point: cancellation only works before the worker picks up the task."
+  section: "2-future-object"
+  sectionTitle: "The Future object"
+
+- id: q19
+  type: fix-bug
+  prompt: "`fetch_all` should fan out `fetch` across the URLs in parallel and return a list of (url, result) pairs. It currently runs serially because the futures are resolved as they are created. Fix it so the work actually runs in parallel."
+  starter: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def fetch(url):
+        # pretend this does a network call
+        return f"data-for-{url}"
+
+    def fetch_all(urls):
+        results = []
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for url in urls:
+                future = executor.submit(fetch, url)
+                results.append((url, future.result()))
+        return results
+  tests: |
+    def test_returns_pairs():
+        out = fetch_all(["a", "b", "c"])
+        assert sorted(out) == [("a", "data-for-a"), ("b", "data-for-b"), ("c", "data-for-c")]
+    def test_each_url_resolved():
+        out = dict(fetch_all(["x", "y"]))
+        assert out["x"] == "data-for-x"
+        assert out["y"] == "data-for-y"
+    def test_empty_input():
+        assert fetch_all([]) == []
+  explanation: "The bug is calling `future.result()` inside the same loop that submits. `result()` blocks until the task is done, so each iteration waits for the previous task to finish — the pool never has more than one task in flight, and the work is effectively serial. The fix: submit all tasks first, then collect results in a second pass. Example: `futures = [(url, executor.submit(fetch, url)) for url in urls]` then `results = [(url, f.result()) for url, f in futures]`. Or use `executor.map(fetch, urls)` and zip with `urls`."
+  section: "4-map-vs-submit"
+  sectionTitle: "map vs submit"
+
+- id: q20
+  type: fix-bug
+  prompt: "`run_batch` is supposed to run all tasks and return both successful results and caught exceptions, so one failure doesn't kill the batch. It currently raises on the first failure. Fix it to collect per-task outcomes."
+  starter: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run_batch(fn, items):
+        ok = []
+        errors = []
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            for result in executor.map(fn, items):
+                ok.append(result)
+        return ok, errors
+  tests: |
+    def ident(x):
+        if x == "bad":
+            raise ValueError(x)
+        return x.upper()
+
+    def test_all_succeed():
+        ok, errs = run_batch(ident, ["a", "b"])
+        assert sorted(ok) == ["A", "B"]
+        assert errs == []
+
+    def test_partial_failure_does_not_abort():
+        ok, errs = run_batch(ident, ["a", "bad", "b"])
+        assert sorted(ok) == ["A", "B"]
+        assert len(errs) == 1
+        assert isinstance(errs[0], ValueError)
+
+    def test_all_fail():
+        ok, errs = run_batch(ident, ["bad", "bad"])
+        assert ok == []
+        assert len(errs) == 2
+  explanation: "`executor.map` re-raises the first exception and halts iteration, throwing away any successful results that came after the failure. Switch to `submit` + `as_completed` and wrap each `future.result()` in `try`/`except`. Example: submit all tasks into a list of futures, then `for f in as_completed(futures): try: ok.append(f.result()) except Exception as e: errors.append(e)`. That way a failing task appends to `errors` and the loop continues to collect the successful ones."
+  section: "5-exception-handling"
+  sectionTitle: "Exception handling"
+
+- id: q21
+  type: fix-bug
+  prompt: "`ThreadedCache` uses a `ThreadPoolExecutor` internally. It leaks worker threads — after many `ThreadedCache` objects are created, the process accumulates stuck threads and never shuts down cleanly. Fix it so the executor is owned by the cache and shut down when the cache is closed."
+  starter: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    class ThreadedCache:
+        def __init__(self, max_workers=4):
+            self._executor = ThreadPoolExecutor(max_workers=max_workers)
+            self._store = {}
+
+        def get_or_fetch(self, key, fetcher):
+            if key in self._store:
+                return self._store[key]
+            future = self._executor.submit(fetcher, key)
+            value = future.result()
+            self._store[key] = value
+            return value
+  tests: |
+    def test_basic_fetch():
+        c = ThreadedCache()
+        try:
+            assert c.get_or_fetch("k", lambda k: f"v-{k}") == "v-k"
+        finally:
+            c.close()
+
+    def test_cached_value_returned():
+        c = ThreadedCache()
+        try:
+            c.get_or_fetch("k", lambda k: "first")
+            assert c.get_or_fetch("k", lambda k: "second") == "first"
+        finally:
+            c.close()
+
+    def test_context_manager_shuts_down():
+        with ThreadedCache() as c:
+            c.get_or_fetch("k", lambda k: "v")
+        # After the with-block, executor must be shut down.
+        # A shut-down executor raises RuntimeError on submit.
+        try:
+            c._executor.submit(lambda: None)
+        except RuntimeError:
+            return
+        raise AssertionError("executor was not shut down on context exit")
+  explanation: "The class owns an executor but provides no way to shut it down, so every instance leaks worker threads. The fix is to add an explicit `close()` method that calls `self._executor.shutdown(wait=True)`, and to implement `__enter__` / `__exit__` so callers can write `with ThreadedCache() as c:`. `__exit__` should call `self.close()`. Optionally, also implement `__del__` as a last-resort safety net, but the primary API should be the context manager — `__del__` is unreliable for shutdown."
+  section: "1-executor-basics"
+  sectionTitle: "Executor basics"
+
+- id: q22
+  type: fix-bug
+  prompt: "`parallel_sum` runs `work(x)` on each input using a process pool. It crashes with a `BrokenProcessPool` when called with a list of 1000 items. The root cause: the worker initializer is wrong — it runs per task, not per worker. Fix the pool construction so the initializer really runs once per worker."
+  starter: |
+    from concurrent.futures import ProcessPoolExecutor
+
+    CONFIG = {}
+
+    def setup(factor):
+        CONFIG["factor"] = factor
+
+    def work(x):
+        return x * CONFIG["factor"]
+
+    def parallel_sum(items, factor):
+        total = 0
+        # BUG: setup() is invoked per-task, not per-worker.
+        # That means each task in the worker sees a fresh dict and fails.
+        with ProcessPoolExecutor(max_workers=2) as executor:
+            for item in items:
+                executor.submit(setup, factor)
+                total += executor.submit(work, item).result()
+        return total
+  tests: |
+    def test_small_sum():
+        assert parallel_sum([1, 2, 3], 10) == 60
+
+    def test_single_item():
+        assert parallel_sum([7], 3) == 21
+
+    def test_empty_items():
+        assert parallel_sum([], 5) == 0
+  explanation: "The correct way to run per-worker setup is the `initializer` and `initargs` arguments on the executor itself. Construct the pool as `ProcessPoolExecutor(max_workers=2, initializer=setup, initargs=(factor,))`. That runs `setup(factor)` exactly once when each worker process starts, populating `CONFIG` before any tasks run on that worker. Then the loop simply does `total += executor.submit(work, item).result()` (or better, `total = sum(executor.map(work, items))`). Submitting `setup` as a task is wrong because each setup call lands on some arbitrary worker and a single worker may handle many tasks without ever seeing `setup` — or see it mid-batch and overwrite state."
+  section: "6-tuning-pools"
+  sectionTitle: "Tuning pool sizes"
+
+- id: q23
+  type: refactor
+  prompt: "`download_many` works but is unnecessarily verbose. Refactor it to use `executor.map` since (a) results must be returned in input order, (b) each task has one argument, and (c) partial-failure behavior is not required (fail the whole batch on any exception is fine)."
+  starter: |
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    def download(url):
+        # pretend this does a network call
+        return f"bytes-of-{url}"
+
+    def download_many(urls):
+        results = [None] * len(urls)
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            index_of = {}
+            for i, url in enumerate(urls):
+                fut = executor.submit(download, url)
+                index_of[fut] = i
+            for fut in as_completed(index_of):
+                i = index_of[fut]
+                results[i] = fut.result()
+        return results
+  tests: |
+    def test_returns_in_input_order():
+        assert download_many(["a", "b", "c"]) == ["bytes-of-a", "bytes-of-b", "bytes-of-c"]
+    def test_empty():
+        assert download_many([]) == []
+    def test_one():
+        assert download_many(["x"]) == ["bytes-of-x"]
+  explanation: "The `submit` + `as_completed` + index-map pattern is what you write when you need finish-order processing or per-task error handling — neither applies here. When the requirements are 'one-argument function, results in input order, fail fast on exception', `executor.map` is the clean choice. Refactored body: `with ThreadPoolExecutor(max_workers=4) as executor: return list(executor.map(download, urls))`. The whole function collapses to two lines and reads exactly like a parallel version of `[download(u) for u in urls]`."
+  section: "4-map-vs-submit"
+  sectionTitle: "map vs submit"
+
+- id: q24
+  type: refactor
+  prompt: "`process_batch` re-creates a database connection on every task. Refactor it to open the connection once per worker using the `initializer` / `initargs` mechanism. Keep the same public signature and return semantics."
+  starter: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    class FakeConn:
+        def __init__(self, url):
+            self.url = url
+            self.opens = 1
+        def query(self, item):
+            return f"{self.url}:{item}"
+
+    def process_batch(items, db_url):
+        def run(item):
+            # BUG (waste): opens a fresh connection for every task.
+            conn = FakeConn(db_url)
+            return conn.query(item)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            return list(executor.map(run, items))
+  tests: |
+    def test_results_correct():
+        out = process_batch(["a", "b", "c"], "sqlite:///x")
+        assert out == ["sqlite:///x:a", "sqlite:///x:b", "sqlite:///x:c"]
+    def test_empty():
+        assert process_batch([], "sqlite:///x") == []
+    def test_single():
+        assert process_batch(["only"], "u") == ["u:only"]
+  explanation: "The refactor uses `initializer` / `initargs` so each worker opens one connection and reuses it. Sketch: a module-level `_worker_state = threading.local()`; an `init_worker(db_url)` function that sets `_worker_state.conn = FakeConn(db_url)`; a `run(item)` that reads `_worker_state.conn.query(item)`; and construct the pool as `ThreadPoolExecutor(max_workers=2, initializer=init_worker, initargs=(db_url,))`. Each worker thread now opens one `FakeConn` at startup and reuses it for every task it handles. The public signature of `process_batch` does not change; only the internals do."
+  section: "6-tuning-pools"
+  sectionTitle: "Tuning pool sizes"
+
+- id: q25
+  type: short-answer
+  question: "Explain the one fundamental difference in behavior between `executor.map(fn, items)` and `[executor.submit(fn, x) for x in items]` followed by `as_completed(...)`. Both run tasks in parallel on the same pool; what, precisely, differs, and when does that difference matter?"
+  reference: "Both patterns schedule tasks on the same pool and run them concurrently. The difference is the order results are delivered to the consumer. `executor.map` yields results in **input order** — position `i` of the output corresponds to position `i` of the input. If position 0's task is the slowest in the batch, the iterator blocks on it while the later tasks finish behind it, and you cannot consume them until the slow one completes. `submit` + `as_completed` yields results in **finish order** — whatever task finishes first comes out first, regardless of when it was submitted. This matters whenever task durations are highly variable: `map` would force the caller to wait on the slow task before processing the fast ones, while `as_completed` lets the caller start processing results the moment each one is ready. Additional practical consequence: because `as_completed` hands you the `Future` objects directly, you can wrap each `future.result()` in its own try/except for per-task error handling, which is how you build partial-success batches. `map` re-raises the first exception it hits and discards subsequent successful results."
+  explanation: "A complete answer should hit: (1) both run in parallel on the same pool — the difference is consumer-side, not scheduling-side; (2) `map` preserves input order, `as_completed` yields in finish order; (3) the practical consequence for heterogeneous-duration workloads (slow task at position 0 blocks the rest for `map`; `as_completed` streams through fast ones first); (4) optional but strong: `as_completed` gives access to the `Future` objects, enabling per-task error handling and the partial-success pattern that `map`'s fail-fast behavior prevents."
+  section: "4-map-vs-submit"
+  sectionTitle: "map vs submit"

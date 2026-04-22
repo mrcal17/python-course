@@ -1,0 +1,98 @@
+---
+kind: section
+title: "Strictness settings worth turning on"
+order: 6
+moduleSlug: "24-mypy-pyright-practice"
+---
+
+`mypy --strict` is a bundle — it flips roughly a dozen flags on at once. Sometimes that's what you want. Often it's not: you want a subset, applied across your project, with room to back specific flags off for specific modules. Here are the flags that earn their keep, and the ones to be careful with.
+
+### `--disallow-untyped-defs` (mypy) / `reportMissingTypeStubs = "error"` (pyright-adjacent)
+
+Every function and method must have annotations on every parameter and the return type. No more `def helper(x): return x + 1` slipping through uninspected.
+
+```python
+def greet(name):                  # error: Function is missing a type annotation
+    return f"Hello, {name}"
+
+def greet(name: str) -> str:      # fine
+    return f"Hello, {name}"
+```
+
+This is the single highest-leverage flag. Without it, the checker silently treats missing annotations as `Any`, and `Any` acts like a black hole that swallows type information as it propagates. Turn this on first.
+
+Related but weaker: `disallow_incomplete_defs` (you have to annotate *every* parameter if you annotate any) and `check_untyped_defs` (check bodies of functions even when their signatures are unannotated).
+
+### `--warn-unused-ignores`
+
+Flags `# type: ignore` comments that no longer silence anything. As you clean up code and fix underlying type issues, the ignores pile up and go stale; this flag is the self-cleaning mechanism:
+
+```python
+x = some_thing()  # type: ignore[assignment]   # was real, now fixed — stale
+```
+
+With `warn_unused_ignores`, the checker emits a warning on the line telling you the ignore can be removed. Without it, the ignore stays forever and your codebase slowly fills with silenced-error annotations that don't silence anything. Turn this on alongside the other flags — it's the only way ignores don't accumulate.
+
+### `--warn-return-any`
+
+Emits a warning when a function declared to return `T` actually returns `Any`:
+
+```python
+def count(resp: Response) -> int:
+    return resp.json()["count"]   # json() returns Any -> warning
+```
+
+This is the warning from section 3's fourth error. It's the flag that catches "I annotated the return type but the body doesn't actually produce that type" — a huge category of real bugs. On the downside, it fires anywhere you call into untyped third-party code, which is a nudge to either (a) narrow the result with `cast` / `isinstance` or (b) add the missing upstream annotations.
+
+### `--no-implicit-optional`
+
+Before PEP 484's final form, `def f(x: int = None)` silently meant `x: Optional[int] = None`. That's historical, confusing, and off by default in newer type checker versions — but make sure it's explicitly off in your config:
+
+```python
+def greet(name: str = None) -> None: ...           # error: default is None, but type is str
+def greet(name: str | None = None) -> None: ...    # fine
+```
+
+Catches a surprising number of real bugs in older code where someone wrote `= None` as a sentinel but forgot to make the parameter optional.
+
+### `--strict-equality`
+
+Flags `==` / `!=` comparisons between types that can never be equal:
+
+```python
+if request.method == "get":      # ok, str == str
+    ...
+if request.status == 200:        # ok, int == int
+    ...
+if request.headers == None:      # error: use `is None` (and also probably a bug)
+    ...
+```
+
+Catches `== None` (which is technically legal but nobody means), `x == y` where `x: int` and `y: str`, and type-confusion bugs at test sites. Relatively easy to satisfy; reach for it once the louder flags are clean.
+
+### Per-module settings for legacy code
+
+Your config doesn't have to be uniform across the codebase. Both tools support per-path overrides, which is how gradual adoption actually works in practice:
+
+```toml
+[tool.mypy]
+python_version = "3.12"
+strict = true
+
+[[tool.mypy.overrides]]
+module = "myproject.legacy.*"
+disallow_untyped_defs = false
+warn_return_any = false
+```
+
+Pyright's equivalent uses `executionEnvironments` and `ignore` / `include` patterns in `pyrightconfig.json`. The operating principle is the same: the default is strict, legacy zones are marked, and the marked list shrinks over time until it's gone.
+
+### What *not* to turn on immediately
+
+A few flags sound good but are painful to satisfy on day one:
+
+- `--disallow-any-generics` — forbids `list` without a parameter. Forces you to write `list[int]` everywhere, which is usually right but sometimes genuinely annoying (e.g. for internal scratch code).
+- `--disallow-subclassing-any` — forbids `class MyThing(UntypedBase):`. Important for library code, possibly too strict for glue code wrapping untyped APIs.
+- `--warn-unreachable` — warns on unreachable code after narrowing. Usually good, but fires on some defensive `assert False` and `raise NotImplementedError` patterns that you want to keep.
+
+Add these once the louder flags are clean. The overall strategy: turn on the ones that catch bugs, keep them on, and only turn on stylistic flags when your team is ready to argue about them.

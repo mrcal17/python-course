@@ -1,0 +1,120 @@
+---
+kind: section
+title: "Storage strategies"
+order: 2
+moduleSlug: "30-descriptors-deep"
+---
+
+A descriptor has to keep its value somewhere. Module 13 recommended `instance.__dict__[self._name]` as the default, and that recommendation stands. But "default" is not "only." Real codebases pick between at least three storage strategies depending on what else the class has to do — pickle, use `__slots__`, hold references to large objects, subclass cleanly. Understanding the trade-offs matters when you're reading framework internals (Django, SQLAlchemy) or when a test suite catches you picking the wrong one.
+
+### Strategy 1: `instance.__dict__` keyed by name
+
+This is what you wrote in Module 13:
+
+```python
+class Typed:
+    def __set_name__(self, owner, name):
+        self._name = name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        try:
+            return instance.__dict__[self._name]
+        except KeyError:
+            raise AttributeError(self._name) from None
+
+    def __set__(self, instance, value):
+        # ... validate ...
+        instance.__dict__[self._name] = value
+```
+
+The trade-offs:
+
+- **Pickling:** works out of the box. Pickle walks `__dict__`, sees the value under its natural name, serializes it, and on unpickling the value lands back in `__dict__` — no special support needed.
+- **Debugging:** `vars(obj)` and `obj.__dict__` show the value under the name you'd expect. Printing `obj.__dict__` is self-documenting.
+- **Slots:** doesn't work. A class with `__slots__` has no `__dict__`, so the write blows up with `AttributeError`.
+- **Name collision:** the descriptor uses the same key as its public attribute name. Because the descriptor is a *data* descriptor, the lookup order says data descriptor beats instance dict — the dict entry is never accidentally returned, it's just storage the descriptor reaches into directly.
+
+This is the right choice about 95% of the time.
+
+### Strategy 2: `WeakKeyDictionary` on the descriptor
+
+When the owning class uses `__slots__`, you can't write to `instance.__dict__`. One workaround is to store state on the descriptor itself, keyed by the instance:
+
+```python
+from weakref import WeakKeyDictionary
+
+class Typed:
+    def __init__(self, expected_type):
+        self.expected_type = expected_type
+        self._values: WeakKeyDictionary = WeakKeyDictionary()
+
+    def __set_name__(self, owner, name):
+        self._name = name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        try:
+            return self._values[instance]
+        except KeyError:
+            raise AttributeError(self._name) from None
+
+    def __set__(self, instance, value):
+        # ... validate ...
+        self._values[instance] = value
+```
+
+The `WeakKeyDictionary` matters: a plain `dict` keyed by `instance` would hold a strong reference to every instance that ever set the attribute, preventing garbage collection and causing memory leaks. Weak references let the dict entry vanish when the instance goes away.
+
+Trade-offs:
+
+- **Slots:** works. No requirement on `instance.__dict__`.
+- **Hashability:** the instance must be hashable. Default identity-based `hash()` is fine, but a class that defines `__eq__` without `__hash__` is unhashable and can't be a weak-dict key.
+- **Pickling:** harder. The value lives on the descriptor, not the instance, so pickling the instance won't capture it. You'd have to implement `__getstate__`/`__setstate__` on the *owning* class to copy values out of each descriptor.
+- **Debugging:** `vars(obj)` shows nothing. You have to introspect the descriptor itself, which is awkward.
+
+Use this when `__slots__` is mandatory (large-scale object counts, fixed-schema data) and you don't care about pickle. SQLAlchemy's instrumented attributes use a variant of this pattern.
+
+### Strategy 3: `__set_name__` with name mangling
+
+A third option: stash the value in `instance.__dict__` under a *mangled* name like `_ClassName__name`:
+
+```python
+class Typed:
+    def __set_name__(self, owner, name):
+        self.public_name = name
+        # mimic Python's own name-mangling convention
+        self.storage_name = f"_{owner.__name__}__{name}"
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        try:
+            return instance.__dict__[self.storage_name]
+        except KeyError:
+            raise AttributeError(self.public_name) from None
+
+    def __set__(self, instance, value):
+        # ... validate ...
+        instance.__dict__[self.storage_name] = value
+```
+
+The point of the mangled name is that it *doesn't* collide with the descriptor's own public name, which means you don't actually need the descriptor to be a data descriptor to keep reads flowing through `__get__`. More importantly, this is the pattern you use when you want the descriptor to sit on a class using `__slots__` that explicitly includes `_ClassName__name` — a less weird alternative to the WeakKeyDictionary.
+
+Trade-offs:
+
+- **Pickling:** works, though the serialized dict has ugly key names.
+- **Slots:** works if the mangled name is declared in `__slots__`.
+- **Debugging:** `obj.__dict__` shows `_Foo__x` instead of `x`, which is noisy but unambiguous.
+
+The capstone at the end of this module deliberately uses this mangled-name strategy (keyed on `instance.__dict__`), specifically to make the slots-incompatibility observable: if you add `__slots__` to a `Model` subclass, a test will fail. That's the point — knowing which storage strategy is incompatible with which class-level choice is more useful than picking the "universal" one (there isn't one).
+
+### Which one to pick
+
+- Nothing exotic about your class → **Strategy 1** (`instance.__dict__[self._name]`). Default, cleanest, best introspection.
+- Owning class uses `__slots__` and you control the slot names → **Strategy 3** (mangled name declared in slots).
+- Owning class uses `__slots__` and you don't control them, or you're writing a generic library descriptor → **Strategy 2** (`WeakKeyDictionary`). Accept the pickle tax.
+
+One pitfall across all three: if you're writing reads that might happen before any write has occurred, decide whether to raise `AttributeError` or return a default. `KeyError` from `instance.__dict__[self._name]` leaking out of `__get__` is surprising — catch it and re-raise as `AttributeError`, which is what the rest of Python expects from attribute access.

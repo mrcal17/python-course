@@ -1,0 +1,540 @@
+- id: q01
+  type: mcq
+  question: "What does the `@decorator` syntax above a function definition do?"
+  choices:
+    - "Registers the function with Python's decorator registry so it can be looked up by name."
+    - "Rebinds the function's name to the result of calling `decorator(func)` — i.e., `func = decorator(func)`."
+    - "Marks the function as private, preventing it from being imported."
+    - "Delays the function's execution until a matching `@undecorator` call is made."
+  answer: 1
+  explanation: "The `@` syntax is purely sugar for `func = decorator(func)`. Python compiles the function, passes it to the decorator expression, and rebinds the original name to whatever the decorator returns. No registry, no magic — just higher-order functions with nicer syntax."
+  section: "1-functions-that-wrap"
+  sectionTitle: "Decorators as functions that wrap functions"
+
+- id: q02
+  type: mcq
+  question: "Why is `functools.wraps` almost always the right call when writing a decorator?"
+  choices:
+    - "It makes the decorator run faster by caching the wrapper."
+    - "It copies `__name__`, `__doc__`, `__wrapped__`, and other metadata from the original function onto the wrapper, so introspection tools and debuggers see the real function."
+    - "It enables stacking — without it, decorators cannot be combined."
+    - "It is required for the `@` syntax to work at all."
+  answer: 1
+  explanation: "Without `functools.wraps`, the wrapper's `__name__` becomes `wrapper`, its docstring becomes `None`, and its signature becomes `(*args, **kwargs)`. Debuggers, `help()`, pytest fixture resolution, framework route registration, and anything else that reads `func.__name__` or `func.__doc__` silently sees the wrong thing. `@functools.wraps(func)` is one line that fixes all of it."
+  section: "2-functools-wraps"
+  sectionTitle: "functools.wraps"
+
+- id: q03
+  type: mcq
+  question: "A decorator `@retry(3)` is applied to a function. How many calls of `retry` happen at definition time, and what does each one receive?"
+  choices:
+    - "One call: `retry(3, func)`."
+    - "Two calls: first `retry(3)` returns a decorator, then that decorator is called with `func`."
+    - "One call: `retry(func)`; the `3` is passed to the wrapper at call time."
+    - "Zero calls: `retry` is only invoked when the decorated function is called."
+  answer: 1
+  explanation: "A parameterized decorator requires three layers: the outer factory (`retry(3)`) returns a decorator, which then takes the function. So `@retry(3) def f: ...` desugars to `f = retry(3)(f)` — two sequential calls happen at definition time. This is why `@retry` (without parens) and `@retry(3)` have incompatible shapes."
+  section: "3-decorators-with-args"
+  sectionTitle: "Decorators with arguments"
+
+- id: q04
+  type: mcq
+  question: "Given `@a @b @c def f(): ...`, which of these is an equivalent rewriting without `@` syntax?"
+  choices:
+    - "`f = c(b(a(f)))`"
+    - "`f = a(b(c(f)))`"
+    - "`f = a(f); f = b(f); f = c(f)`"
+    - "`f = [a, b, c](f)`"
+  answer: 1
+  explanation: "Decorators apply bottom-up. `c` (closest to `def`) wraps `f` first, then `b` wraps the result, then `a` wraps again: `f = a(b(c(f)))`. At call time the flow is top-down (`a`'s wrapper runs first, calls inward to `b`'s, etc.) because `a` is the outermost layer."
+  section: "4-stacking"
+  sectionTitle: "Stacking decorators"
+
+- id: q05
+  type: mcq
+  question: "Which of these is a valid class decorator?"
+  choices:
+    - "A function that takes a class and returns either the same class (usually modified) or a replacement class or callable."
+    - "Only `@dataclass` and `@total_ordering` — you cannot write your own class decorators."
+    - "A class that inherits from `type`."
+    - "Any function starting with `class_`."
+  answer: 0
+  explanation: "A class decorator is defined exactly like a function decorator: a callable that takes a class and returns a callable. Most class decorators mutate the class (adding methods, registering it somewhere) and return the same class, but returning a replacement is allowed. They are not metaclasses — metaclasses inherit from `type` and run during class construction, while class decorators run after the class body has finished executing."
+  section: "5-class-decorators"
+  sectionTitle: "Class decorators"
+
+- id: q06
+  type: mcq
+  question: "Why would you write a decorator as a class (with `__call__`) rather than as a nested function?"
+  choices:
+    - "Class-based decorators run faster than function-based ones."
+    - "Function-based decorators cannot use `functools.wraps`."
+    - "When the decorator needs state or methods of its own — e.g., a counter, a reset() method, or inspectable statistics."
+    - "You must use a class decorator if the decorated function has more than three arguments."
+  answer: 2
+  explanation: "Function and class decorators do the same job. The class form pays off when you want the decorator itself to carry state (like a call count or cached results) or expose methods (like `.reset()` or `.stats()`). For trivial wrappers, the function form is shorter. A nuance: class-based decorators applied to methods can lose `self` binding unless you also implement `__get__`, so for method decorators the function form is usually safer."
+  section: "6-classes-as-decorators"
+  sectionTitle: "Classes as decorators"
+
+- id: q07
+  type: mcq
+  question: "What does `@functools.cache` (equivalent to `@functools.lru_cache(maxsize=None)`) require of the decorated function's arguments?"
+  choices:
+    - "All arguments must be integers."
+    - "All arguments must be hashable, because the cache uses them as dict keys."
+    - "The function must accept exactly one argument."
+    - "Arguments must be JSON-serializable."
+  answer: 1
+  explanation: "`lru_cache` and `cache` store results in a dict keyed by the argument tuple. That means arguments must be hashable — you cannot pass a `list`, `dict`, or `set` to a cached function without a `TypeError`. The function should also be pure: since the cache returns the stored value on a hit, side effects happen only on cache misses."
+  section: "7-stdlib-decorators-tour"
+  sectionTitle: "Stdlib decorators to know"
+
+- id: q08
+  type: mcq
+  question: "Which decorator order is correct for a cached classmethod, and why?"
+  choices:
+    - "`@functools.lru_cache(maxsize=None)` on top, `@classmethod` on bottom — because the cache should wrap the outermost layer."
+    - "`@classmethod` on top, `@functools.lru_cache(maxsize=None)` on bottom — because `@classmethod` produces a descriptor and must be the outermost decorator."
+    - "Either order works identically."
+    - "They cannot be combined; `classmethod` and `lru_cache` are incompatible."
+  answer: 1
+  explanation: "`@classmethod` (like `@staticmethod` and `@property`) returns a descriptor object, not a plain callable. Python's attribute machinery on a class body expects a descriptor — so `@classmethod` must be the last decorator applied (i.e., the top of the stack). Stacking it below `lru_cache` would wrap the descriptor in a cache, which is not what Python's class mechanics expect and fails in subtle ways."
+  section: "4-stacking"
+  sectionTitle: "Stacking decorators"
+
+- id: q09
+  type: mcq
+  question: "`@contextlib.contextmanager` is most useful when you want to..."
+  choices:
+    - "...write a class-based context manager with methods and re-entry support."
+    - "...write a simple linear setup/teardown block using a generator that yields exactly once."
+    - "...cache the return value of a function."
+    - "...apply retry logic to a flaky function."
+  answer: 1
+  explanation: "`@contextlib.contextmanager` converts a generator into a context manager. Everything before the single `yield` is the `__enter__` side; everything after is `__exit__`. It's ideal for simple setup/teardown (timers, resource borrowing, temp-directory creation). If you need methods on the context object, multiple re-entries, or fine-grained exception handling, a class with `__enter__`/`__exit__` is more flexible."
+  section: "7-stdlib-decorators-tour"
+  sectionTitle: "Stdlib decorators to know"
+
+- id: q10
+  type: mcq
+  question: "A decorator needs to accept an optional configuration argument — both `@retry` and `@retry(max_attempts=5)` should work. What is the usual solution?"
+  choices:
+    - "It cannot be done; you must pick one or the other shape."
+    - "Detect inside the decorator whether its first argument is a function (no-args case) or a config value (args case), and return a function or a decorator accordingly."
+    - "Use a metaclass."
+    - "Always require the parentheses and document that `@retry()` is the only supported form."
+  answer: 1
+  explanation: "The dual-mode pattern inspects the first argument: if it's a callable (the function being decorated, in the no-args case), wrap it directly; otherwise treat it as config and return a `functools.partial` that will be called later with the function. This works but is cognitively expensive, which is why many libraries just mandate parentheses even when no args are given."
+  section: "3-decorators-with-args"
+  sectionTitle: "Decorators with arguments"
+
+- id: q11
+  type: predict-output
+  code: |
+    def trace(func):
+        def wrapper(*args, **kwargs):
+            print(f"> {func.__name__}")
+            return func(*args, **kwargs)
+        return wrapper
+
+    @trace
+    def square(x):
+        return x * x
+
+    print(square(5))
+    print(square.__name__)
+  accepted:
+    - "> square\n25\nwrapper"
+    - "> square\n25\nwrapper\n"
+  explanation: "The decorator prints `> square` (because `func.__name__` is still `square` — it was captured in the closure before rebinding) and returns `25`. But `square.__name__` is `wrapper`, not `square`, because the decorator did not use `functools.wraps` and the name `square` now refers to the wrapper. This is the classic bug `functools.wraps` prevents."
+  section: "2-functools-wraps"
+  sectionTitle: "functools.wraps"
+
+- id: q12
+  type: predict-output
+  code: |
+    import functools
+
+    def shout(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            return func(*args, **kwargs).upper()
+        return wrapper
+
+    @shout
+    def greet(name):
+        """Return a greeting."""
+        return f"hello, {name}"
+
+    print(greet("ada"))
+    print(greet.__name__)
+    print(greet.__doc__)
+  accepted:
+    - "HELLO, ADA\ngreet\nReturn a greeting."
+    - "HELLO, ADA\ngreet\nReturn a greeting.\n"
+  explanation: "`functools.wraps(func)` copies `__name__` (`greet`), `__doc__` (`'Return a greeting.'`), and other metadata onto the wrapper. So from the outside `greet` looks unchanged — the return value is transformed to uppercase (`HELLO, ADA`), but the introspectable metadata is still the original's."
+  section: "2-functools-wraps"
+  sectionTitle: "functools.wraps"
+
+- id: q13
+  type: predict-output
+  code: |
+    def outer(label):
+        print(f"outer({label})")
+        def decorator(func):
+            print(f"decorator({func.__name__})")
+            def wrapper(*args, **kwargs):
+                print(f"wrapper")
+                return func(*args, **kwargs)
+            return wrapper
+        return decorator
+
+    @outer("A")
+    def f():
+        return 1
+
+    print("---")
+    f()
+    f()
+  accepted:
+    - "outer(A)\ndecorator(f)\n---\nwrapper\nwrapper"
+    - "outer(A)\ndecorator(f)\n---\nwrapper\nwrapper\n"
+  explanation: "At definition time, `outer('A')` runs (prints `outer(A)`) and returns `decorator`. Then `decorator(f)` runs (prints `decorator(f)`) and returns `wrapper`. The outer and middle layers execute *once*, at import. Each *call* to `f()` runs the innermost `wrapper`, printing `wrapper`. So you see two `wrapper` lines for two calls."
+  section: "3-decorators-with-args"
+  sectionTitle: "Decorators with arguments"
+
+- id: q14
+  type: predict-output
+  code: |
+    def a(func):
+        def wrapper(*args, **kwargs):
+            print("a-before")
+            result = func(*args, **kwargs)
+            print("a-after")
+            return result
+        return wrapper
+
+    def b(func):
+        def wrapper(*args, **kwargs):
+            print("b-before")
+            result = func(*args, **kwargs)
+            print("b-after")
+            return result
+        return wrapper
+
+    @a
+    @b
+    def f():
+        print("f")
+
+    f()
+  accepted:
+    - "a-before\nb-before\nf\nb-after\na-after"
+    - "a-before\nb-before\nf\nb-after\na-after\n"
+  explanation: "`@a @b def f` is `f = a(b(f))`. `a` is the outermost wrapper; `b` is inside `a`; `f` is innermost. A call flows top-down through the stack: `a` prints `a-before`, calls `b`'s wrapper, which prints `b-before`, calls `f`, which prints `f`, then unwinds: `b-after`, then `a-after`."
+  section: "4-stacking"
+  sectionTitle: "Stacking decorators"
+
+- id: q15
+  type: predict-output
+  code: |
+    import functools
+
+    class Counter:
+        def __init__(self, func):
+            functools.update_wrapper(self, func)
+            self.func = func
+            self.n = 0
+
+        def __call__(self, *args, **kwargs):
+            self.n += 1
+            return self.func(*args, **kwargs)
+
+    @Counter
+    def ping():
+        return "pong"
+
+    print(ping())
+    print(ping())
+    print(ping.n)
+    print(ping.__name__)
+  accepted:
+    - "pong\npong\n2\nping"
+    - "pong\npong\n2\nping\n"
+  explanation: "`@Counter` evaluates `Counter(ping)`, so `ping` is now a `Counter` instance. Each call invokes `__call__`, which bumps `n` and delegates. After two calls, `ping.n` is `2`. `functools.update_wrapper` copied the original `ping.__name__` onto the instance, so `ping.__name__` is still `'ping'`."
+  section: "6-classes-as-decorators"
+  sectionTitle: "Classes as decorators"
+
+- id: q16
+  type: predict-output
+  code: |
+    from functools import lru_cache
+
+    calls = []
+
+    @lru_cache(maxsize=None)
+    def slow(n):
+        calls.append(n)
+        return n * 2
+
+    print(slow(3))
+    print(slow(3))
+    print(slow(5))
+    print(slow(3))
+    print(calls)
+  accepted:
+    - "6\n6\n10\n6\n[3, 5]"
+    - "6\n6\n10\n6\n[3, 5]\n"
+  explanation: "`@lru_cache` memoizes by argument. The first call with `3` runs the body (appending `3`), the second call with `3` is a cache hit (no append), the call with `5` runs the body (appending `5`), and the fourth call with `3` is another cache hit. So `calls` is `[3, 5]` — the function body only ran twice even though the cached function was called four times."
+  section: "7-stdlib-decorators-tour"
+  sectionTitle: "Stdlib decorators to know"
+
+- id: q17
+  type: predict-output
+  code: |
+    def register(registry):
+        def decorator(func):
+            registry.append(func)
+            return func
+        return decorator
+
+    handlers = []
+
+    @register(handlers)
+    def a():
+        return "a"
+
+    @register(handlers)
+    def b():
+        return "b"
+
+    print([h() for h in handlers])
+    print(a.__name__)
+  accepted:
+    - "['a', 'b']\na"
+    - "['a', 'b']\na\n"
+  explanation: "`register` returns a decorator that appends to `registry` and returns `func` *unchanged*. No wrapper means the decorated name still points to the original function, so `a.__name__` is `'a'` (no `functools.wraps` needed when you don't wrap). The registry now holds both `a` and `b`; calling each yields `'a'` and `'b'`. This registration pattern is common in web frameworks and plugin systems."
+  section: "1-functions-that-wrap"
+  sectionTitle: "Decorators as functions that wrap functions"
+
+- id: q18
+  type: predict-output
+  code: |
+    def add_method(cls):
+        def greet(self):
+            return f"hi from {cls.__name__}"
+        cls.greet = greet
+        return cls
+
+    @add_method
+    class Widget:
+        pass
+
+    w = Widget()
+    print(w.greet())
+    print(type(w).__name__)
+  accepted:
+    - "hi from Widget\nWidget"
+    - "hi from Widget\nWidget\n"
+  explanation: "The class decorator mutates `Widget` by attaching a `greet` method and returns the same class. `Widget` still exists as `Widget` (its `__name__` is unchanged), and instances can call `.greet()` because Python binds methods looked up on the class to instances at access time. This kind of attribute-grafting is exactly what hand-rolled class decorators do."
+  section: "5-class-decorators"
+  sectionTitle: "Class decorators"
+
+- id: q19
+  type: fix-bug
+  prompt: "The `logged` decorator is supposed to preserve the wrapped function's name and docstring for debugging, but tools see the wrapper's metadata instead. Fix it."
+  starter: |
+    def logged(func):
+        def wrapper(*args, **kwargs):
+            return func(*args, **kwargs)
+        return wrapper
+
+    @logged
+    def add(x, y):
+        """Add two numbers."""
+        return x + y
+  tests: |
+    def test_name_preserved():
+        assert add.__name__ == "add"
+    def test_doc_preserved():
+        assert add.__doc__ == "Add two numbers."
+    def test_wrapped_points_to_original():
+        assert add.__wrapped__(2, 3) == 5
+    def test_still_callable():
+        assert add(2, 3) == 5
+  explanation: "The fix is to apply `functools.wraps(func)` to the wrapper: `import functools` and then `@functools.wraps(func)` above `def wrapper(...)`. That copies `__name__`, `__doc__`, `__wrapped__`, and other metadata from `func` onto `wrapper`. Without it, `add.__name__` is `'wrapper'` and `add.__doc__` is `None`. The `__wrapped__` attribute set by `functools.wraps` is what `inspect.unwrap` and debuggers follow to reach the underlying function."
+  section: "2-functools-wraps"
+  sectionTitle: "functools.wraps"
+
+- id: q20
+  type: fix-bug
+  prompt: "The `retry` decorator is supposed to accept a `max_attempts` argument like `@retry(3)`, but it crashes at import time. Fix it so the tests pass."
+  starter: |
+    import functools
+
+    def retry(max_attempts):
+        @functools.wraps(max_attempts)
+        def wrapper(*args, **kwargs):
+            for _ in range(max_attempts):
+                try:
+                    return max_attempts(*args, **kwargs)
+                except Exception:
+                    continue
+            raise RuntimeError("all attempts failed")
+        return wrapper
+
+    @retry(3)
+    def flaky():
+        flaky.calls = getattr(flaky, "calls", 0) + 1
+        if flaky.calls < 3:
+            raise ValueError("fail")
+        return "ok"
+  tests: |
+    def test_eventually_succeeds():
+        flaky.calls = 0
+        assert flaky() == "ok"
+    def test_retried_three_times():
+        flaky.calls = 0
+        flaky()
+        assert flaky.calls == 3
+  explanation: "The starter confuses `max_attempts` (an int) with the function being wrapped. A parameterized decorator needs three layers: an outer factory that takes `max_attempts`, a middle `decorator` that takes `func`, and an inner `wrapper` that runs the retry loop. The fix: `def retry(max_attempts):` returns `def decorator(func):`, which applies `@functools.wraps(func)` on the inner `wrapper`, and `wrapper` calls `func(*args, **kwargs)` — not `max_attempts(...)`. The starter's `@functools.wraps(max_attempts)` is also wrong: you wrap with the *function*, not the config."
+  section: "3-decorators-with-args"
+  sectionTitle: "Decorators with arguments"
+
+- id: q21
+  type: fix-bug
+  prompt: "`CachedGreeter` is meant to be used as `@CachedGreeter` to wrap a function and cache its results per-argument, but `help()` shows it as `CachedGreeter` instead of the wrapped function's name, and the cache doesn't actually work. Fix both bugs."
+  starter: |
+    class CachedGreeter:
+        def __init__(self, func):
+            self.func = func
+            self.cache = {}
+
+        def __call__(self, *args):
+            return self.func(*args)
+
+    @CachedGreeter
+    def compute(x):
+        """Do a computation."""
+        compute.calls = getattr(compute, "calls", 0) + 1
+        return x * 10
+  tests: |
+    def test_result_correct():
+        compute.calls = 0
+        assert compute(3) == 30
+    def test_cache_hit_skips_body():
+        compute.calls = 0
+        compute(5)
+        compute(5)
+        assert compute.calls == 1
+    def test_name_preserved():
+        # Requires functools.update_wrapper(self, func) in __init__
+        assert compute.__name__ == "compute"
+  explanation: "Two fixes. (1) In `__init__`, call `functools.update_wrapper(self, func)` so the instance's `__name__`, `__doc__`, and other metadata match the wrapped function. (2) In `__call__`, actually use `self.cache` — check `if args in self.cache: return self.cache[args]`, otherwise compute, store, and return. Without the cache check every call invokes `self.func` and the counter goes up every time. The `args in self.cache` lookup requires args to be hashable; a production version would handle that (as in this module's capstone)."
+  section: "6-classes-as-decorators"
+  sectionTitle: "Classes as decorators"
+
+- id: q22
+  type: fix-bug
+  prompt: "The method `make` on `Builder` is supposed to be a cached classmethod, but it raises `TypeError` when called. The decorator order is wrong — fix it."
+  starter: |
+    import functools
+
+    class Builder:
+        @functools.lru_cache(maxsize=None)
+        @classmethod
+        def make(cls, n):
+            return cls, n * 2
+  tests: |
+    def test_returns_class_and_doubled_n():
+        assert Builder.make(5) == (Builder, 10)
+    def test_cached():
+        # Should not raise; second call is a cache hit.
+        Builder.make(5)
+        Builder.make(5)
+  explanation: "Swap the decorator order: `@classmethod` must be on *top* (outermost), and `@functools.lru_cache(maxsize=None)` below it. `@classmethod` returns a descriptor, which Python's attribute machinery on the class body expects. Putting `lru_cache` on top wraps that descriptor in a cached callable that no longer presents itself as a classmethod descriptor to `Builder`, so `cls` is never bound. The rule generalizes: descriptor-producing decorators (`@classmethod`, `@staticmethod`, `@property`) should always be the outermost decorator on a method."
+  section: "4-stacking"
+  sectionTitle: "Stacking decorators"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `time_it` to (a) use `functools.wraps` to preserve metadata, (b) accept an optional `label` keyword argument so you can call it as `@time_it` or `@time_it(label='load')`, and (c) use `time.perf_counter` instead of `time.time`. Both tests must pass."
+  starter: |
+    import time
+
+    def time_it(func):
+        def wrapper(*args, **kwargs):
+            start = time.time()
+            result = func(*args, **kwargs)
+            print(f"took {time.time() - start:.6f}s")
+            return result
+        return wrapper
+
+    @time_it
+    def no_label(n):
+        return n + 1
+
+    @time_it(label="with-label")
+    def with_label(n):
+        return n * 2
+  tests: |
+    def test_no_label_works():
+        assert no_label(10) == 11
+    def test_no_label_name_preserved():
+        assert no_label.__name__ == "no_label"
+    def test_with_label_works():
+        assert with_label(10) == 20
+    def test_with_label_name_preserved():
+        assert with_label.__name__ == "with_label"
+  explanation: "A dual-mode decorator. The outer function detects whether the first positional argument is a callable (the no-args case, `@time_it`) or the user passed no positional and only `label=...` (the args case). One idiomatic shape: `def time_it(func=None, *, label=None): if func is None: return functools.partial(time_it, label=label); @functools.wraps(func) def wrapper(...)...; return wrapper`. Use `time.perf_counter()` for wall-clock measurement (it has higher resolution and is monotonic on all platforms). `functools.wraps(func)` ensures `__name__` is preserved for both tests."
+  section: "3-decorators-with-args"
+  sectionTitle: "Decorators with arguments"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `MemoTable` from a class-based decorator to an equivalent function-based decorator (using a nested `wrapper` and a dict in the enclosing scope). Both forms must satisfy the same tests: `fn(x)` computes and caches, subsequent calls with the same `x` return from the cache, and the name is preserved via `functools.wraps`."
+  starter: |
+    import functools
+
+    class MemoTable:
+        def __init__(self, func):
+            functools.update_wrapper(self, func)
+            self.func = func
+            self.table = {}
+
+        def __call__(self, *args):
+            if args in self.table:
+                return self.table[args]
+            result = self.func(*args)
+            self.table[args] = result
+            return result
+
+    @MemoTable
+    def compute(x):
+        """Compute doubled."""
+        compute.calls = getattr(compute, "calls", 0) + 1
+        return x * 2
+  tests: |
+    def test_basic():
+        compute.calls = 0
+        assert compute(3) == 6
+    def test_cache_hit_skips_body():
+        compute.calls = 0
+        compute(4)
+        compute(4)
+        assert compute.calls == 1
+    def test_name_preserved():
+        assert compute.__name__ == "compute"
+    def test_doc_preserved():
+        assert compute.__doc__ == "Compute doubled."
+  explanation: "The function form: `def memotable(func): table = {}; @functools.wraps(func); def wrapper(*args): if args in table: return table[args]; result = func(*args); table[args] = result; return result; return wrapper`. The `table` dict lives in the closure instead of being an instance attribute. Metadata is copied by `@functools.wraps(func)` on the inner wrapper instead of by `functools.update_wrapper(self, func)` in `__init__`. When the decorator has no extra methods or state the user needs to access, the function form is shorter and idiomatic. When you'd want to expose `.cache_info()` or `.reset()` on the decorated name, the class form (or attaching functions as attributes of the wrapper) wins."
+  section: "6-classes-as-decorators"
+  sectionTitle: "Classes as decorators"
+
+- id: q25
+  type: short-answer
+  question: "Explain, in a few sentences, why naively wrapping a function in a decorator (without `functools.wraps`) can break tooling even though the code still runs correctly. Give at least one concrete example of something that breaks."
+  reference: "When a decorator returns a new `wrapper` function and that wrapper does not copy metadata from the original, the introspectable attributes Python exposes on the decorated name (`__name__`, `__doc__`, `__qualname__`, `__module__`, `__annotations__`, signature) all reflect the wrapper, not the original function. The code runs correctly because `wrapper` still calls the original — but anything that *reads* metadata sees the wrong thing. Concrete breakage includes: stack traces and log messages that all say `wrapper` instead of the real name (so every decorated function looks the same in a trace); `help(fn)` showing `wrapper(*args, **kwargs)` with no docstring; `inspect.signature(fn)` returning `(*args, **kwargs)`, which breaks IDE autocomplete, type checkers, API documentation generators, and frameworks that introspect signatures to build routes or form fields; pytest showing `wrapper` as a fixture name and losing parametrize IDs; Sphinx/pdoc showing blank doc pages. `@functools.wraps(func)` copies the needed metadata and sets `__wrapped__` so tools can unwrap further if they need to."
+  explanation: "Key points: (1) the wrapper is a new function with its own metadata, which shadows the original; (2) runtime behavior is correct because the wrapper still calls `func`, so ordinary code doesn't notice; (3) the breakage shows up in anything that *inspects* the function — debuggers, `help`, signature-reading frameworks, doc generators, test-discovery tools. A good answer names at least one concrete tool or attribute that breaks. The fix — `@functools.wraps(func)` — should be mentioned, including that it also sets `__wrapped__` for tools that need to reach the underlying function."
+  section: "2-functools-wraps"
+  sectionTitle: "functools.wraps"

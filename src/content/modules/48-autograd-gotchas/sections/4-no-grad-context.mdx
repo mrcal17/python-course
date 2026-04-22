@@ -1,0 +1,64 @@
+---
+kind: section
+title: "no_grad and inference_mode"
+order: 4
+moduleSlug: "48-autograd-gotchas"
+---
+
+There are two context managers for "do not build a graph in here." They look interchangeable and they mostly are, but the difference is real and worth understanding.
+
+### `torch.no_grad()`
+
+`torch.no_grad()` is the older, more forgiving one. Inside the `with` block, operations on tensors with `requires_grad=True` simply don't record a graph — the result tensors come out with `requires_grad=False` and `grad_fn is None`. That's it. Outside the block, autograd goes back to normal.
+
+```python
+>>> import torch
+>>> x = torch.randn(3, requires_grad=True)
+>>> with torch.no_grad():
+...     y = x * 2
+...
+>>> y.requires_grad
+False
+>>> y.grad_fn is None
+True
+```
+
+The canonical uses: **validation and evaluation loops**, where you want forward passes but no gradient machinery; **optimizer steps** that touch parameter tensors (the built-in optimizers already handle this internally, but custom optimizer code often needs it); **any tensor math you want to do with parameters without polluting the graph** (weight logging, EMA updates, target network syncs).
+
+A validation loop looks like:
+
+```python
+model.eval()
+with torch.no_grad():
+    for batch in val_loader:
+        preds = model(batch.x)
+        loss = criterion(preds, batch.y)
+        total_loss += loss.item()
+```
+
+Two things in one: `model.eval()` switches dropout/batchnorm to their eval behavior, `no_grad()` skips graph construction. You need both; they're orthogonal. `eval()` doesn't disable autograd (just changes module behavior), and `no_grad()` doesn't affect dropout (just disables graph building).
+
+### `torch.inference_mode()`
+
+`torch.inference_mode()` is the newer, stricter sibling. Inside its block, tensors produced by operations are marked as *inference tensors* — a separate flag from `requires_grad`. Inference tensors are a bit faster (autograd skips more bookkeeping, including version counter tracking) but they carry a restriction: **once you leave the `inference_mode()` block, you cannot use an inference tensor in an autograd-tracked computation**. Doing so raises `RuntimeError`.
+
+```python
+with torch.inference_mode():
+    y = model(x)
+# y is an inference tensor
+loss = (y * some_param).sum()   # some_param requires_grad=True
+# RuntimeError: Inference tensors cannot be saved for backward.
+```
+
+That error is the whole reason to know about inference mode: it's what makes `inference_mode()` faster, but it also means you can't use it as a drop-in replacement for `no_grad()` if you'll later feed the output into a gradient-tracked computation.
+
+Rule of thumb:
+
+- **Pure inference** (serving a model, evaluation with no downstream training step): use `torch.inference_mode()` for the speed win.
+- **Validation inside a training loop**, or anywhere the outputs might get fed back into a graph: use `torch.no_grad()`. It's safer and the speed difference is small.
+
+### The `with` block is the idiom
+
+You may have seen `@torch.no_grad()` used as a decorator on a function — it works, and it's fine for functions that are always called for non-graph purposes (validation helpers, metric computation). But the `with` block scoping is more flexible and lets you narrow "no grad" to the smallest region of code that needs it. Wrapping a whole training function in `@torch.no_grad()` is always a bug.
+
+> **Note:** Both `no_grad()` and `inference_mode()` affect the *currently executing thread*. They do not change `requires_grad` on tensors you already have. If you create `x = torch.randn(3, requires_grad=True)` outside the block and then use it inside, `x.requires_grad` is still `True` — but the *results* of ops on it will be `requires_grad=False` because the context says "don't record graph nodes from here." The flag on `x` is unchanged; the graph just doesn't extend past the block boundary.

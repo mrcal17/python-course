@@ -1,0 +1,47 @@
+---
+kind: section
+title: "The heap invariant"
+order: 1
+moduleSlug: "20-heaps-priority-queues"
+---
+
+A binary heap is an array plus a single rule. For every index `k`:
+
+```python
+heap[k] <= heap[2*k + 1]   # k's left child (if it exists)
+heap[k] <= heap[2*k + 2]   # k's right child (if it exists)
+```
+
+That's the whole contract. The element at index `k` is less than or equal to the elements at indices `2k+1` and `2k+2`. Apply that transitively and you get the defining property: the root, `heap[0]`, is less than or equal to every other element in the structure. Popping the minimum is O(1) to read; restoring the invariant after you remove the root or add a new leaf is O(log n), because only one path from root to leaf needs fixing.
+
+Notice what the invariant *doesn't* say. It says nothing about the relationship between `heap[1]` and `heap[2]` — the two children of the root can be in either order. It says nothing about left-to-right order across a "level" of the tree. It says nothing about `heap[5]` vs. `heap[6]`. A sorted array satisfies the heap invariant, but it's doing much more work than it needs to: sortedness is *stronger* than heap-ness. A heap is *just barely* ordered enough to make the minimum findable. That slack is what keeps the operations cheap.
+
+> **Heaps are arrays-with-a-contract, not trees.** You'll see heaps drawn as trees in textbooks, and it's a useful mental model — the parent of `k` is at `(k-1)//2`, the children at `2k+1` and `2k+2`, the tree is always "complete" (filled left-to-right). But in Python, the heap *is* the list. There is no tree node object, no left/right pointer, no allocation per element. `heapq` operates directly on the `list` you hand it.
+
+One consequence: a heap is a **min-heap by default** in Python. `heap[0]` is always the *smallest* remaining element, not the largest. If you want a max-heap — pop the largest — there is no flag, no mode, no `heapq.maxheap`. You have two options:
+
+```python
+# Option 1: negate on the way in, negate on the way out.
+heapq.heappush(h, -value)
+smallest_negated = heapq.heappop(h)   # actually the largest original
+largest = -smallest_negated
+
+# Option 2: wrap in a class that inverts comparison (key-style).
+# For example, push (-priority, item) tuples; the tuple order puts
+# the largest priority first because its negation is smallest.
+```
+
+Most real code uses option 1 for numeric priorities, because it's terse and obviously correct. The wrapper approach matters when you can't negate the key type — strings, dates, arbitrary objects — in which case you'd write a small class with `__lt__` reversed, or push tuples whose first element is the reversed-order key.
+
+> **Aside:** Why `2k+1` and `2k+2` and not `2k` and `2k+1`? Because heaps are 0-indexed here. The classic textbook heap is 1-indexed, where `k`'s children are `2k` and `2k+1` and the root is at index 1. That's slightly neater on paper but wastes a slot and doesn't match Python's zero-indexed lists. `heapq` uses the 0-indexed arithmetic end-to-end.
+
+<details>
+<summary>Click to expand: how does "fix the invariant after a push" work?</summary>
+
+When you append a new element to the end of the list, the invariant may be violated *only* on the path from that new leaf up to the root (every other path is untouched). So `heappush` appends, then **sifts up**: compare the new leaf to its parent, swap if out of order, repeat at the parent's position, stop when the invariant holds or you reach the root. That's at most `log2(n)` comparisons and swaps.
+
+`heappop` is the mirror image: save `heap[0]` as the result, move the last leaf to `heap[0]` (so the array stays contiguous), then **sift down**: compare against the smaller child, swap if out of order, repeat at the child's position, stop at a leaf or when the invariant holds. Again O(log n).
+
+This is why heaps are fast: every mutation touches one root-to-leaf path, and the tree has depth log n.
+
+</details>

@@ -1,0 +1,119 @@
+---
+kind: section
+title: "Patterns"
+order: 6
+moduleSlug: "16-context-managers"
+---
+
+A tour of the patterns where `with` earns its keep. Each is an instance of the same idea — set something up, reliably undo it — applied to a different kind of state.
+
+**Temporary config / "monkey-patch for a block."** You want to change a module-level value for the duration of a block, and restore it on exit. Works for feature flags, log levels, random seeds, environment variables, anything:
+
+```python
+from contextlib import contextmanager
+
+@contextmanager
+def temp_attr(obj, name, value):
+    sentinel = object()
+    old = getattr(obj, name, sentinel)
+    setattr(obj, name, value)
+    try:
+        yield
+    finally:
+        if old is sentinel:
+            delattr(obj, name)
+        else:
+            setattr(obj, name, old)
+```
+
+```python
+>>> import logging
+>>> logger = logging.getLogger()
+>>> with temp_attr(logger, "level", logging.DEBUG):
+...     do_noisy_debug_work()
+>>> # logger.level is back to whatever it was before.
+```
+
+The `sentinel` pattern handles the "attribute didn't exist before" case cleanly — on restore we `delattr` instead of setting to `None`, so we leave things the way we found them. The capstone uses exactly this technique for a scoped-config overlay that supports deletion.
+
+**Timing a block.** From section 2, but worth isolating as a pattern — it's one of the most useful two-line tools you'll write:
+
+```python
+@contextmanager
+def timed(label="block"):
+    import time
+    t0 = time.perf_counter()
+    try:
+        yield
+    finally:
+        print(f"{label}: {time.perf_counter() - t0:.3f}s")
+```
+
+```python
+>>> with timed("query"):
+...     results = run_expensive_query()
+query: 1.847s
+```
+
+Variants: accumulate into a dict keyed by label, yield a mutable handle whose `.elapsed` attribute is set on exit, or capture a trace. The pattern is "start, yield, measure" — which is exactly what a `with` block wants.
+
+**Transactions (commit-or-rollback).** The classic database idiom:
+
+```python
+@contextmanager
+def transaction(conn):
+    conn.begin()
+    try:
+        yield conn
+    except Exception:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
+```
+
+The same shape generalizes beyond databases: any two-phase-commit-ish resource (a batched write to cloud storage, a "staged" filesystem rename, a reversible state machine step) fits this template. Notice `raise` after `rollback` — the context manager reverts state, then lets the caller see the error. Swallowing it with a bare `except: pass` would be a classic footgun.
+
+**Test isolation (`unittest.mock.patch`).** `patch` is a context manager (and also a decorator — more on that below). It replaces a name with a mock for the duration of the block, restoring the original on exit:
+
+```python
+from unittest.mock import patch
+
+def test_uses_stub_time():
+    with patch("module.time.time", return_value=0):
+        assert module.now() == 0
+    # After the block, module.time.time is back to the real thing.
+```
+
+The same mechanism underlies `pytest.monkeypatch`, `pytest.raises`, `pytest.warns`, `caplog`, and most test fixtures. If you see a test that starts with `with patch(...):`, you're seeing this pattern at work — and the guarantee of cleanup on exception is the reason it's safe to use inside a test body.
+
+**Pools and borrowed resources.** A connection pool hands you a connection on `__enter__`, takes it back on `__exit__`:
+
+```python
+with pool.acquire() as conn:
+    conn.execute(...)
+# Connection returned to the pool, not closed.
+```
+
+This is the same `with` statement as file handling, but the `__exit__` does "put it back" instead of "close it." Any time you have a finite resource that gets loaned out, the context manager protocol is the right way to hand ownership in and out.
+
+**Context managers as decorators.** `contextlib.ContextDecorator` (and `@contextmanager`-decorated generators, which inherit from it) let a context manager double as a function decorator. Writing `@timed("query")` on a function is equivalent to wrapping its body in `with timed("query"):`. This is what makes `@patch.object(...)` and `@mock.patch(...)` work as both:
+
+```python
+@timed("process")
+def process(records):
+    ...
+
+# equivalent to:
+def process(records):
+    with timed("process"):
+        ...
+```
+
+The capstone asks you to implement a `.overriding(**kwargs)` decorator form using this exact trick.
+
+**A gotcha: context managers are one-shot by default.** A generator-based context manager is consumed by the first `with` block — each call to the decorated function produces a fresh generator, so `with cm():` works every time, but if you save `cm = make_cm()` and try to reuse `cm` in two blocks, the second entry fails. Class-based managers that keep all their state on the instance can be reused, but only sequentially — a single `Lock()` can be used in many `with` blocks in a row, but not in two *simultaneous* blocks in different threads (that's what a reentrant lock is for).
+
+If you actually need reentrant or reusable behavior, `contextlib` provides base classes: `AbstractContextManager` is the ABC if you want your manager to register with `isinstance` checks, and `contextlib.ContextDecorator` if you also want decorator-style use. For true reentrancy (the *same thread* entering the same manager twice), you model it explicitly — a counter in `__enter__` / `__exit__` that only does real work on the first enter and last exit is the usual shape. The `ScopedConfig` capstone is reentrant in exactly this sense: entering `override(...)` pushes onto a stack, exiting pops, and nesting works naturally.
+
+> **Note:** once you internalize the pattern, `with` starts looking less like "the file-closing statement" and more like a general-purpose bracket around any reversible action. That's the mental model to take away. Anywhere you catch yourself writing `try` / `finally`, pause and ask whether a context manager would read better — it almost always does.

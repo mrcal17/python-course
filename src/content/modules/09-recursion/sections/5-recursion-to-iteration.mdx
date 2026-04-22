@@ -1,0 +1,119 @@
+---
+kind: section
+title: "Converting recursion to iteration"
+order: 5
+moduleSlug: "09-recursion"
+---
+
+Any recursive function can be rewritten as an iterative one using an explicit data structure — a list, deque, or heap — in place of the call stack. The technique is always the same: every recursive call becomes a push onto the structure, and every function entry becomes a pop. You do explicitly what the language was doing for you implicitly.
+
+You reach for this when:
+
+- the recursion depth is a concern (unbounded inputs, degenerate tree shapes),
+- you want explicit control over the traversal order,
+- you want to pause/resume or serialize the traversal,
+- you want to avoid the per-call overhead for hot paths.
+
+### The recursive version
+
+Here's a depth-first tree traversal that collects every value:
+
+```python
+class Node:
+    def __init__(self, value, left=None, right=None):
+        self.value = value
+        self.left = left
+        self.right = right
+
+def collect(node):
+    if node is None:
+        return []
+    return [node.value] + collect(node.left) + collect(node.right)
+```
+
+For a balanced tree this is fine. For a degenerate "tree" that's really a left-only chain a million nodes long, it would hit `RecursionError`.
+
+### The iterative version with an explicit stack
+
+We replace the call stack with a Python list used as a stack (`.append` to push, `.pop()` to pop). Each "call" becomes "put this node on the stack," and the main loop pops the top node and processes it.
+
+```python
+def collect(root):
+    if root is None:
+        return []
+    result = []
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        result.append(node.value)
+        # Push right first so left is processed first (LIFO)
+        if node.right is not None:
+            stack.append(node.right)
+        if node.left is not None:
+            stack.append(node.left)
+    return result
+```
+
+Two things to notice.
+
+**1. The stack holds nodes, not calls.** We don't re-enter the function; we loop. The stack is the data we care about (nodes remaining to visit), and the structure of the loop encodes the traversal order.
+
+**2. Push order matters.** A stack is LIFO: the last thing pushed is the first thing popped. To visit the left subtree before the right, we push the right subtree *first* so the left ends up on top. If you push in the wrong order you get a valid traversal, just a different one — a surprising number of tree bugs come from swapping these two lines.
+
+For a tree of 10,000 nodes, the iterative version handles it easily. The recursive version, if the tree is balanced, also works (depth ≈ 14). If the tree is degenerate, only the iterative version works.
+
+### Switching traversal order
+
+Changing the data structure changes the traversal:
+
+```python
+from collections import deque
+
+def collect_bfs(root):
+    """Breadth-first (level-order) traversal using a queue."""
+    if root is None:
+        return []
+    result = []
+    queue = deque([root])
+    while queue:
+        node = queue.popleft()   # FIFO
+        result.append(node.value)
+        if node.left is not None:
+            queue.append(node.left)
+        if node.right is not None:
+            queue.append(node.right)
+    return result
+```
+
+Swap `pop()` (LIFO, stack) for `popleft()` (FIFO, queue), and you've turned a depth-first traversal into a breadth-first one. With recursion, switching between the two isn't as simple — depth-first falls naturally out of the call stack, but breadth-first needs a queue anyway. This is one of the cases where iteration *is* clearer, not merely more stack-safe.
+
+### When the recursion has post-order work
+
+The above tree traversal does all its work *before* the recursive calls (preorder). If the recursion does work *after* the recursive calls come back — aggregating results, computing a subtree sum, freeing resources — the conversion is more involved. You need to push two kinds of items on the stack: "visit this node" and "finish this node," and the loop dispatches on which kind it pops.
+
+A sketch:
+
+```python
+def tree_sum_iterative(root):
+    if root is None:
+        return 0
+    # Stack of (node, visited?) pairs. visited=False means "visit subtrees first";
+    # visited=True means "all subtrees done, add my value to the total".
+    stack = [(root, False)]
+    total = 0
+    while stack:
+        node, visited = stack.pop()
+        if visited:
+            total += node.value
+        else:
+            stack.append((node, True))  # schedule our own "finish"
+            if node.right is not None:
+                stack.append((node.right, False))
+            if node.left is not None:
+                stack.append((node.left, False))
+    return total
+```
+
+This is why people often leave post-order recursion alone: the iterative version loses much of its clarity. If the depth isn't a problem, stay recursive.
+
+> **Note:** The conversion technique is mechanical. Any recursive function becomes iterative by modeling its call stack explicitly as a list of "work items." What changes is how pleasant the result is to read. Save iterative conversion for the cases where you actually need it — unbounded depth, explicit traversal control — rather than doing it on principle.

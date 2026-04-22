@@ -1,0 +1,64 @@
+---
+kind: section
+title: "Linked lists"
+order: 1
+moduleSlug: "17-recursive-data-structures"
+---
+
+A linked list is the simplest recursive data structure that actually looks like one. A node holds a value and a reference to the next node; the last node's `next` is `None`. That's it — and because each node points to another node "of the same kind," the structure is defined by reference to itself.
+
+```python
+class Node:
+    def __init__(self, value, next=None) -> None:
+        self.value = value
+        self.next: "Node | None" = next
+
+class LinkedList:
+    def __init__(self) -> None:
+        self.head: "Node | None" = None
+
+    def push_front(self, value) -> None:
+        self.head = Node(value, next=self.head)
+
+    def __iter__(self):
+        node = self.head
+        while node is not None:
+            yield node.value
+            node = node.next
+```
+
+`push_front` is O(1): allocate a new node, make its `next` point to the current head, swap the head pointer. `__iter__` walks the chain one node at a time. The whole data structure is "a pointer to a node, which is a pointer to a node, which is a pointer to a node, ...".
+
+A **doubly-linked list** adds a `prev` pointer in each node, so you can walk in both directions and splice nodes out in O(1) when you already have a handle to them:
+
+```python
+class DNode:
+    def __init__(self, value) -> None:
+        self.value = value
+        self.prev: "DNode | None" = None
+        self.next: "DNode | None" = None
+```
+
+The cost: twice the pointers per node, more bookkeeping on insert and delete (you have to fix four links instead of two), and — subtly — reference cycles. `a.next = b; b.prev = a` forms a two-node cycle, which the garbage collector will clean up eventually but which means the nodes don't die as soon as their refcount drops to zero. More on this in Section 5.
+
+### Why Python rarely uses linked lists
+
+In a language like C or Java, linked lists earn their keep. They let you `push_front` in O(1), splice two lists together in O(1) when you already have the tail pointer, and insert/delete at any known position in O(1). They also avoid the amortized-O(n) copy that `list`'s dynamic array does when it outgrows its backing storage.
+
+None of those wins translate cleanly to Python, for one specific reason: **Python's `list` already has O(1) amortized append**, and its backing array of C pointers is vastly more cache-friendly than a chain of heap-allocated `Node` objects with their own `__dict__` each. A Python `Node` instance is roughly 56 bytes of overhead plus the payload. For an `int`, that's ten times the cost of a single slot in a `list`'s backing array. For a million-element list the difference is tens of megabytes and a traversal that's five to ten times slower because of cache misses on every `.next` dereference.
+
+The upshot: **if you find yourself writing a linked list in Python, double-check you actually need one.** For "append to the end, read in order" use `list`. For "append and pop from both ends" use `collections.deque`, which is itself a doubly-linked list of fixed-size blocks and nearly always outperforms a hand-rolled `Node` chain. For a priority queue use `heapq` on a `list`.
+
+### When linked lists actually win in Python
+
+A few real cases:
+
+1. **Teaching.** Linked lists are the canonical first recursive data structure. You cannot skip them because every textbook and every algorithms course builds on them.
+
+2. **Explicit O(1) splicing at a known position.** If you already hold a reference to a node in the middle of a list and you want to remove it or insert next to it in O(1), you need the pointer structure. `list.insert(i, x)` is O(n) because it shifts every later element. A true linked list is O(1). This matters in LRU caches, where you constantly promote accessed entries to the front of a list — which is exactly why `collections.OrderedDict` is implemented as a hashtable plus a doubly-linked list of insertion order.
+
+3. **Head-insertion in a streaming context.** If you're building a list by repeatedly prepending at the front, a linked list's `push_front` is O(1) forever; Python's `list.insert(0, x)` is O(n) per call, O(n²) total. A deque is the idiomatic Python answer here, but a linked list is also correct.
+
+4. **Persistent/functional structures.** If you want a list where appending a new head produces a new list that *shares* the tail with the old one (so both are valid and neither is mutated), a linked list does this naturally and a `list` cannot.
+
+> **Note:** In nearly every other case, reach for `list` or `deque` first. The best use of the `LinkedList` class above is as something you implement once, understand deeply, and then know when not to use. The recursive pattern — "a node that points to another node of the same kind" — is the part that transfers; binary trees are the same idea with two pointers instead of one.

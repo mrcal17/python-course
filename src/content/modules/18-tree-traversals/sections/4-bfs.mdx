@@ -1,0 +1,80 @@
+---
+kind: section
+title: "Breadth-first search (level order)"
+order: 4
+moduleSlug: "18-tree-traversals"
+---
+
+The three traversals so far — preorder, inorder, postorder — are all *depth-first*. They walk one branch all the way down before touching the next. **Breadth-first** search flips that: it visits every node at depth 0, then every node at depth 1, then every node at depth 2, and so on. You sweep across the tree by level instead of plunging down it by branch.
+
+On the running tree
+
+```
+        1        <- level 0
+       / \
+      2   3      <- level 1
+     / \   \
+    4   5   6    <- level 2
+```
+
+BFS yields `1, 2, 3, 4, 5, 6`. The root first, then both children, then all grandchildren.
+
+### Why a queue, not a stack
+
+The DFS traversals used a stack (LIFO): we pushed children and popped *most recently added* first, which took us further down the tree. BFS uses a **queue** (FIFO): we push children and pop *oldest added* first, which keeps us at the current level until we've exhausted it before the next level's nodes start coming out.
+
+For the queue we use `collections.deque`, which gives `O(1)` appends and `O(1)` pops from either end — unlike a plain list, which is `O(n)` when popping from the front.
+
+```python
+from collections import deque
+
+def bfs(root):
+    if root is None:
+        return
+    queue = deque([root])
+    while queue:
+        node = queue.popleft()
+        yield node.value
+        if node.left is not None:
+            queue.append(node.left)
+        if node.right is not None:
+            queue.append(node.right)
+```
+
+Structurally this is iterative preorder (section 1) with `stack.pop()` swapped for `queue.popleft()`. That one-line change turns depth-first into breadth-first. No recursion works well here — the natural call-stack-driven recursion is depth-first, so a queue-based loop is the clean way to express BFS.
+
+### Grouping by level
+
+Often you want BFS to hand you *levels*, not a flat sequence — all nodes at depth 0, then all nodes at depth 1, and so on. The trick: at the top of each iteration, the queue contains exactly the nodes of one level. Snapshot its size, process that many nodes yielding their values as a list, and the queue at the end of the inner loop is the next level.
+
+```python
+def bfs_by_level(root):
+    if root is None:
+        return
+    queue = deque([root])
+    while queue:
+        level_size = len(queue)         # snapshot — don't let it drift as we append
+        level = []
+        for _ in range(level_size):
+            node = queue.popleft()
+            level.append(node.value)
+            if node.left is not None:
+                queue.append(node.left)
+            if node.right is not None:
+                queue.append(node.right)
+        yield level
+```
+
+```python
+>>> list(bfs_by_level(root))
+[[1], [2, 3], [4, 5, 6]]
+```
+
+### What BFS is good for
+
+- **Shortest path in an unweighted tree.** The level a node is at *is* its distance from the root in edges. The first time BFS hits a target is by a shortest path; DFS gives you no such guarantee.
+- **Serializing by level.** If you want a tree representation that matches how humans draw it — root, then two children, then four grandchildren — BFS produces that directly. JSON tree dumps often use this shape.
+- **Finding the widest level.** Ask "what's the maximum number of nodes at any depth?" With `bfs_by_level`, that's `max(len(level) for level in bfs_by_level(root))`. With DFS, you'd need to maintain a depth counter and a running max, which is more error-prone.
+- **Bounded-depth search.** "Find me a matching node, but only if it's within 3 levels." BFS naturally explores shallowly first, so you can stop as soon as the current level exceeds the bound. DFS might plunge all the way down an irrelevant branch first.
+
+> **Note:** BFS on a binary tree uses `O(w)` space, where `w` is the widest level of the tree. For a balanced tree of `n` nodes, the last level has `~n/2` nodes, so BFS uses `O(n)` memory. DFS on that same tree uses `O(log n)` (the recursion depth). For very wide trees this matters — pick your traversal based on the shape you expect, not just the order you want.

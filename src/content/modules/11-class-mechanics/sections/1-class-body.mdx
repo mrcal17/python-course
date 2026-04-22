@@ -1,0 +1,49 @@
+---
+kind: section
+title: "The class body as code"
+order: 1
+moduleSlug: "11-class-mechanics"
+---
+
+Here's a sentence to keep in mind for the rest of this module: **a `class` statement executes its body in a fresh namespace, then hands that namespace to `type` to build a class object.**
+
+That is the whole thing. No special "class-definition mode," no declarative DSL. A `class` block is ordinary Python code that runs top-to-bottom, and whatever names exist in the local namespace when the block finishes become the class's attributes.
+
+```python
+class Foo:
+    x = 1
+    y = x + 1
+    print("running the class body")
+    for i in range(3):
+        pass
+    def hello(self):
+        return "hi"
+```
+
+If you paste that into a REPL, it prints `running the class body` *at class-definition time*. `x`, `y`, `i`, `hello`, and (on 3.12 and earlier) even the loop variable left behind by `for i in range(3):` are all attributes of `Foo`:
+
+```python
+>>> Foo.x, Foo.y, Foo.i
+(1, 2, 2)
+>>> Foo.hello
+<function Foo.hello at 0x...>
+```
+
+That loop variable leaking as a class attribute is a real phenomenon, not a hypothetical. Anything you assign — whether by `=`, `def`, `class`, or `for` — lands in the class namespace. If you don't want something exposed, either use an expression that doesn't bind (`[None for _ in range(3)]`), prefix with `_`, or `del` it at the end of the body.
+
+A corollary: class-level attributes are **shared state**. They live on the class object, not on any instance. Every instance sees the same `Foo.x` until an instance shadows it by assigning `self.x = ...`, which creates a new entry in *that instance's* `__dict__`. We'll see this bite in Section 7 when the shared state is mutable.
+
+```python
+>>> a, b = Foo(), Foo()
+>>> a.x, b.x
+(1, 1)
+>>> a.x = 99
+>>> a.x, b.x, Foo.x
+(99, 1, 1)
+```
+
+`a.x = 99` did not modify `Foo.x`. It created a new instance attribute on `a` that shadows the class attribute during lookup. `b.x` still resolves to the class attribute.
+
+> **Note:** The attribute lookup order for `obj.name` is: first check `type(obj).__mro__` for *data descriptors* (`property`, anything with `__set__`), then `obj.__dict__`, then `type(obj).__mro__` again for anything else. This is why a `property` can override an instance attribute of the same name — it's a data descriptor, and data descriptors win. Most of the time the rule you need is just "instance first, then class."
+
+This "body as code" view is what unlocks the rest of the module. Methods are just functions defined in a class body — they become bound methods through the descriptor protocol, not through any special `def`-inside-`class` syntax. Decorators like `@classmethod` and `@staticmethod` work because they receive the function object as it exists in the class namespace. `__slots__` is just a class attribute with a magic name that `type` inspects when building the class. Everything in this module is a consequence of the class body being plain Python that happens to run inside a `type()` call.

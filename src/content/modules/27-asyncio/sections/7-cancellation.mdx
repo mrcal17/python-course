@@ -1,0 +1,103 @@
+---
+kind: section
+title: "Cancellation"
+order: 7
+moduleSlug: "27-asyncio"
+---
+
+Cancellation is the one piece of `asyncio` that catches even experienced users. The mechanism is simple; the consequences of handling it wrong are subtle.
+
+### The mechanism
+
+Calling `task.cancel()` **schedules** a `CancelledError` to be raised inside the task's coroutine at its next `await`. That's the whole thing:
+
+```python
+async def worker():
+    try:
+        await asyncio.sleep(100)
+    except asyncio.CancelledError:
+        print("got cancelled")
+        raise  # re-raise! (we'll see why)
+
+async def main():
+    t = asyncio.create_task(worker())
+    await asyncio.sleep(0.1)
+    t.cancel()
+    try:
+        await t
+    except asyncio.CancelledError:
+        print("task stopped")
+```
+
+The `cancel()` call does *not* interrupt sync code. The coroutine keeps running until it hits an `await`, at which point Python injects the `CancelledError` there. Your coroutine sees it as an exception you can `try`/`except` around.
+
+### The critical rule: re-raise `CancelledError`
+
+```python
+async def worker():
+    try:
+        await slow_operation()
+    except asyncio.CancelledError:
+        # clean up...
+        await release_resource()
+        raise          # <-- you almost always want this
+```
+
+If you swallow `CancelledError` without re-raising, you've told asyncio "cancel? no thanks, I'll keep going." The task that asked you to cancel now thinks you're cancelled (you're not); the outer code that awaits you may hang; `TaskGroup`'s exception logic gets confused. Unless you have a very specific reason not to (e.g., you're implementing a "graceful shutdown" that converts cancellation into a normal return), catch, clean up, and re-raise.
+
+> **Warning:** Before Python 3.8, `CancelledError` inherited from `Exception`. In 3.8+ it inherits from `BaseException` — same tier as `KeyboardInterrupt` and `SystemExit`. That means a blanket `except Exception:` won't catch it, which is usually what you want. But a blanket `except:` or `except BaseException:` *will*, and that catches cancellation. Don't write blanket `except:` clauses in async code.
+
+### Timeouts use cancellation
+
+`asyncio.wait_for(coro, 2.0)` under the hood does: create a task, schedule a timer that calls `task.cancel()`, and if the cancel fires first, re-raise as `TimeoutError`. Same for `async with asyncio.timeout(2.0):`. Any code that's robust against `wait_for` is robust against cancellation, and vice versa.
+
+### Shielding from cancellation
+
+Occasionally you need to run a block that *cannot* be cancelled — say, a commit phase that must complete or leave the data corrupt. `asyncio.shield`:
+
+```python
+async def transactional_commit():
+    await asyncio.shield(write_both_halves())
+```
+
+A `cancel()` on the outer task still fires, but the `shield`ed coroutine continues to completion; the `CancelledError` gets raised *after* the shielded work finishes. Use sparingly — `shield` is an advanced tool, and forgetting it exists is usually fine.
+
+### `except*` and `ExceptionGroup`
+
+When a `TaskGroup` cancels its children (because one raised), and the children re-raise `CancelledError` as they should, you get an `ExceptionGroup` back out of the `async with`. You can catch selectively with `except*` (3.11+):
+
+```python
+async def main():
+    try:
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(flaky())       # raises RuntimeError
+            tg.create_task(slow())        # gets cancelled
+            tg.create_task(also_slow())   # also cancelled
+    except* RuntimeError as rt_group:
+        for e in rt_group.exceptions:
+            print("real error:", e)
+    except* asyncio.CancelledError:
+        # the cancellation fallout from the TaskGroup tearing down — usually
+        # ignored because the real cause is the RuntimeError above
+        pass
+```
+
+`except*` matches a *subset* of an `ExceptionGroup`. It extracts exceptions of the given type into their own group, leaves the rest to be re-raised, and runs the handler. Unlike regular `except`, it can match multiple handlers — if a group contains both a `RuntimeError` and a `ValueError`, both `except* RuntimeError:` and `except* ValueError:` run.
+
+The pattern for `TaskGroup` is usually: catch the *real* errors with `except*` on specific types, let `CancelledError` groups propagate or swallow them deliberately if they were just fallout from tearing down sibling tasks.
+
+### Graceful shutdown is *designed around* cancellation
+
+The recommended pattern for a long-running async service:
+
+1. Main coroutine launches workers inside a `TaskGroup`.
+2. Signal handler (e.g. SIGTERM) sets an `asyncio.Event` or cancels the main task.
+3. Workers catch `CancelledError` at their natural breakpoints, finish in-flight work, close resources, re-raise.
+4. `TaskGroup` exits once every worker has unwound.
+5. `asyncio.run` returns; process exits cleanly.
+
+This only works if workers cooperate with cancellation — which means re-raising it. Swallowing `CancelledError` breaks graceful shutdown entirely. The rule is the whole ballgame: **catch, clean up, re-raise**.
+
+### What's next
+
+You've now got the full asyncio toolbox: the mental model, the loop, tasks and their coordination, structured concurrency, bridging to sync code, the primitives, and cancellation. The capstone puts most of it to work: you'll build a bounded-concurrency crawler using `TaskGroup`, `Semaphore`, `Queue`, and clean cancellation handling. If you can finish it, you have the working knowledge to write real asyncio network services.

@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Dynamic Programming"
+order: 21
+---
+
+Dynamic programming has a reputation for being hard, and the reputation is mostly deserved — but the difficulty lives in a place beginners rarely expect. The code is almost always short: a `@functools.cache` on a recursive function, or a double-nested loop filling a table. What's hard is *seeing* that the problem you're staring at is a DP problem in the first place. Everything downstream of that realization is mechanical. Everything upstream of it is taste, pattern-matching, and the willingness to stare at a problem until its recursive structure falls out.
+
+The two properties a problem needs before DP applies have formal names, and the names are worth learning because they tell you exactly what to look for. **Optimal substructure** means the optimal solution to the whole problem contains, inside it, optimal solutions to smaller versions of the same problem. The shortest path from A to C via B uses the shortest path from A to B; the longest common subsequence of two strings builds on the LCS of their prefixes. **Overlapping subproblems** means those smaller problems recur — the same subproblem shows up in many different branches of the recursion tree, so solving it once and remembering the answer saves exponential work. Both properties must hold. Merge sort has optimal substructure (a sorted array is built from sorted halves) but no overlap — the halves are disjoint, so there's nothing to cache. That's why merge sort is divide-and-conquer, not DP.
+
+Once you see those two properties, the code writes itself in one of two styles. **Top-down** is recursion with memoization: you write the natural recursive definition — the one that's exponentially slow — then add a cache and watch the exponential blowup collapse to polynomial. **Bottom-up** is tabulation: you fill an array or a 2D grid in dependency order, starting from base cases and building toward the answer. The two styles compute the same thing; they differ in control flow and, often, in how much memory you need. Some problems are more natural one way, some the other, and converting between them is a mechanical exercise once you have the recurrence.
+
+This module walks through the recognition step, then both implementation styles, then a gallery of classic 1D and 2D problems — coin change, longest increasing subsequence, Kadane's maximum subarray, longest common subsequence, edit distance, grid paths — and ends with space optimization tricks that let you compute a DP answer in `O(n)` memory even when the table is `O(n²)`. The capstone bundles most of these into a small suite of solvers.
+
+Use the table of contents below to work through each section.

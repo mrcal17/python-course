@@ -1,0 +1,71 @@
+---
+kind: section
+title: "Tuple as record vs tuple as immutable list"
+order: 5
+moduleSlug: "02-sequences-deep"
+---
+
+Tuples confuse newcomers because Python uses them for two quite different jobs and the syntax looks identical in both.
+
+**Role 1: tuple as record.** A small, heterogeneous, fixed-length collection where each position means something specific. `(x, y)` for a 2D point. `(lat, lon)` for a location. `(name, age, email)` for a user. The number of items matters (a user has exactly three fields), and the positions matter (the second item is the age, not the email). You'd never sort the fields of a record or append to it; that would be meaningless.
+
+**Role 2: tuple as immutable list.** A sequence of homogeneous items — all of the same kind — that you want to protect from mutation. `(2, 3, 5, 7, 11)` for the first five primes. A tuple of filenames you've decided shouldn't grow. The items are interchangeable in type, the length is arbitrary and could differ across instances, and "sorting" or "filtering" them would be perfectly meaningful operations (even if the result is a new tuple).
+
+Same data structure, very different mental model. Both are legitimate uses, and both are idiomatic — but good Python code tends to signal which role a tuple is playing, so readers don't have to guess.
+
+For the **record** role, there are two better options than a bare tuple:
+
+```python
+>>> from collections import namedtuple
+>>> User = namedtuple("User", ["name", "age", "email"])
+>>> u = User("ada", 36, "ada@example.com")
+>>> u
+User(name='ada', age=36, email='ada@example.com')
+>>> u.name
+'ada'
+>>> u[0]
+'ada'
+```
+
+A `namedtuple` is a lightweight record. You get positional access, attribute access, a clean `__repr__`, and all the tuple features (unpacking, equality, hashability). No `__init__` to write, no boilerplate. For small immutable records it's often enough.
+
+The modern alternative is `typing.NamedTuple`, which is the same idea with type hints:
+
+```python
+>>> from typing import NamedTuple
+>>> class User(NamedTuple):
+...     name: str
+...     age: int
+...     email: str
+>>> User("ada", 36, "ada@example.com").age
+36
+```
+
+For richer cases — records that need methods, default values, or non-hashable structure — `@dataclass` (Module 3) is the grown-up answer. Both solutions pay a small attribute-lookup cost compared to a bare tuple but buy much better readability.
+
+For the **immutable list** role, a plain tuple is fine:
+
+```python
+>>> FIRST_PRIMES = (2, 3, 5, 7, 11, 13, 17, 19, 23, 29)
+>>> VOWELS = ("a", "e", "i", "o", "u")
+```
+
+A constant you want to protect from mutation, where the items are of the same kind and position carries no meaning beyond "it's somewhere in the sequence." The immutability is the point — it documents intent and prevents a whole class of bugs where downstream code accidentally appends or reorders.
+
+A signal that you've picked the wrong role: reading back the code, does the tuple's *position* tell you anything? If `t[0]` means "the name" and `t[1]` means "the age," it's a record; consider a named tuple. If `t[0]` just means "whichever prime happens to be first in the collection" and you could meaningfully ask `sorted(t)`, it's a frozen list; a plain tuple is correct.
+
+> **Warning:** A one-element tuple is `(x,)`, not `(x)`. The trailing comma is what makes it a tuple; parentheses alone are just grouping. `(1)` is the int `1`; `(1,)` is a one-tuple. And the empty tuple is `()` — the one case where there's nothing to put a comma after. This catches everyone once.
+
+A named tuple is a lovely bridge between the two roles. It has the record feel of attribute access, the immutability of a tuple, and still acts as a sequence — you can index it, iterate it, unpack it. It's the right default the moment your positional tuple grows beyond two or three fields or starts appearing in multiple places.
+
+```python
+>>> Point = namedtuple("Point", ["x", "y"])
+>>> p = Point(3, 4)
+>>> x, y = p          # still unpacks
+>>> p[0]              # still indexes
+3
+>>> p.x               # also reads as a record
+3
+```
+
+That symmetry is part of what makes Python sequences feel coherent: even when you've upgraded to a named-tuple record, the sequence protocol is still there underneath.

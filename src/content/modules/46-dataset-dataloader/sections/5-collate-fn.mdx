@@ -1,0 +1,67 @@
+---
+kind: section
+title: "collate_fn"
+order: 5
+moduleSlug: "46-dataset-dataloader"
+---
+
+A `collate_fn` receives a list of `batch_size` per-sample outputs (whatever `__getitem__` returned) and returns a single batched object. If you don't pass one, `DataLoader` uses `torch.utils.data.default_collate`, which handles the common cases by recursing on nested structure:
+
+- A list of tensors of the same shape → stacked via `torch.stack` along a new leading dim.
+- A list of `int` or `float` → converted to a 1D tensor.
+- A list of tuples `(x, y)` → `(stack_of_xs, stack_of_ys)`.
+- A list of dicts with matching keys → a dict of stacked values.
+- A list of strings (or any non-tensor, non-numeric type) → passed through as a Python list.
+
+That covers maybe 70% of real datasets. The other 30% share one problem: the per-sample tensors don't have the same shape. Variable-length tokenized text, variable-sized images (before resize), variable-length audio — `torch.stack` refuses them with "stack expects each tensor to be equal size." That's when you write your own.
+
+The canonical shape of a custom collate, for variable-length sequences:
+
+```python
+import torch
+from torch.nn.utils.rnn import pad_sequence
+
+def collate_text(batch):
+    # batch is a list of dicts: [{"ids": Tensor[L_i], "label": Tensor(scalar)}, ...]
+    ids     = [item["ids"]   for item in batch]
+    labels  = [item["label"] for item in batch]
+    lengths = torch.tensor([len(x) for x in ids], dtype=torch.long)
+
+    ids_padded = pad_sequence(ids, batch_first=True, padding_value=0)
+    # ids_padded.shape == (B, max_L)
+
+    return {
+        "ids":     ids_padded,
+        "labels":  torch.stack(labels),
+        "lengths": lengths,
+    }
+```
+
+Three things to notice. First, `pad_sequence` is the usual first call — it takes a list of 1D tensors of varying lengths and returns a 2D padded tensor. `batch_first=True` gives you `(B, L)` instead of the RNN-native `(L, B)`. Second, you emit a `lengths` tensor alongside the padded `ids` so downstream code knows where the padding starts (needed for mean-pooling, masked loss, and `pack_padded_sequence`). Third, you can return any structure — dict, tuple, namedtuple, dataclass — and the training loop receives it intact.
+
+For a batch of variable-sized images, the pattern is the same but the padding primitive changes — you either resize/crop in `__getitem__` and then `default_collate` works, or you pad in the collate:
+
+```python
+def collate_images(batch):
+    images = [item["img"] for item in batch]  # each is Tensor[C, H_i, W_i]
+    max_h = max(img.shape[1] for img in images)
+    max_w = max(img.shape[2] for img in images)
+    padded = torch.zeros(len(batch), 3, max_h, max_w)
+    for i, img in enumerate(images):
+        _, h, w = img.shape
+        padded[i, :, :h, :w] = img
+    return padded
+```
+
+> **Note:** A `collate_fn` runs in the *worker* process that fetched the batch (when `num_workers>0`), not in the main process. This matters because you want the collate to be picklable and fast; stuffing a huge lookup table into its closure will be copied into every worker.
+
+<details>
+<summary>Click to expand: `default_collate` surprises</summary>
+
+A few behaviors of `default_collate` catch people:
+
+- It turns a list of Python `int`s into a `LongTensor` and a list of Python `float`s into a `DoubleTensor` (not `FloatTensor`) — the NumPy default-dtype rule. If you were expecting `float32`, convert inside `__getitem__`.
+- It recurses into nested structures, so a dict-of-tuples-of-tensors gets collated correctly without help, but the moment any element is ragged the whole call fails with a shape error from deep inside `torch.stack`.
+- It does *not* know how to collate `None`, custom objects, or PIL Images. For those, either convert inside `__getitem__` or write a custom collate.
+
+</details>

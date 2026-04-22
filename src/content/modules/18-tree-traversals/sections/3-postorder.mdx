@@ -1,0 +1,101 @@
+---
+kind: section
+title: "Postorder (left, right, root)"
+order: 3
+moduleSlug: "18-tree-traversals"
+---
+
+Postorder visits a node *after* both its children — left subtree, then right subtree, then the node itself. On the running tree:
+
+```
+        1
+       / \
+      2   3
+     / \   \
+    4   5   6
+```
+
+postorder yields `4, 5, 2, 6, 3, 1`. The root always comes out last. Every leaf comes out before its parent. Every subtree comes out before the node it hangs from.
+
+### The recursive form
+
+Same three-line skeleton as preorder and inorder, with the root step moved to the bottom:
+
+```python
+def postorder(node):
+    if node is None:
+        return
+    yield from postorder(node.left)
+    yield from postorder(node.right)
+    yield node.value
+```
+
+### What postorder is good for
+
+Anything where children's results need to be in hand *before* the parent acts:
+
+- **Expression-tree evaluation.** To evaluate `(2 + 3) * (4 - 1)`, you must evaluate `2 + 3` and `4 - 1` first, then apply `*`. That's postorder: children resolve, then the operator node uses their values.
+- **Deletion / freeing.** You can't free a parent before its children, because doing so orphans the subtree. Postorder frees bottom-up: leaves first, then their parents, then their parents' parents.
+- **Subtree aggregations.** Computing the height of every node, or the sum of every subtree, is a classic postorder job: each node's answer is a function of its children's answers.
+
+A simple example — summing every value in a tree using postorder:
+
+```python
+def subtree_sum(node):
+    if node is None:
+        return 0
+    left = subtree_sum(node.left)
+    right = subtree_sum(node.right)
+    return node.value + left + right
+```
+
+That's postorder even though there's no `yield` — we're computing *at* the node after both recursive calls have returned, which is exactly the postorder moment.
+
+### The iterative form: the two-stack trick
+
+Iterative postorder is the most awkward of the three to write directly. The cleanest formulation uses *two* stacks and exploits a reversal: a walk that visits root-right-left is the exact reverse of postorder (left-right-root).
+
+```python
+def postorder_iterative(root):
+    if root is None:
+        return
+    stack = [root]
+    out = []
+    while stack:
+        node = stack.pop()
+        out.append(node.value)
+        # Push left first so right is processed first — we want root, right, left order here.
+        if node.left is not None:
+            stack.append(node.left)
+        if node.right is not None:
+            stack.append(node.right)
+    # out is root-right-left; reverse to get left-right-root (postorder).
+    yield from reversed(out)
+```
+
+The first `while` loop is structurally identical to iterative preorder from section 1 — except we push left *before* right, so right pops first, producing root-right-left. That ordering is postorder read backwards, so a single reversal at the end gives us the traversal we want.
+
+### The visited-flag trick
+
+An alternative one-stack formulation uses a "have I been here before?" flag. Each entry on the stack is a `(node, visited)` pair; the first time you pop a node you push it back with `visited=True` and push its children, the second time you actually yield it.
+
+```python
+def postorder_iterative_flagged(root):
+    if root is None:
+        return
+    stack = [(root, False)]
+    while stack:
+        node, visited = stack.pop()
+        if visited:
+            yield node.value
+        else:
+            stack.append((node, True))
+            if node.right is not None:
+                stack.append((node.right, False))
+            if node.left is not None:
+                stack.append((node.left, False))
+```
+
+This one stays `O(n)` space and yields values as they're produced (the two-stack version has to finish the walk before it can reverse). Use whichever reads better to you — both are equivalent.
+
+> **Note:** The takeaway from the two iterative versions: if you find yourself fighting an iterative traversal, you can usually either (a) walk in a reversed order and flip the output, or (b) tag stack entries with where you are in the visit. Both generalize to traversal problems well beyond trees.

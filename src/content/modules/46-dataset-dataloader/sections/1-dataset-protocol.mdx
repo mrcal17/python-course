@@ -1,0 +1,53 @@
+---
+kind: section
+title: "The Dataset protocol"
+order: 1
+moduleSlug: "46-dataset-dataloader"
+---
+
+A `torch.utils.data.Dataset` is a protocol in the same sense that "has `__len__` and `__getitem__`" is a protocol. The base class is almost empty — PyTorch just asks you to implement two methods — and every other data-loading feature is built on top of those two.
+
+```python
+import torch
+from torch.utils.data import Dataset
+
+class SquaresDataset(Dataset):
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+    def __len__(self) -> int:
+        return self.n
+
+    def __getitem__(self, i: int):
+        x = torch.tensor(i, dtype=torch.float32)
+        y = x * x
+        return x, y
+```
+
+That's it. `__len__` tells the DataLoader how many items exist (samplers use this to enumerate indices). `__getitem__(i)` returns *one* sample — not a batch. The DataLoader will call this function `batch_size` times per batch (possibly in parallel from worker processes) and stack the results.
+
+The return type is conventional, not enforced. Three common shapes, all fine:
+
+```python
+# Tuple of tensors — the workhorse shape
+return x, y
+
+# Just a tensor, for unsupervised cases
+return x
+
+# Dict — clearer when there are 3+ fields
+return {"input": x, "target": y, "mask": mask}
+```
+
+The default `collate_fn` handles all three. Tuples get stacked element-wise (position 0 → `batch[0]`, position 1 → `batch[1]`). Dicts get stacked key-wise (`{"input": Tensor[B, ...], "target": Tensor[B, ...]}`). Strings and other non-tensor types get passed through as lists. We'll dig into collation in its own section; for now, just know that the shape you return from `__getitem__` is the shape you'll write training-loop code against, one dimension wider.
+
+> **Note:** `Dataset.__getitem__` is allowed to be expensive. File reads, image decodes, tokenization, audio resampling — all standard work to do here. The DataLoader's worker processes are the thing that makes this cheap: `num_workers=4` gives you four `__getitem__` calls in flight at once, and while the model is doing the backward pass, the workers are already decoding the *next* batch.
+
+One important rule, easy to break: `__getitem__(i)` should behave the same way for the same `i` every time it's called. Don't put a mutable counter in the dataset and advance it on each `__getitem__`. Samplers may call indices in any order, workers each run their own copy of the dataset, and a random shuffle in one epoch may not match the shuffle in the next — so "the 5th call" and "index 5" are different things. Treat the dataset as a pure function from index to sample.
+
+<details>
+<summary>Click to expand: when do I subclass `Dataset` vs just use a list?</summary>
+
+A `list[Tensor]` technically implements the protocol too — `len` and `[i]` both work — and `DataLoader` will happily accept one. Subclassing `Dataset` starts to pay off when you want lazy loading (don't read all 100GB of JPEGs into RAM at startup), expensive per-sample work you'd rather not pre-compute, or structured `__init__` arguments (vocab, tokenizer, augmentation pipeline) that the class can store as state. For toy in-memory data, a plain list is fine.
+
+</details>

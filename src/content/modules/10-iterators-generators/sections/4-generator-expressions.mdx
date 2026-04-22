@@ -1,0 +1,78 @@
+---
+kind: section
+title: "Generator expressions"
+order: 4
+moduleSlug: "10-iterators-generators"
+---
+
+A generator expression is a list comprehension with parentheses instead of brackets:
+
+```python
+>>> squares = (x * x for x in range(5))
+>>> squares
+<generator object <genexpr> at 0x7f...>
+>>> list(squares)
+[0, 1, 4, 9, 16]
+```
+
+Surface syntax aside, the difference from `[x * x for x in range(5)]` is huge: a list comprehension builds the full list in memory and hands it back; a generator expression builds *nothing* until you ask. It's a lazy, one-shot iterator.
+
+Compare memory cost. This builds a list of ten million numbers in RAM:
+
+```python
+squares = [x * x for x in range(10_000_000)]    # ~hundreds of MB
+total = sum(squares)
+```
+
+This walks the same sequence without ever materializing it:
+
+```python
+total = sum(x * x for x in range(10_000_000))   # constant memory
+```
+
+Notice the missing parentheses in the second form. When a generator expression is the sole argument to a function call, Python lets you drop the extra `()`:
+
+```python
+sum(x*x for x in xs)              # OK
+sum((x*x for x in xs))            # also OK, same meaning
+max(len(line) for line in file)   # OK
+any(w.isupper() for w in words)   # OK
+```
+
+But if there are other arguments, you need the parens to disambiguate:
+
+```python
+print((x*x for x in xs), sep="\n")      # parens required
+"".join(c.upper() for c in "hello")     # sole argument; parens optional
+```
+
+Use a generator expression instead of a list comprehension when:
+
+- **The consumer is a reducing built-in** like `sum`, `min`, `max`, `any`, `all`, `sorted`, or `"".join`. These only need to walk the values once — no benefit to materializing.
+- **The intermediate list would be large** and you're about to iterate it anyway. Building a 10M-element list to iterate once is wasteful.
+- **You want to chain transformations** without a multi-stage pipeline of full lists. `(parse(line) for line in file)` streams through the file one record at a time.
+
+Use a list comprehension when:
+
+- **You need the list itself** — to index into, to slice, to pass to a function that takes a sequence, to iterate multiple times. A generator is exhausted after one pass.
+- **You want eager evaluation** — errors at build time rather than at consume time, or early realization so you can release the input.
+- **The size is small and obvious.** For a handful of items it makes no difference either way; pick the one that reads more clearly.
+
+Generator expressions also support filtering:
+
+```python
+(x * x for x in xs if x > 0)                        # with a filter
+(x * y for x in xs for y in ys if x != y)           # nested, with a filter
+```
+
+Nested `for` clauses evaluate left-to-right, same as list comprehensions. Each innermost `yield` is a single value produced by the generator.
+
+> **Warning:** a common trap is capturing a loop variable into a generator expression that's consumed later. The generator closes over the *variable*, not its value at creation time. If you build a list of generators in a loop, they'll all share the same `i`. This is the same late-binding issue that bites lambdas in comprehensions.
+
+```python
+>>> gens = [(x for x in range(i)) for i in range(3)]
+>>> [list(g) for g in gens]
+[[0, 1, 2], [0, 1, 2], [0, 1, 2]]   # surprised?
+```
+
+Here the `i` inside each inner generator binds to the outer `i`, which is `2` by the time any of the generators are consumed. The fix is to capture explicitly: `(x for x in range(i))` inside `lambda i: (...)`, or use a generator function. The generator-expression form is concise precisely because it's a bare closure — which is exactly what causes this gotcha.

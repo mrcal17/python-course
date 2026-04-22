@@ -1,0 +1,59 @@
+---
+kind: section
+title: "Why Python has no tail-call optimization"
+order: 2
+moduleSlug: "09-recursion"
+---
+
+In languages like Scheme, Scala, and Haskell, a **tail call** — a recursive call in the return position — is optimized into a jump. The old stack frame is thrown away before the call, so a tail-recursive function runs in constant stack space, indistinguishable from a loop. That optimization is called TCO (tail-call optimization), and it's why Scheme programmers write loops as recursion without a second thought.
+
+Python does not do this. A tail call in Python is a plain function call. The old frame stays on the stack until the call returns. Tail-recurse a thousand times and you'll get:
+
+```python
+def count_down(n):
+    if n == 0:
+        return
+    return count_down(n - 1)   # tail call
+
+>>> count_down(2000)
+RecursionError: maximum recursion depth exceeded
+```
+
+This is not a bug. It's a decision.
+
+### Guido's stance
+
+Guido van Rossum (Python's original author) has written about this twice on his blog, in posts titled *Tail Recursion Elimination* and *Final Words on Tail Calls*. His reasoning, compressed:
+
+1. **Tracebacks are precious.** If Python threw away the intermediate frames, a `RecursionError` or any exception deep in a tail-recursive chain would show you the last frame and nothing else. You'd see the failure but not the path that led to it. Python's debugging model depends on the full stack being there.
+
+2. **Python programmers should write loops, not tail-recursion.** In a language without TCO, the idiomatic way to iterate is `for` or `while`. Optimizing tail calls would encourage a functional style that fights the language instead of working with it.
+
+3. **`f(x)` always means the same thing.** In a TCO-optimized language, `return f(x)` is magic — it behaves differently from `result = f(x); return result`. Python's regular lookup/call semantics stay uniform.
+
+Reasonable people disagree with each of these points. Several third-party libraries implement TCO via trampolines or decorators. CPython itself is unlikely to ever ship it.
+
+### The consequence
+
+**Do not write deeply recursive linear algorithms in Python.** Linear here means "the recursion depth scales with the input size" — iterating over a list, walking a linked list, counting down. Each of these has a natural loop form and the loop is both faster and not at risk of `RecursionError`:
+
+```python
+# BAD for large inputs: O(n) recursion depth
+def sum_list(xs, i=0):
+    if i == len(xs):
+        return 0
+    return xs[i] + sum_list(xs, i + 1)
+
+# GOOD: O(1) stack, any size input
+def sum_list(xs):
+    total = 0
+    for x in xs:
+        total += x
+    return total
+```
+
+For a list of length 2000, the recursive version raises `RecursionError`. The iterative version is also three times faster in microbenchmarks because function calls cost more than a loop iteration.
+
+Recursion is still the right answer for problems with *logarithmic* or *branching* depth — a balanced binary tree of size n has depth log₂(n), so walking a tree of a million nodes is only 20 frames deep. Tree-shaped recursion is fine. *Linear-chain* recursion is not.
+
+> **Aside:** If you find yourself reaching for `sys.setrecursionlimit(100000)` because your tail-recursive function hits the limit, that is a signal to rewrite the function as a loop, not to raise the limit. The limit exists to catch exactly this bug.

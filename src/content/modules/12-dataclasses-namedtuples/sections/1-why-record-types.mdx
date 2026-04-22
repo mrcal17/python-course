@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Why record types"
+order: 1
+moduleSlug: "12-dataclasses-namedtuples"
+---
+
+Start with what you'd write by hand. Here's a plain `Point` class — two fields, and nothing else.
+
+```python
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+```
+
+That's four lines to say "a `Point` has an `x` and a `y`." Worse, it's not done. Try to use it:
+
+```python
+>>> Point(1, 2)
+<__main__.Point object at 0x7f8c1d3a4e50>
+>>> Point(1, 2) == Point(1, 2)
+False
+>>> {Point(1, 2)}
+{<__main__.Point object at 0x7f8c1d3a4f10>}
+```
+
+The default `__repr__` is unhelpful. Equality is identity-based, so two freshly constructed `Point(1, 2)` instances are not equal. The set works but doesn't deduplicate, because hashing falls back on `id()`. None of that is what you want for a value type.
+
+To fix it, you'd add the full set of dunders from Module 1:
+
+```python
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+    def __repr__(self):
+        return f"Point(x={self.x!r}, y={self.y!r})"
+
+    def __eq__(self, other):
+        if not isinstance(other, Point):
+            return NotImplemented
+        return (self.x, self.y) == (other.x, other.y)
+
+    def __hash__(self):
+        return hash((self.x, self.y))
+```
+
+Fourteen lines, and every single one is mechanical. The names `x` and `y` appear *six times each*. If you add a `z` field later, you have to edit four methods. If you forget one, the bug is silent — a missing `__hash__` update means your `Point(1, 2, 3)` sets behave wrong in a way that won't crash, just corrupt results.
+
+This is exactly the problem record types solve. You declare the fields once; Python generates the boilerplate. Here's the same class with `@dataclass`:
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Point:
+    x: float
+    y: float
+```
+
+Three lines. `__init__`, `__repr__`, `__eq__`, and `__hash__` are all generated from the two annotated fields. Add a `z` and every method updates itself. This is the payoff.
+
+The stdlib gives you three flavors of this trick — `collections.namedtuple`, `typing.NamedTuple`, and `@dataclass` — and they differ in ways that matter. The rest of this module is about picking the right one and knowing the knobs.
+
+> **Note:** You'll sometimes see this kind of class called a "POD" (plain old data), a "struct," a "record," or a "value object." The names come from different traditions (C++, Pascal, Java's DDD community); they all point at the same thing: a class whose identity is its fields.

@@ -1,0 +1,83 @@
+---
+kind: section
+title: "Topological sort"
+order: 5
+moduleSlug: "19-graphs"
+---
+
+A topological sort is an ordering of a graph's nodes such that for every directed edge `u -> v`, `u` appears before `v`. Think of it as "flatten this graph into a line so every arrow points forward." It exists if and only if the graph is a **DAG** — directed *and* acyclic. A cycle `A -> B -> A` has no topological order because neither can be first.
+
+Why this comes up everywhere:
+
+- **Build systems.** If `app.o` depends on `util.o` and `main.o`, compile `util.o` and `main.o` first, then `app.o`. `make` essentially runs a topological sort on the dependency graph and then executes targets in that order.
+- **Course prerequisites.** "You must take Calc I before Calc II." Plan a schedule by topologically sorting the prerequisite DAG.
+- **Spreadsheet recalculation.** When a cell changes, every dependent cell needs to recalculate in an order where inputs are done before their consumers.
+- **Package managers.** Install dependencies before the packages that need them.
+- **Import ordering.** Python's module loading follows the import graph; circular imports are exactly the reason a topo sort sometimes fails.
+
+There are two classic algorithms. Both run in O(V + E). Pick whichever fits your mental model.
+
+### Kahn's algorithm (in-degree queue)
+
+The idea: a node with no incoming edges is free to go first. Output it, remove it from the graph (decrement the in-degree of its neighbors), and any neighbor whose in-degree just hit zero becomes free. Keep a queue of free nodes.
+
+```python
+from collections import deque
+
+def topo_kahn(graph):
+    in_degree = {n: 0 for n in graph}
+    for u in graph:
+        for v in graph[u]:
+            in_degree[v] += 1
+    queue = deque(n for n, d in in_degree.items() if d == 0)
+    order = []
+    while queue:
+        node = queue.popleft()
+        order.append(node)
+        for neighbor in graph[node]:
+            in_degree[neighbor] -= 1
+            if in_degree[neighbor] == 0:
+                queue.append(neighbor)
+    if len(order) != len(graph):
+        raise ValueError("graph has a cycle")
+    return order
+```
+
+Two nice properties. First, the cycle detection is free: if `order` doesn't cover every node, some nodes had in-degree `> 0` throughout, which means they're stuck in a cycle. Second, Kahn's gives you natural control over tie-breaking — swap `deque` for `heapq` and you get the lexicographically smallest topological order, which is what you want for deterministic builds.
+
+### DFS-based post-order reverse
+
+An equally-classic approach: do a DFS. When a node finishes (all its descendants are done), prepend it to the result. The reverse of DFS post-order is a valid topological order.
+
+```python
+def topo_dfs(graph):
+    WHITE, GRAY, BLACK = 0, 1, 2
+    color = {n: WHITE for n in graph}
+    order = []
+    def visit(node):
+        if color[node] == GRAY:
+            raise ValueError("graph has a cycle")
+        if color[node] == BLACK:
+            return
+        color[node] = GRAY
+        for neighbor in graph[node]:
+            visit(neighbor)
+        color[node] = BLACK
+        order.append(node)     # post-order append
+    for node in graph:
+        visit(node)
+    return order[::-1]          # reverse for topological order
+```
+
+Why does reverse-post-order work? When a node is marked BLACK, every node reachable from it has already been marked BLACK. So it's finished *after* all its descendants. Reversing the finish order puts it *before* its descendants — which is exactly the topological condition.
+
+This version folds cycle detection in directly: encountering a GRAY neighbor mid-DFS is a back edge, which means a cycle.
+
+### Which to use
+
+- **Kahn's** is better when you want control over tie-breaking, or when "zero in-degree" has intuitive meaning (nothing blocks you).
+- **DFS post-order** is simpler to write if you already have a DFS, and it's natural when you're already doing other DFS-based analyses in the same pass.
+
+Both are O(V + E). Both detect cycles. Both return some valid topological order — which exact order depends on tie-breaking.
+
+> **Note:** A graph can have many valid topological orders. `A -> B, A -> C` admits both `[A, B, C]` and `[A, C, B]`. If your tests expect a specific order, you must pin the tie-breaking rule explicitly (e.g., "sort neighbors alphabetically before iterating").

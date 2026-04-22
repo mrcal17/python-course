@@ -1,0 +1,81 @@
+---
+kind: section
+title: "Recursive vs iterative"
+order: 5
+moduleSlug: "18-tree-traversals"
+---
+
+Every traversal in this module has two forms: a three-to-five-line recursive version and a roughly-ten-line iterative version. It's worth being deliberate about when to pick each.
+
+### The case for recursive
+
+The recursive form mirrors the definition of the traversal. Preorder is *root, left, right*, and the code reads `yield node.value`, `yield from walk(node.left)`, `yield from walk(node.right)` in that order. You can read the traversal off the code. If you're writing the twentieth traversal function of your career, recursion is the form that won't make the next reader ask you what it's doing.
+
+For a balanced tree of `n` nodes, recursion depth is `O(log n)`. A balanced tree of a million nodes bottoms out at depth 20 — nowhere near a problem.
+
+### The case for iterative
+
+Python's default recursion limit is **1000 frames**. A recursive traversal hits that limit when the tree reaches depth 1000, which happens far sooner than you'd expect:
+
+- a left-skewed or right-skewed tree (every node has only one child) — depth equals node count, so a tree of 1000 nodes kills the recursive form,
+- a deeply nested expression tree from a parser that didn't enforce a shape bound,
+- any tree constructed from data you don't fully trust — user input, network data, file formats.
+
+When the recursion limit is a real threat, the iterative form buys you safety: Python lists and `deque`s have no depth limit short of memory.
+
+```python
+>>> import sys
+>>> sys.getrecursionlimit()
+1000
+```
+
+You can raise it:
+
+```python
+>>> sys.setrecursionlimit(10_000)
+```
+
+But that's a sharp tool. The limit exists because each Python frame costs real memory (on the order of a few hundred bytes), and if you let a runaway recursion eat the whole C stack you get a segfault instead of a clean `RecursionError`. Setting it too high means a genuine infinite recursion crashes the interpreter instead of raising. As a rule: raise the limit only when you've measured the depth and it's not unbounded.
+
+### Converting recursion to iteration
+
+The conversion technique is mechanical: the call stack becomes an explicit data structure, and each recursive call becomes a push, each function entry a pop.
+
+```python
+# Recursive
+def preorder(node):
+    if node is None:
+        return
+    yield node.value
+    yield from preorder(node.left)
+    yield from preorder(node.right)
+```
+
+```python
+# Iterative — the stack holds nodes instead of call frames
+def preorder_iterative(root):
+    if root is None:
+        return
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        yield node.value
+        if node.right is not None:
+            stack.append(node.right)     # push right first (LIFO)
+        if node.left is not None:
+            stack.append(node.left)
+```
+
+One thing to notice: **the order of pushes onto the stack is the reverse of the order you want to visit them**. Because a stack is LIFO, the last-pushed node pops first. To visit left before right, we push right first so left is on top. Swap those two lines and you've implemented preorder-root-right-left instead — which is a valid traversal, just a different one. This ordering gotcha is the source of most iterative-traversal bugs.
+
+### Recursion that's harder to flatten
+
+Not every recursion converts cleanly. Preorder flattens easily because the recursive work happens *before* the recursive calls — you yield the node and then recurse, with nothing to do afterwards. Postorder is harder because the recursive work happens *after* the recursive calls: you want to yield the node only once both children have been fully processed. That forces either the two-stack reversal trick or a visited-flag pair on the stack, both of which we saw in section 3.
+
+If an iterative rewrite would noticeably hurt readability and the depth isn't a problem, leave it recursive. The goal isn't to be stack-free on principle; it's to be stack-free when stack overflow is a real risk.
+
+### BFS is a special case
+
+Breadth-first can't be written as natural top-down recursion — the recursion following the call stack is inherently depth-first. BFS always needs an explicit queue, whether you write it as a loop (the usual choice) or bolt a queue onto a recursion that just serves as a scheduler. Practically, nobody does the latter. BFS is iterative-by-default.
+
+> **Note:** In everyday Python, the height of a real tree you're working with is almost always small enough that recursion is fine. The "use iteration" advice is about the cases where you can't bound the depth at write time — generic tree libraries, parsers for formats with no nesting limit, code that accepts adversarial input. For your own tree with a bounded shape, write it recursively and move on.

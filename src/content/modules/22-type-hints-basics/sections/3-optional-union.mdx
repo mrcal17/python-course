@@ -1,0 +1,77 @@
+---
+kind: section
+title: "Optional and union"
+order: 3
+moduleSlug: "22-type-hints-basics"
+---
+
+Real functions return "an int, or nothing" all the time. A cache lookup returns the cached value or `None`. A parse function returns the parsed object or `None` on failure. A config getter returns the requested value or `None` if unset. The type for "X or `None`" is spelled with a union:
+
+```python
+def find_user(user_id: int) -> User | None:
+    for u in _users:
+        if u.id == user_id:
+            return u
+    return None
+```
+
+The `|` syntax (PEP 604, Python 3.10+) means "either this type or that type." `User | None` is the union of the `User` type and the `None` singleton — the caller gets back either an actual `User` object or `None`, and must handle both. The checker will flag you if you forget:
+
+```python
+user = find_user(42)
+print(user.name)  # error: "None" has no attribute "name"
+```
+
+The fix is a **narrowing check**:
+
+```python
+user = find_user(42)
+if user is None:
+    print("not found")
+else:
+    print(user.name)  # ok — checker knows `user` is User here
+```
+
+The `is None` test narrows the type of `user` inside each branch. Inside the `if`, `user` is statically `None`; inside the `else`, the checker has removed `None` from the union and treats `user` as a plain `User`. This flow-sensitive narrowing is one of the most useful features a type checker provides — it means you get the safety of the optional type without having to write casts or assertions.
+
+Other narrowing idioms the checker understands:
+
+```python
+def shout(msg: str | None) -> str:
+    if msg is None:
+        return "SILENCE"
+    return msg.upper()   # msg narrowed to str here
+
+def first_line(msg: str | None) -> str:
+    if not msg:
+        return ""
+    return msg.split("\n", 1)[0]   # msg narrowed to str (and non-empty)
+```
+
+Unions are not limited to two types, and not limited to "something or None":
+
+```python
+def to_str(x: int | float | str) -> str:
+    return str(x)
+
+def handle(event: ClickEvent | KeyEvent | ScrollEvent) -> None:
+    if isinstance(event, ClickEvent):
+        ...
+    elif isinstance(event, KeyEvent):
+        ...
+    else:
+        ...   # narrowed to ScrollEvent
+```
+
+`isinstance` narrows the same way `is None` does. In each branch, the checker knows which concrete type you're dealing with.
+
+> **Note — the old `Optional[int]` form:** Before PEP 604, you wrote `Optional[int]` (from `typing`) for "int or None" and `Union[int, str]` for multi-type unions. These still work and you'll see them in older code:
+>
+> ```python
+> from typing import Optional, Union
+> def f(x: Optional[int]) -> Union[int, str]: ...
+> ```
+>
+> `Optional[T]` is exactly equivalent to `T | None`, and `Union[A, B]` is exactly equivalent to `A | B`. New code should use the pipe syntax — it's shorter, doesn't require an import, and reads naturally. Some style guides still prefer `Optional[int]` for readability ("Optional" says what it means); that's a taste call. Either way, `Optional[int]` does *not* mean "optional argument with a default" — it only describes the value type. A parameter with a default is written `x: int = 0` regardless of whether `None` is an allowed value.
+
+One last subtlety: `int | None` as a parameter type does not mean the argument is *optional in the sense of having a default*. You still have to pass something — either an int or `None`. If you want it to default to `None`, write `x: int | None = None`. The annotation is about what the value can be; the `=` is about what happens when the caller omits it.

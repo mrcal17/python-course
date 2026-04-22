@@ -1,0 +1,22 @@
+---
+kind: section
+title: "The protocol idea"
+order: 1
+moduleSlug: "01-data-model"
+---
+
+Here's the whole idea in three lines. When you write:
+
+```python
+len(obj)       # Python calls obj.__len__()
+obj[i]         # Python calls obj.__getitem__(i)
+obj == other   # Python calls obj.__eq__(other)
+```
+
+...Python is translating surface syntax into dunder calls under the hood. The `len` function, the square-bracket operator, the `==` operator — they're thin wrappers that dispatch to the appropriate special method on the object you gave them.
+
+This is sometimes called "protocol-oriented programming." In some languages you'd achieve the same thing by implementing an interface (`Iterable`, `Comparable`, `Sized`). In Python, you implement a method with the right name and Python's built-ins find it. No inheritance required, no registration, no declaration. If your object has `__len__`, then `len(your_object)` works. That's it.
+
+> **Note:** This is often called "duck typing" — if it quacks like a duck (has `__len__`), the language treats it like a duck. Python does have formal protocols too (`typing.Protocol`, the ABCs in `collections.abc`) which give you structural typing with static checks. We'll meet those later; for now, the informal version is all you need.
+
+The dunder naming — `__name__` — is deliberately ugly. It's meant to signal "this is machinery, not API." You're not supposed to call `x.__len__()` from user code; you call `len(x)`. The dunders are plug-in points Python reserves for the language to call, and that you implement to participate.

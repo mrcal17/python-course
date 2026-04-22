@@ -1,0 +1,64 @@
+---
+kind: section
+title: "Multiple inheritance"
+order: 2
+moduleSlug: "14-inheritance-mro"
+---
+
+Python lets a class list more than one parent:
+
+```python
+class Swimmer:
+    def move(self) -> str:
+        return "swimming"
+
+class Flyer:
+    def move(self) -> str:
+        return "flying"
+
+class Duck(Swimmer, Flyer):
+    pass
+```
+
+If you call `Duck().move()`, whose `move` runs? The answer is **`Swimmer.move`** — the leftmost parent wins on ties. That's already interesting: the order you list the parents is a real declaration, not a cosmetic choice.
+
+Now consider the classic hard case, the **diamond problem**:
+
+```python
+class A:
+    def hello(self) -> str:
+        return "A"
+
+class B(A):
+    def hello(self) -> str:
+        return "B->" + super().hello()
+
+class C(A):
+    def hello(self) -> str:
+        return "C->" + super().hello()
+
+class D(B, C):
+    pass
+```
+
+`D` inherits from both `B` and `C`, which both inherit from `A`. The diamond is `A` at the top, `B` and `C` on the sides, `D` at the bottom. `D().hello()` could reasonably do any of these:
+
+- Call `B.hello`, which calls `A.hello` directly — `C`'s override is silently skipped.
+- Call `B.hello`, which somehow calls `C.hello` next, which calls `A.hello` — but `B` doesn't mention `C` anywhere.
+- Call `A.hello` twice, because there are two paths to it through the diamond.
+- Raise an error and tell you to pick one.
+
+C++ picks option 3 by default (with the famous "virtual inheritance" workaround for option 2). Java and C# pick option 4 — they forbid multiple inheritance of classes outright, offering interfaces as a restricted alternative that can't carry state. Python picks **option 2**: the output of `D().hello()` is `"B->C->A"`. `B`'s `super().hello()` call somehow reaches `C`, not `A`, even though `B` has no idea `C` exists.
+
+That's not a special case for diamonds. Python is using an algorithm — C3 linearization — to compute a single, consistent order in which all of `D`'s ancestors appear, and `super()` walks that list in order. `C` comes after `B` in the list because `D` listed `B` before `C`, and `A` comes after both because both `B` and `C` derive from it. Section 3 shows the algorithm explicitly.
+
+Why older languages refuse. The real reason multiple inheritance is controversial isn't ambiguity — C3 resolves that — it's that a subclass author can break invariants the parent class was relying on. If `B.__init__` expects `self.x` to be set before it runs, and `C.__init__` sets `self.x` only sometimes, combining them can produce broken instances that neither parent alone would produce. The only defense is that every class in the chain must cooperate: they must all accept and forward `**kwargs` in `__init__`, they must all call `super()`, and they must not assume they're the top or bottom of any particular hierarchy. That discipline is what Section 4 covers, and it's why mixins (Section 5) are usually preferred over deep inheritance trees.
+
+> **Note:** A lot of Python codebases get by with *zero* multiple inheritance except mixins. That's a reasonable style. The reason this module spends so much time on MRO is that when you *do* encounter multiple inheritance — in the standard library's `collections.abc`, in framework code, in your own mixins — you need to understand what's happening to debug it. You don't need to write diamond hierarchies.
+
+<details>
+<summary>Click to expand: why the leftmost parent wins on ties</summary>
+
+In `class Duck(Swimmer, Flyer):`, Python computes the MRO as `[Duck, Swimmer, Flyer, object]`. Attribute lookup walks that list; `Swimmer` comes first, so `Swimmer.move` is found first. This is the **local precedence order** guarantee of C3: if you list `X` before `Y`, then `X` and everything `X` uniquely contributes appears before `Y` in the MRO. Swap the declaration to `class Duck(Flyer, Swimmer):` and `Flyer.move` wins instead. The rule is unambiguous and it's the one you'd intuitively expect.
+
+</details>

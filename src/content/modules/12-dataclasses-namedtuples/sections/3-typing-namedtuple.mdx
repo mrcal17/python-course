@@ -1,0 +1,81 @@
+---
+kind: section
+title: "typing.NamedTuple"
+order: 3
+moduleSlug: "12-dataclasses-namedtuples"
+---
+
+`typing.NamedTuple` is the same underlying idea as `collections.namedtuple`, with a more modern spelling: it's a base class you inherit from, and fields are declared as annotated class variables. Type hints fit naturally. Methods fit naturally.
+
+```python
+from typing import NamedTuple
+
+class Point(NamedTuple):
+    x: int
+    y: int
+```
+
+The resulting `Point` is still a `tuple` subclass. Everything from the previous section — indexing, unpacking, sorting, hashing, memory layout — still applies. What changed is the authoring experience.
+
+```python
+>>> p = Point(1, 2)
+>>> p
+Point(x=1, y=2)
+>>> p.x
+1
+>>> p[0]
+1
+>>> isinstance(p, tuple)
+True
+```
+
+You can mix methods and class attributes into the class body directly:
+
+```python
+class Point(NamedTuple):
+    x: int
+    y: int
+
+    def distance_to(self, other: "Point") -> float:
+        return ((self.x - other.x) ** 2 + (self.y - other.y) ** 2) ** 0.5
+
+    @classmethod
+    def origin(cls) -> "Point":
+        return cls(0, 0)
+```
+
+```python
+>>> Point.origin()
+Point(x=0, y=0)
+>>> Point(3, 4).distance_to(Point.origin())
+5.0
+```
+
+Defaults are supplied with `=`, like any normal class annotation:
+
+```python
+class Point(NamedTuple):
+    x: int = 0
+    y: int = 0
+```
+
+Because the underlying representation is a tuple, instances are **immutable**. There is no `p.x = 99`; you get `AttributeError`. To produce a modified copy, use `_replace`:
+
+```python
+>>> p = Point(1, 2)
+>>> p._replace(y=99)
+Point(x=1, y=99)
+```
+
+A common gotcha: mixed-in methods can shadow tuple methods if you're not careful. `NamedTuple` classes inherit `count`, `index`, `_asdict`, `_replace`, `_fields`, and `_field_defaults` from the tuple / namedtuple machinery; if you define a method called `count` yourself, you'll clobber the tuple's. The leading-underscore `_`-names (`_asdict`, `_replace`, `_fields`) are prefixed not because they're private but to avoid colliding with user field names.
+
+> **Note:** Unlike Python type annotations *in general*, the annotations on `NamedTuple` fields *are* enforced by the class machinery to exist — you can't have a field without a type. But the types themselves are still not runtime-checked; `Point("three", "four")` succeeds and gives you a `Point` with string fields. `NamedTuple` is about structure and field names, not validation.
+
+The recommendation: use `typing.NamedTuple` rather than `collections.namedtuple` in new code. The class-statement form scales better to adding methods and reading the class in context, and type checkers understand it. The factory form is still fine for tiny throwaway classes, but you'll rarely regret picking `typing.NamedTuple` instead.
+
+<details>
+<summary>Click to expand: what changed between them</summary>
+
+`typing.NamedTuple` and `collections.namedtuple` produce functionally identical classes. Under the hood, `typing.NamedTuple` is a thin metaclass-based wrapper that reads the class annotations, then calls down to the same factory machinery. You can even convert between them — tuples created by one compare equal to tuples created by the other with the same values, because they both are real tuples. Pick `typing.NamedTuple` for readability; there's no runtime cost.
+
+</details>

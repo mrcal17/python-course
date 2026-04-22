@@ -1,0 +1,70 @@
+---
+kind: section
+title: "run_in_executor"
+order: 3
+moduleSlug: "28-mixing-sync-async"
+---
+
+`asyncio.to_thread` is a convenience wrapper. Under the hood it calls `loop.run_in_executor`, which is the more general primitive you reach for when you need control over *which* executor runs the work.
+
+```python
+import asyncio
+
+def work(x: int) -> int:
+    return x * x
+
+async def main():
+    loop = asyncio.get_running_loop()
+    result = await loop.run_in_executor(None, work, 7)
+    print(result)   # 49
+
+asyncio.run(main())
+```
+
+The three arguments are: an executor (or `None`), a function, and the positional arguments for the function. Unlike `to_thread`, `run_in_executor` does **not** accept keyword arguments — if you need them, wrap the call in `functools.partial`:
+
+```python
+from functools import partial
+await loop.run_in_executor(None, partial(work, x=7))
+```
+
+### The `None` executor
+
+Passing `None` tells the loop to use the **default executor**. The default is a `ThreadPoolExecutor` the loop lazily creates the first time you need it. Every subsequent `run_in_executor(None, ...)` call shares that same pool. You can swap it with `loop.set_default_executor(my_executor)` if you want a larger pool, a custom thread name prefix, or different shutdown semantics.
+
+This is exactly what `asyncio.to_thread` does under the hood — `to_thread(fn, *args, **kwargs)` is roughly `loop.run_in_executor(None, functools.partial(fn, *args, **kwargs))`. For most thread-backed work, `to_thread` is the cleaner spelling; reach for `run_in_executor` when you want a non-default executor.
+
+### Passing an explicit executor (the process-pool case)
+
+For CPU-bound work, you want a `ProcessPoolExecutor` instead — each call runs in a separate Python interpreter with its own GIL, so CPU cores actually parallelize.
+
+```python
+import asyncio
+from concurrent.futures import ProcessPoolExecutor
+
+def heavy(n: int) -> int:
+    # CPU-bound: Python-level loop, no I/O
+    return sum(i * i for i in range(n))
+
+async def main():
+    loop = asyncio.get_running_loop()
+    with ProcessPoolExecutor() as pool:
+        results = await asyncio.gather(
+            loop.run_in_executor(pool, heavy, 10_000_000),
+            loop.run_in_executor(pool, heavy, 10_000_000),
+            loop.run_in_executor(pool, heavy, 10_000_000),
+        )
+    print(results)
+
+asyncio.run(main())
+```
+
+Three important caveats with process pools:
+
+1. **Arguments and return values are pickled.** You cannot send a lambda, a nested function, a socket, or a lock. Stick to picklable data.
+2. **The function must be importable by name.** Define it at module top level, not inside a class or another function, or the child process cannot find it.
+3. **Startup cost is real.** A fresh process takes milliseconds to minutes to spin up depending on imports. Reuse a pool across many calls; don't create one per request.
+
+> **Note:** You *can* use `loop.set_default_executor(ProcessPoolExecutor())` to swap the default. It works, and then `to_thread` (despite the name) would submit to processes. Don't do it. The name becomes a lie, and future readers will misread code that uses `to_thread`. Keep the default as threads; pass a process pool explicitly where it's needed.
+
+> **Aside:** `concurrent.futures` is a standalone module, not an asyncio one. Its `Future` is *not* the same as `asyncio.Future`, but `loop.run_in_executor` bridges them — it wraps the `concurrent.futures.Future` returned by the executor in an `asyncio.Future` you can `await`. That's the plumbing the whole chapter is really about.

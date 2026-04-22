@@ -1,0 +1,86 @@
+---
+kind: section
+title: "Generator expressions"
+order: 3
+moduleSlug: "03-comprehensions"
+---
+
+Swap the square brackets of a list comprehension for parentheses and the behavior changes entirely:
+
+```python
+>>> squares_list = [x * x for x in range(5)]
+>>> squares_list
+[0, 1, 4, 9, 16]
+
+>>> squares_gen = (x * x for x in range(5))
+>>> squares_gen
+<generator object <genexpr> at 0x7f...>
+```
+
+The list comprehension builds the whole list immediately, in memory, and hands it back. The generator expression builds *nothing* upfront — it hands back a generator object, which computes each value on demand when something iterates over it. This is lazy evaluation, and it is what makes generator expressions structurally different from the other comprehensions.
+
+To actually see the values, you have to iterate:
+
+```python
+>>> next(squares_gen)
+0
+>>> next(squares_gen)
+1
+>>> list(squares_gen)
+[4, 9, 16]
+>>> list(squares_gen)
+[]
+```
+
+Two consequences to internalize. First, a generator is **single-pass**: once you've consumed it, it's empty. The second `list(squares_gen)` returned `[]` because the generator was already exhausted. If you need to iterate twice, use a list comprehension (or call the builder function again). Second, a generator holds **no intermediate storage** — it carries a reference to the source iterable and enough state to know where it is in the loop. Memory footprint is O(1) regardless of how many items it will eventually produce.
+
+That matters most when the result is being consumed by something that only needs one item at a time:
+
+```python
+>>> sum(x * x for x in range(1_000_000))
+333332833333500000
+```
+
+No list of a million squares gets built. The generator produces one square, `sum` adds it to the running total, the square is garbage-collected, and the generator produces the next. Peak memory stays constant. Change the outer parens to brackets — `sum([x * x for x in range(1_000_000)])` — and you allocate an eight-megabyte list for the sole purpose of summing it. The answer is the same; the resource profile is not.
+
+A small syntactic sweetener: **when a generator expression is the sole argument to a function call, you can drop the parentheses**:
+
+```python
+>>> sum(x * x for x in range(10))   # no double parens needed
+285
+>>> max(len(word) for word in ["the", "quick", "brown"])
+5
+>>> any(x < 0 for x in [1, 2, -3, 4])
+True
+```
+
+If there are other arguments, you need the parens:
+
+```python
+>>> sorted((x * x for x in range(10)), reverse=True)
+[81, 64, 49, 36, 25, 16, 9, 4, 1, 0]
+```
+
+The `any`/`all` pairing is particularly clean. `any(pred(x) for x in xs)` is short-circuiting — it stops at the first `True` — so combining a predicate with a generator expression gives you the optimal early-exit search in one line. The equivalent with a list comprehension would build the entire list of booleans first, then scan it.
+
+When to prefer a list comp anyway:
+
+- You need to iterate the result more than once.
+- You need random access (`result[5]`) or `len()`.
+- The result is small and you want the clearer `[...]` shape.
+- You're building up a structure that will be returned or stored.
+
+Otherwise — especially when the result feeds directly into `sum`, `max`, `min`, `any`, `all`, `"".join(...)`, or another `for` loop — a generator expression is the right default.
+
+> **Note:** `"".join(str(x) for x in items)` is idiomatic Python for stringifying a sequence. `str.join` consumes its argument as an iterator, so handing it a generator is perfectly fine and avoids building the intermediate list. Same with `"\n".join(...)` for building a multi-line string from a stream.
+
+One last property: **generators can be infinite**. A list comprehension over `itertools.count()` would run forever and eat all your RAM. A generator expression over it terminates whenever the consumer stops asking for items:
+
+```python
+>>> from itertools import count, islice
+>>> squares = (x * x for x in count())       # "the squares of all non-negative ints"
+>>> list(islice(squares, 5))
+[0, 1, 4, 9, 16]
+```
+
+The generator is "infinite" in description but finite in practice — `islice` asks for five items, the generator produces five, everyone goes home. This is the foundation of streaming pipelines, which we'll return to in later modules on iterators and `itertools`.

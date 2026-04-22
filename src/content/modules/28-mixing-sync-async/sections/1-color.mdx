@@ -1,0 +1,45 @@
+---
+kind: section
+title: "Function color (why sync and async don't mix freely)"
+order: 1
+moduleSlug: "28-mixing-sync-async"
+---
+
+There's a widely-cited blog post by Bob Nystrom called "What Color is Your Function?" Its thesis: in most languages with `async`, sync and async functions have a *color*, and colors don't mix freely. You can call a sync function from anywhere. You can only `await` an async function from inside another async function. If a sync caller wants the result of a coroutine, it needs a bridge.
+
+Concretely, in Python:
+
+```python
+import asyncio
+
+async def fetch(url: str) -> str:
+    await asyncio.sleep(0.1)
+    return f"body of {url}"
+
+def sync_report():
+    body = fetch("https://example.com")   # BUG: this does NOT run the coroutine
+    print(body)                            # prints <coroutine object fetch at 0x...>
+```
+
+Calling `fetch(...)` returns a coroutine *object*, not a result. The coroutine is a plan, not an execution. Only a running event loop can execute it — and you are not in one.
+
+The reverse direction has its own trap. From async code you *can* call sync functions, but if the sync call blocks (reads a file, sleeps, does a synchronous HTTP request), it blocks the whole event loop. Every other task on the loop stops until the blocking call returns. An async function that calls `time.sleep(5)` is not an async function — it is a 5-second stall of your entire program.
+
+```python
+import time
+
+async def bad():
+    time.sleep(5)          # stalls the event loop for 5 seconds
+    return "done"
+```
+
+So the rules of the split, before we get to bridges:
+
+1. **Sync can call sync.** Always fine.
+2. **Async can call sync — cheaply.** Fine when the sync function returns quickly and doesn't block on I/O. Dangerous when it blocks: the event loop freezes.
+3. **Async can call async with `await`.** The native case.
+4. **Sync cannot `await`.** You need a running loop. `asyncio.run` gets you one for a one-shot call. `run_coroutine_threadsafe` uses a loop in another thread. Both are in later sections.
+
+> **Note:** "Function color" is not a Python concept — the Python docs never use the phrase. But it is the right mental model. Once you see your own functions as colored, you start asking the right questions: "what color is my caller?", "what color is this library?", "where is the bridge?"
+
+The cost of the split is real. An async codebase that reaches for a sync-only library either takes the blocking hit, wraps the library with a bridge (at the cost of a thread per call), or looks for an async replacement. There is no free unification. The good news is that the bridges Python ships with are well-defined and cheap *enough* for most realistic workloads — the next four sections are about using them.

@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Basic types"
+order: 2
+moduleSlug: "22-type-hints-basics"
+---
+
+The atomic building blocks are the names of the built-in types themselves — no imports, no capitalization games. You write `int`, `str`, `float`, `bool`, `bytes`, and `None`. Yes, the literal lowercase word `None`, which is both a value and (in annotation context) the name of its type.
+
+```python
+def greet(name: str, times: int = 1) -> None:
+    for _ in range(times):
+        print(f"Hello, {name}!")
+
+def ratio(a: float, b: float) -> float:
+    return a / b
+
+def is_adult(age: int) -> bool:
+    return age >= 18
+```
+
+A function that returns nothing meaningful is annotated `-> None`. A function that never returns (raises, or loops forever) can be annotated `-> typing.NoReturn` or `-> typing.Never`, but that's a specialty; ninety percent of the time `-> None` or a real return type is all you need.
+
+For containers, you parameterize the type with its element type using square brackets:
+
+```python
+def sum_ints(xs: list[int]) -> int:
+    return sum(xs)
+
+def word_count(text: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for word in text.split():
+        counts[word] = counts.get(word, 0) + 1
+    return counts
+
+def first_two(xs: list[int]) -> tuple[int, int]:
+    return xs[0], xs[1]
+```
+
+`list[int]` means "a list whose elements are all ints." `dict[str, int]` means "a dict with str keys and int values." `tuple[int, str]` is a *fixed-shape* tuple with exactly two elements of those specific types in that order — a one-int-then-one-str pair.
+
+Variable-length tuples — a tuple of any number of the same element type — use ellipsis:
+
+```python
+def sum_all(nums: tuple[int, ...]) -> int:
+    return sum(nums)
+```
+
+`tuple[int, ...]` means "a tuple of ints of any length." The `...` is literal syntax here, not a placeholder for you to fill in. `tuple[int]` without the `...` means a one-element tuple containing an int, so the distinction matters.
+
+Sets are `set[int]`, frozen sets `frozenset[int]`, and the common abstract container types like `Iterable`, `Iterator`, `Mapping`, `Sequence` live in `collections.abc` and are also subscriptable:
+
+```python
+from collections.abc import Iterable, Mapping
+
+def total(items: Iterable[int]) -> int:
+    return sum(items)
+
+def lookup(table: Mapping[str, int], key: str) -> int:
+    return table[key]
+```
+
+Using `Iterable[int]` instead of `list[int]` is the polite choice when you don't actually need to mutate or re-iterate the argument — it accepts lists, tuples, generators, sets, anything iterable. Same for `Mapping` vs `dict` when you only read from a dict.
+
+> **Note — the old `List[int]` form:** Before Python 3.9, you had to write `from typing import List, Dict, Tuple` and annotate with the capitalized versions — `List[int]`, `Dict[str, int]`. Since 3.9 (PEP 585), the built-in `list`, `dict`, `tuple`, `set`, and `frozenset` became subscriptable directly in annotations, and the capitalized `typing.List` et al. are deprecated aliases. New code should use the lowercase form. You may still see `List[int]` in older codebases or tutorials; it works, but don't reach for it.
+
+The reason lowercase won is that there was never a good reason for the split in the first place. `list` already existed as a type; making a second name (`List`) just to mean "the same type but spelled differently because annotation context is special" was an artifact of the original typing PEP landing before the runtime machinery to subscript a plain `list` was in place. Once subscripting on built-ins worked, there was no need for the alias.

@@ -1,0 +1,73 @@
+---
+kind: section
+title: "Assignment creates a local binding"
+order: 2
+moduleSlug: "07-closures-scope"
+---
+
+Here is the one rule that causes the most scoping confusion in Python:
+
+> If a function body contains an assignment to a name, that name is **local for the entire function** — even on lines *before* the assignment.
+
+Python decides what is local by looking at the function's code at compile time, not at runtime. Scanning the body, the compiler marks every name that appears on the left-hand side of an assignment (or as a `for` target, or as a function parameter, etc.) as local. Every reference to that name inside the function then resolves locally — regardless of line order.
+
+Compare these two functions:
+
+```python
+x = 10
+
+def read_only():
+    print(x)     # fine — no local x, falls through to global
+
+def read_then_write():
+    print(x)     # ERROR — x is local here because of the line below
+    x = 20
+```
+
+The first function reads `x` from the global scope; there's nothing on its left-hand side so nothing is local. The second function *does* have an assignment to `x`, so the compiler flags `x` as local everywhere in the function body. When the `print(x)` runs, Python looks up the *local* `x` — which hasn't been assigned yet — and raises:
+
+```python
+>>> read_then_write()
+Traceback (most recent call last):
+  ...
+UnboundLocalError: local variable 'x' referenced before assignment
+```
+
+This is the textbook `UnboundLocalError`. It's confusing because the global `x` exists and would be "the obvious answer" if Python did the lookup at runtime. But the locality of a name is determined by the function as a whole, not by the flow of execution through it.
+
+A particularly sneaky form of the bug is augmented assignment:
+
+```python
+counter = 0
+
+def bump():
+    counter += 1    # UnboundLocalError
+
+bump()
+```
+
+`counter += 1` is equivalent to `counter = counter + 1` — there's an assignment to `counter`, which marks it local, which means the read `counter + 1` fails because no local `counter` has been bound yet. People expect `+=` to "update in place" and are surprised when it flips the name to local.
+
+You can see this explicitly by asking Python what it considers local:
+
+```python
+>>> def f():
+...     print(x)
+...     x = 20
+...
+>>> f.__code__.co_varnames
+('x',)
+```
+
+`co_varnames` lists the function's local slots. The compiler put `x` there because of the later assignment, so every reference to `x` in this function uses that slot — and the slot is empty on entry.
+
+> **Warning:** This rule is load-bearing for the rest of this module. Every time you're tempted to write to a variable "from a parent scope," ask yourself whether you actually want to write to the parent — in which case you need `nonlocal` or `global`, coming in the next section — or whether you meant to shadow it with a fresh local. Python will not guess.
+
+<details>
+<summary>Click to expand: why Python works this way</summary>
+
+Making locality a property of the whole function (decided at compile time) lets Python generate efficient bytecode: local variables live in numbered slots in the frame's `fastlocals` array and are accessed by index (`LOAD_FAST`, `STORE_FAST`) rather than by dict lookup. If a function could flip a name between local and non-local mid-execution, that optimization would be impossible.
+
+The cost is this counterintuitive error message, and the rule that "one assignment anywhere in the body makes the name local everywhere in the body." It's a trade Python accepted early, and the `nonlocal` and `global` keywords exist to opt out when you explicitly want to.
+
+</details>

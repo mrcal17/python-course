@@ -1,0 +1,83 @@
+---
+kind: section
+title: "Calling async from sync"
+order: 4
+moduleSlug: "28-mixing-sync-async"
+---
+
+This is the harder direction. Async functions need a running event loop. Sync code, by definition, does not have one. There are two honest answers, depending on whether a loop already exists somewhere in your program.
+
+### One-shot: `asyncio.run`
+
+When sync code needs to call a coroutine and there is **no** event loop running, use `asyncio.run`:
+
+```python
+import asyncio
+
+async def fetch(url: str) -> str:
+    await asyncio.sleep(0.1)
+    return f"body of {url}"
+
+def main():
+    body = asyncio.run(fetch("https://example.com"))
+    print(body)
+
+main()
+```
+
+`asyncio.run(coro)` creates a new event loop, runs the coroutine to completion, cleanly shuts the loop down, and returns the coroutine's result. It is the standard entry point from sync code — the `if __name__ == "__main__": asyncio.run(main())` you see at the bottom of async scripts.
+
+Rules of `asyncio.run`:
+
+- **Must be called from a context with no running loop.** If there's already one running, it raises `RuntimeError: asyncio.run() cannot be called from a running event loop`.
+- **Creates a fresh loop every call.** Not cheap. If you are calling it in a tight loop, that is a sign you want a persistent loop (see `AsyncBridge`, coming in the capstone).
+- **Returns the coroutine's return value.** Exceptions raised inside the coroutine propagate out.
+
+### Cross-thread: `asyncio.run_coroutine_threadsafe`
+
+When a loop **is** running — but on a different thread from the caller — you don't want a second loop. You want to submit your coroutine to the existing one.
+
+```python
+import asyncio
+import threading
+
+async def fetch(x: int) -> int:
+    await asyncio.sleep(0.1)
+    return x * 2
+
+def background_loop_thread():
+    loop = asyncio.new_event_loop()
+    asyncio.set_event_loop(loop)
+    loop.run_forever()
+
+loop = asyncio.new_event_loop()
+t = threading.Thread(target=lambda: (asyncio.set_event_loop(loop), loop.run_forever()))
+t.start()
+
+# From the main (sync) thread:
+future = asyncio.run_coroutine_threadsafe(fetch(21), loop)
+result = future.result(timeout=5)   # blocks the sync thread
+print(result)   # 42
+
+loop.call_soon_threadsafe(loop.stop)
+t.join()
+```
+
+`run_coroutine_threadsafe(coro, loop)` schedules `coro` on `loop` and returns a `concurrent.futures.Future`. Note: a `concurrent.futures.Future`, **not** an `asyncio.Future` — because the caller is a normal sync thread that doesn't know how to await. You call `.result(timeout=...)` to block until done.
+
+This is the shape the capstone builds: a long-running background-thread loop that sync code submits coroutines to.
+
+### The trap: nested `asyncio.run`
+
+A classic mistake is calling `asyncio.run` from inside an async function, or from inside a sync function that was itself called from async:
+
+```python
+async def outer():
+    asyncio.run(fetch("x"))        # RuntimeError at runtime
+```
+
+`asyncio.run` refuses because it would have to create a *second* event loop, and a thread can only have one running loop at a time. The same error appears if you call `asyncio.run` from a Jupyter cell (the notebook runs its own loop) or from an async web handler.
+
+The third-party package `nest_asyncio` monkey-patches asyncio to allow reentrancy. It works. Don't use it in production code — it papers over a design problem. If you need async-from-async-via-sync, the right answer is almost always "pass the coroutine through as an awaitable" or "use a bridge thread." If you need sync-from-async-from-sync, the right answer is "don't go back to sync; stay async to the boundary."
+
+> **Note:** "Jupyter already runs a loop" is why `await some_coro()` works at the top level of a Jupyter cell but not in a plain Python script. Jupyter installed an `IPython`-level loop; the script has nothing.

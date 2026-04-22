@@ -1,0 +1,126 @@
+---
+kind: section
+title: "defaultdict, Counter, __missing__"
+order: 4
+moduleSlug: "04-dicts-sets"
+---
+
+Three tools for "what should happen when a key is missing?", each suited to a different shape of the problem.
+
+### `collections.defaultdict`
+
+A `defaultdict(factory)` behaves like a dict, except that looking up a missing key calls `factory()` to produce a default value, *stores it under that key*, and returns it. It's `setdefault` automated — you give the constructor a factory once, and from then on every lookup "just works."
+
+```python
+from collections import defaultdict
+
+>>> groups = defaultdict(list)
+>>> for word in ["apple", "ant", "banana", "bee"]:
+...     groups[word[0]].append(word)
+>>> dict(groups)
+{'a': ['apple', 'ant'], 'b': ['banana', 'bee']}
+```
+
+No `setdefault`, no `if key not in d`. Just index and go. Common factories:
+
+- `list` — group items into per-key lists.
+- `int` — counting (though `Counter` is usually better for this).
+- `set` — group items into per-key sets.
+- `dict` — nested dicts.
+- A lambda like `lambda: {"count": 0, "items": []}` for structured defaults.
+
+One subtle behavior: simply *reading* a missing key with `d[k]` creates an entry. This can surprise you when iterating, serializing, or checking `len`:
+
+```python
+>>> d = defaultdict(list)
+>>> d["never-written"]     # just asking…
+[]
+>>> list(d)
+['never-written']         # …but the key is now there!
+```
+
+If you want to check for a key without creating it, use `in` or `.get`, never `[]`.
+
+> **Note:** `defaultdict` is *not* a subclass of `dict` with a weird twist — it's a dict that hooks into `__missing__` (see below). Once the factory has fired and stored a value, you're looking at a perfectly ordinary dict entry. The magic is limited to the "missing key on `__getitem__`" path.
+
+### `collections.Counter`
+
+A dict specialized for counting. Keys are whatever you're counting; values are their counts. Missing keys return `0` instead of raising, and there are convenience constructors and methods.
+
+```python
+from collections import Counter
+
+>>> Counter("abracadabra")
+Counter({'a': 5, 'b': 2, 'r': 2, 'c': 1, 'd': 1})
+>>> c = Counter(["red", "blue", "red", "green", "blue", "red"])
+>>> c["red"]
+3
+>>> c["purple"]   # never seen
+0
+```
+
+The three methods people often don't know about:
+
+```python
+>>> c.most_common(2)
+[('red', 3), ('blue', 2)]
+>>> c.subtract({"red": 1, "blue": 5})
+>>> c
+Counter({'red': 2, 'green': 1, 'blue': -3})   # negatives allowed
+```
+
+`most_common(n)` returns the top `n` by count, descending — the kind of thing you'd otherwise write with `sorted(..., key=..., reverse=True)[:n]`. `subtract` does in-place subtraction and, unlike the `-` operator below, allows negative results.
+
+And `Counter` supports a small algebra of arithmetic operators — treating the two counters like multisets:
+
+```python
+>>> a = Counter("hello")
+>>> b = Counter("world")
+>>> a + b             # pairwise add
+Counter({'l': 3, 'o': 2, 'h': 1, 'e': 1, 'w': 1, 'r': 1, 'd': 1})
+>>> a - b             # pairwise subtract, negatives clamped to zero
+Counter({'l': 2, 'h': 1, 'e': 1})
+>>> a & b             # pairwise min (multiset intersection)
+Counter({'l': 1, 'o': 1})
+>>> a | b             # pairwise max (multiset union)
+Counter({'l': 3, 'o': 1, 'h': 1, 'e': 1, 'w': 1, 'r': 1, 'd': 1})
+```
+
+The operators drop zero and negative entries, so you get a clean result back. `subtract` is the one exception — it keeps negatives, which is occasionally what you want (e.g. computing a diff you'll add back later).
+
+### `__missing__` — the DIY version
+
+Both `defaultdict` and `Counter` are implemented on top of a hook: `dict.__missing__(self, key)`. If you subclass `dict` and override `__missing__`, it is called when `d[k]` doesn't find the key — *before* `KeyError` is raised. Whatever you return becomes the value `d[k]` evaluates to.
+
+```python
+class SmartDefault(dict):
+    def __missing__(self, key):
+        # e.g. derive a value from the key itself
+        value = f"auto:{key}"
+        self[key] = value
+        return value
+
+>>> d = SmartDefault()
+>>> d["x"]
+'auto:x'
+>>> d["x"]
+'auto:x'
+>>> d
+{'x': 'auto:x'}
+```
+
+This is useful when you need the factory to know the key — something `defaultdict(factory)` does *not* give you, because its factory is called with no arguments. Examples: caches keyed by computation input, auto-creating placeholder entries that embed the key, parsers that lazily compile regex patterns from string keys.
+
+Two rules:
+
+- `__missing__` is only called by `d[k]`. `d.get(k)`, `d.setdefault(k, …)`, and `k in d` do not trigger it. That's intentional — these methods have their own "missing key" semantics.
+- Whether you store the result in `self` is up to you. `defaultdict` stores; a pure derivation ("compute-on-read") might not.
+
+<details>
+<summary>Click to expand: why not just subclass dict without __missing__?</summary>
+
+You can subclass `dict` directly and override `__getitem__` to do whatever you want. The problem is that CPython's built-in operations (e.g. `.get`, `.update`, subscript access from C code) often bypass your Python-level `__getitem__` and hit the C-level slot directly — so your override won't fire in all the places you'd expect. `__missing__` exists precisely to give you a hook that *does* get called uniformly, without having to reimplement the rest of `dict`.
+
+For most projects, though, `defaultdict` or `Counter` will cover you and you never need to touch `__missing__`. It's the tool for when those two don't quite fit.
+
+</details>

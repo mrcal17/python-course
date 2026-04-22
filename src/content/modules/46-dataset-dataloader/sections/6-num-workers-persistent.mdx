@@ -1,0 +1,50 @@
+---
+kind: section
+title: "num_workers, pin_memory, persistent_workers"
+order: 6
+moduleSlug: "46-dataset-dataloader"
+---
+
+The three knobs on `DataLoader` that most affect throughput all live in the multiprocessing layer. Understanding what each one does lets you diagnose "why is my GPU only at 30% utilization" without guessing.
+
+**`num_workers=N`** — when `N > 0`, the DataLoader forks (or spawns, on Windows) `N` worker processes at the start of each epoch. Each worker has its own copy of the dataset object and its own Python interpreter. The main process sends batch-index lists to workers via a queue; workers call `__getitem__` and `collate_fn`, then send the collated batches back. Communication cost is real (pickling, inter-process queues) but usually dwarfed by the savings: four workers doing disk reads and JPEG decodes in parallel while the GPU trains on batch N−1 is the standard pipelined setup.
+
+When does `num_workers>0` help? When `__getitem__` is **I/O-bound** (reading files) or **CPU-bound** (image decode, tokenization, audio resampling). If your dataset is a preloaded in-memory tensor and `__getitem__` is just an index, workers add overhead for no gain — set `num_workers=0`.
+
+The right number is workload-dependent. A rule of thumb: start with `min(8, os.cpu_count())` and tune from there. More isn't always better — four workers each reading from the same disk can saturate I/O and make things slower than one.
+
+**`pin_memory=True`** — allocate the collated batch in page-locked (pinned) CPU memory so `.to(device, non_blocking=True)` can DMA it to the GPU without an intermediate staging copy. The speedup is typically 10-20% on the host-to-device transfer, and it's free: you don't change training-loop code. Only matters when you're training on a CUDA device; ignored for CPU.
+
+```python
+for batch in loader:
+    # pin_memory=True in the loader lets us async-copy to GPU
+    x = batch["input"].to("cuda", non_blocking=True)
+    y = batch["target"].to("cuda", non_blocking=True)
+    ...
+```
+
+Beware: `pin_memory=True` only pins *tensors* in the batch. If your collate returns Python lists or dicts-of-dicts, the pinning recurses but doesn't touch non-tensor elements. Stick to tensors at the leaf.
+
+**`persistent_workers=True`** — by default, workers are torn down at the end of each epoch and freshly forked at the start of the next. For large datasets or expensive dataset `__init__` (loading a vocab, building an index), that overhead is paid once per epoch and can visibly stall training between epochs. Setting `persistent_workers=True` keeps the worker processes alive for the lifetime of the DataLoader and reuses them across epochs. Requires `num_workers > 0`, naturally.
+
+```python
+loader = DataLoader(
+    dataset,
+    batch_size=64,
+    shuffle=True,
+    num_workers=4,
+    pin_memory=True,
+    persistent_workers=True,
+)
+```
+
+That's the production-scale configuration for most supervised training loops: four workers pipelining disk reads, pinned batches for fast GPU copy, and persistent workers to skip per-epoch warmup.
+
+> **Note:** On Windows and macOS (Python 3.8+), multiprocessing uses `spawn` by default instead of `fork`. `spawn` re-imports your dataset module from scratch in each worker, which means all top-level code in that module re-runs. If your dataset file has an expensive top-level computation (don't), it'll run `num_workers + 1` times.
+
+<details>
+<summary>Click to expand: why four workers beat one CPU thread</summary>
+
+Python has a GIL. Threads in the same process can't run Python bytecode in parallel. That's why `DataLoader` uses *processes* (via `multiprocessing`), not threads — each worker has its own interpreter with its own GIL. The tradeoff: processes are heavier to start (fork overhead, copy of Python state) and communication goes through pickling + pipes instead of shared memory. For the "decode a JPEG, tokenize a string, return a tensor" workload, the startup cost is amortized over thousands of batches and the parallelism win dominates. For "look up an index in a preloaded array," it doesn't — hence `num_workers=0` for trivial datasets.
+
+</details>

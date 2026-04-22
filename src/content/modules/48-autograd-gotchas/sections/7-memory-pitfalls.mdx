@@ -1,0 +1,99 @@
+---
+kind: section
+title: "Memory pitfalls"
+order: 7
+moduleSlug: "48-autograd-gotchas"
+---
+
+Everything in this module has been about memory in some form. This section collects the remaining pitfalls — the ones that don't fit under a single dunder name — and the diagnostic tools you use to catch them.
+
+### Accumulating a graph across training steps
+
+The most common memory leak in PyTorch training code is accumulating a graph from one step into the next without meaning to. The graph-retention example from the first section is one flavor (storing `loss` instead of `loss.item()`). Another: reusing a hidden state across a forward pass without detaching.
+
+```python
+hidden = torch.zeros(batch_size, hidden_dim, device=device)
+for step, batch in enumerate(loader):
+    logits, hidden = model(batch, hidden)    # BUG: hidden carries graph
+    loss = criterion(logits, batch.y)
+    loss.backward()
+    optimizer.step()
+    optimizer.zero_grad()
+```
+
+Each step produces a new `hidden` that's in the graph produced by *this step's* forward pass. On step 2, the model receives `hidden` which points back to step 1's graph — which `backward()` *could* walk if step 2's loss depends on step 1 via the hidden state. PyTorch preserves graphs across steps whenever you keep references to output tensors alive between steps. Fix:
+
+```python
+hidden = hidden.detach()
+```
+
+At the top of each step (or bottom of the previous one). Same values, fresh leaf, no graph leak. This is the TBPTT pattern from section 2 — it's not just for truncated backprop, it's for any recurrence where you don't want gradients to flow across step boundaries.
+
+### `backward()` frees the graph by default
+
+The default behavior of `loss.backward()` is to free the intermediate buffers inside the graph as it walks. That's why you can only call `.backward()` once on a given graph — the second call would try to read already-freed memory and raises:
+
+```python
+>>> loss.backward()
+>>> loss.backward()
+RuntimeError: Trying to backward through the graph a second time (or
+directly access saved tensors after they have already been freed).
+```
+
+To backward more than once through the *same* graph, you pass `retain_graph=True`:
+
+```python
+loss.backward(retain_graph=True)
+# ... later ...
+loss.backward()   # final call; can omit retain_graph
+```
+
+**`retain_graph=True` is almost always a bug.** The legitimate use cases are narrow: computing Hessian-vector products, some meta-learning setups, and multi-task losses that share a graph you want to backward through partially. If you find yourself reaching for `retain_graph=True` because the first error message suggested it, stop and check whether you meant to. The usual root cause is that you forgot to `.detach()` a recurrence (see above) or you're computing backward on an accumulated loss that should have been `loss.backward()` once at the end. The error message is misleadingly helpful: `retain_graph=True` makes the error go away but silently keeps the entire graph alive across calls, which is exactly the memory explosion you were trying to avoid.
+
+### Watching CUDA memory
+
+Two PyTorch functions tell you what's going on.
+
+```python
+torch.cuda.memory_allocated()    # bytes currently held by live tensors
+torch.cuda.max_memory_allocated() # high-water mark since last reset
+torch.cuda.reset_peak_memory_stats()  # reset the high-water mark
+```
+
+For leak-hunting, reset the peak at the top of each step and print it at the bottom:
+
+```python
+for step, batch in enumerate(loader):
+    torch.cuda.reset_peak_memory_stats()
+    # ... forward, backward, step ...
+    print(step, torch.cuda.max_memory_allocated() / 1e9, "GB")
+```
+
+If the number climbs monotonically with `step`, something is leaking — almost always a reference to a tensor you expected to be dropped. Tools in order of cost: `gc.get_referrers(the_tensor)` to find who's holding it; `torch.cuda.memory_summary()` for a detailed breakdown; the PyTorch memory profiler (`torch.cuda.memory._record_memory_history`) for a timeline you can visualize. The first two are usually enough.
+
+### Gradient accumulation without leaks
+
+For training with effective batch sizes larger than memory allows, you accumulate gradients across `k` mini-batches before stepping:
+
+```python
+optimizer.zero_grad()
+for i in range(k):
+    batch = next(loader_iter)
+    loss = model(batch).loss / k
+    loss.backward()       # each backward adds to .grad; graph is freed
+optimizer.step()
+```
+
+This works because `.grad` accumulates in leaf tensors across `backward()` calls — by design — and each `.backward()` frees *its own* graph (no `retain_graph`). You're accumulating gradient values, not graphs. Don't add `retain_graph=True` here; it would break the memory-savings of gradient accumulation.
+
+### The rule
+
+If a training run's memory footprint grows with step count, a graph is accumulating somewhere. Five places to check, in order:
+
+1. Something stored across steps (`losses.append(loss)` instead of `.item()`).
+2. A recurrence not detached (`hidden = hidden.detach()` missing).
+3. `retain_graph=True` somewhere it shouldn't be.
+4. A tensor captured in a closure or hook that outlives the step.
+5. (Rarer) A backward hook or saved-for-backward custom op holding references it shouldn't.
+
+Detach aggressively anywhere a tensor crosses a step boundary, and the problem almost always goes away.

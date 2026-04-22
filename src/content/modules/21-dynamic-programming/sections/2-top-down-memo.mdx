@@ -1,0 +1,61 @@
+---
+kind: section
+title: "Top-down: memoization"
+order: 2
+moduleSlug: "21-dynamic-programming"
+---
+
+The shortest path to a working DP solution is usually this: write the naive recursion, verify it's correct on small inputs, then add `@functools.cache`. That's the entire top-down recipe. The recursion expresses *what* you want to compute; the cache handles *not repeating work*. You separate the algorithmic idea from the performance plumbing.
+
+Fibonacci is the "hello world" of DP precisely because the naive version is so visibly broken:
+
+```python
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+```
+
+`fib(35)` makes on the order of 20 million calls. `fib(50)` makes tens of billions. The recursion tree branches in two at every non-base node, so the call count is exponential. But most of those calls are redundant — `fib(30)` is asked for hundreds of thousands of times across the tree, and each time it's computed from scratch.
+
+One decorator fixes it:
+
+```python
+from functools import cache
+
+@cache
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+```
+
+Now every distinct argument is computed once. The tree no longer branches — it reduces to a linear chain of cache hits. `fib(1000)` returns instantly. The complexity drops from `O(2^n)` to `O(n)` without changing the algorithmic idea. This is the purest demonstration of what overlapping subproblems plus caching buys you.
+
+For cases where `@cache` isn't available or isn't enough, an explicit dictionary does the same thing:
+
+```python
+def fib(n: int, memo: dict[int, int] | None = None) -> int:
+    if memo is None:
+        memo = {}
+    if n in memo:
+        return memo[n]
+    if n < 2:
+        return n
+    memo[n] = fib(n - 1, memo) + fib(n - 2, memo)
+    return memo[n]
+```
+
+More verbose, but identical in effect. Use an explicit memo when you need to control its lifetime (reset between runs, for instance) or when your cache key isn't just the function arguments.
+
+### When top-down is the right style
+
+Two situations where memoized recursion beats bottom-up tabulation:
+
+**Sparse recursion tree.** If your problem has many possible subproblems in principle but the actual recursion only ever touches a small subset, top-down computes exactly what it needs. Bottom-up fills the entire table, including entries the answer never depends on. For example, counting paths from `(0, 0)` to `(r, c)` on a grid where only certain cells are reachable — top-down walks the reachable cells; bottom-up allocates the whole grid.
+
+**The recurrence is natural to write recursively.** Some recurrences are uglier to write as loops because the dependency structure is irregular. A recursive definition reads like the mathematical specification; the cache turns it into a working program. If you're struggling to work out the iteration order for a bottom-up version, the top-down version is often correct without that effort.
+
+> **Note:** `functools.cache` keys on the arguments, so the arguments must be hashable. If you're memoizing a function that takes a list or a dict, convert to a tuple or a frozenset at the call site, or restructure so the arguments are immutable. Lists as cache keys raise `TypeError: unhashable type: 'list'`.
+
+The cost of top-down is function-call overhead (each recursive call allocates a frame) and potential recursion-depth issues (Python's default limit is about 1000 frames — for deep DP, raise it with `sys.setrecursionlimit` or switch to bottom-up).

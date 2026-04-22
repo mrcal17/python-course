@@ -1,0 +1,88 @@
+---
+kind: section
+title: "Thread synchronization"
+order: 3
+moduleSlug: "25-gil-threads-processes"
+---
+
+Once two threads touch the same piece of state, you need primitives that let them take turns. The `threading` module ships all the classic ones.
+
+**`Lock`** is the simplest: a mutex with two operations, `acquire` and `release`. The `with` statement handles pairing them for you.
+
+```python
+import threading
+
+counter = 0
+lock = threading.Lock()
+
+def bump():
+    global counter
+    for _ in range(100_000):
+        with lock:
+            counter += 1
+
+threads = [threading.Thread(target=bump) for _ in range(10)]
+for t in threads: t.start()
+for t in threads: t.join()
+print(counter)  # now reliably 1_000_000
+```
+
+The `with lock:` block guarantees that at most one thread is inside at a time, so the read-modify-write of `counter` is atomic against other lock-holders. This is the most basic correctness fix for the race we saw earlier.
+
+**`RLock`** is a re-entrant lock: the same thread can acquire it multiple times without deadlocking (it tracks a count and only releases when every acquire is matched). Use `RLock` when a function that already holds the lock calls another function that also wants the lock. Plain `Lock` would deadlock you against yourself.
+
+**`Event`** is a one-shot flag for signalling: one thread calls `event.set()`, others block on `event.wait()` until set. Good for "start work when ready" or "stop when this flag is raised." It carries no payload — it's just a boolean with a wait primitive.
+
+**`Condition`** pairs a lock with a `wait`/`notify` mechanism. A thread holding the condition can call `wait()` to atomically release the lock and sleep until another thread calls `notify()` (or `notify_all()`). This is the primitive you use when threads need to coordinate on a predicate — "wait until the queue is non-empty," "wait until this task is done." In practice you rarely write `Condition` directly; you use the higher-level data structures built on top of it.
+
+**`Semaphore`** is a counter with `acquire`/`release`: up to N threads can hold it at once. Use it to cap concurrency on a resource that tolerates some parallelism but not unlimited — say, "at most 8 outbound HTTP requests at a time."
+
+All of these are useful building blocks, but for producer-consumer patterns — the most common shape of thread coordination — you should reach for `queue.Queue` instead.
+
+```python
+import queue
+import threading
+import time
+
+jobs = queue.Queue()
+results = queue.Queue()
+
+def worker():
+    while True:
+        item = jobs.get()          # blocks until a job is available
+        if item is None:           # sentinel: shut down
+            jobs.task_done()
+            return
+        results.put(item * item)
+        jobs.task_done()
+
+threads = [threading.Thread(target=worker) for _ in range(4)]
+for t in threads: t.start()
+
+for i in range(20):
+    jobs.put(i)
+jobs.join()                        # wait for all put-items to be task_done'd
+
+for _ in threads: jobs.put(None)   # shut down workers
+for t in threads: t.join()
+
+print(sorted(results.queue))
+```
+
+A `Queue` is a thread-safe FIFO. `put` and `get` are atomic, `get` blocks when empty, `put` blocks when a bounded queue is full. That means workers and producers never touch shared state directly — they only hand items through the queue, which has the locking handled internally. The two common graceful-shutdown tricks are visible above: `task_done`/`join` for "wait until the queue has been drained," and sentinel values (`None`) for "stop consuming when you see this."
+
+```python
+# The idiomatic producer-consumer skeleton is worth memorizing.
+#
+#   producer: q.put(item)
+#   consumer: while True: item = q.get(); ...; q.task_done()
+#
+# Synchronization, bounded memory, and termination all fall out of the queue.
+```
+
+Two bug patterns to watch for:
+
+1. **Forgetting to release a lock on an exception.** `with lock:` handles this; raw `acquire`/`release` does not. Always prefer the context manager.
+2. **Lock ordering cycles.** Thread A holds lock 1 and waits for lock 2; thread B holds lock 2 and waits for lock 1. Deadlock. The standard prevention is to always acquire locks in the same global order — if every thread that wants both locks acquires lock 1 first, the cycle can't form.
+
+> **Warning:** Python has no direct equivalent to `synchronized` blocks that the compiler enforces. You get locks by convention, and a wrong convention silently produces wrong data. The safest style is to keep shared state minimal (a single queue, a single counter with a dedicated lock), push most work into worker-local variables, and let threads communicate by passing messages rather than sharing memory.

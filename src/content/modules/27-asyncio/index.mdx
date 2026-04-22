@@ -1,0 +1,17 @@
+---
+kind: module
+title: "asyncio"
+order: 27
+---
+
+Suppose you're writing a service that needs to handle ten thousand simultaneous network connections. One thread per connection is the obvious plan — and in most languages it's a terrible one. Each thread costs a megabyte or so of stack, the OS scheduler burns cycles context-switching between them, and 99% of the time every single thread is blocked waiting for a socket to become readable. You are paying the full price of concurrency to do almost nothing.
+
+`asyncio` is Python's answer. A single thread, a single event loop, and a *cooperative* scheduler that only switches between tasks at explicit `await` points — which, by convention, are the points where the code would have blocked on I/O anyway. When a coroutine hits `await socket.read()`, it doesn't block; it hands control back to the loop, which goes off and runs some other coroutine that's ready. When the socket's data arrives, the loop wakes the original coroutine back up. Ten thousand connections, one thread, almost no memory, almost no context-switching overhead. This pattern runs most modern Python network services.
+
+The cost of this power is a grammar you have to learn. `async def` marks a function as a coroutine function — calling it doesn't execute the body, it returns a coroutine *object* that sits there until something awaits it. `await` is how you consume that object: it suspends the current coroutine until the awaited thing resolves, yielding control back to the loop in the meantime. `asyncio.run(main())` bootstraps an event loop and runs your top-level coroutine to completion. Tasks, gather, timeouts, cancellation, async locks and queues, structured concurrency via `TaskGroup` — they're all built on these two keywords plus the loop.
+
+A subtle thing people get wrong: `asyncio` is *not* about speed in the CPU sense. A tight loop of arithmetic won't run faster under `asyncio` than under regular Python; in fact it runs slightly slower, because coroutines add overhead. `asyncio` is about *concurrency for I/O-bound work* — tasks that spend most of their time waiting for something external (a socket, a file, a database, a subprocess). If you have CPU-bound work, you want `multiprocessing` or threads with a GIL-releasing C extension, not `asyncio`. Use the right hammer.
+
+This module covers the mental model (`async def`, `await`, coroutines vs. coroutine functions), how the event loop works, spawning and coordinating tasks (`create_task`, `gather`, `as_completed`, `wait_for`), structured concurrency with `TaskGroup` (Python 3.11+), bridging synchronous blocking code into an async program with `asyncio.to_thread`, the async synchronization primitives (`Lock`, `Event`, `Semaphore`, `Queue`), and cancellation — the one piece of `asyncio` that catches even experienced users off guard.
+
+Use the table of contents below to work through each section.

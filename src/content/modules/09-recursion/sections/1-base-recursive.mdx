@@ -1,0 +1,88 @@
+---
+kind: section
+title: "Base and recursive cases"
+order: 1
+moduleSlug: "09-recursion"
+---
+
+Every correctly-written recursive function has two things: a **base case** that returns without making another recursive call, and a **recursive case** that reduces the input and calls the function on the reduced input. If either piece is wrong or missing, the function fails in a specific, diagnosable way.
+
+Here is the canonical template:
+
+```python
+def solve(problem):
+    if is_trivial(problem):          # BASE CASE
+        return answer_for_trivial(problem)
+    smaller = reduce(problem)         # REDUCTION
+    return combine(solve(smaller))    # RECURSIVE CASE
+```
+
+A factorial is the smallest honest example:
+
+```python
+def factorial(n: int) -> int:
+    if n == 0:
+        return 1                       # base case
+    return n * factorial(n - 1)        # recursive case
+```
+
+The base case is `n == 0`. The recursive case reduces `n` toward `0` by subtracting 1 and multiplies the result into the running product. The whole recursion terminates because `n - 1 < n` and `n == 0` is eventually reached.
+
+### The three bugs
+
+**1. No base case.** The function never stops calling itself. Python catches this with `RecursionError` once the stack limit is hit, but the error message is downstream of the real bug:
+
+```python
+def broken(n):
+    return n * broken(n - 1)  # never returns
+```
+
+```
+RecursionError: maximum recursion depth exceeded
+```
+
+The error is at the bottom of the call stack; the real bug is the missing `if` at the top of the function.
+
+**2. Unreachable base case.** The base case exists but the reduction never reaches it. This is the same symptom — `RecursionError` — with a different cause:
+
+```python
+def factorial(n):
+    if n == 0:
+        return 1
+    return n * factorial(n + 1)  # wrong direction!
+```
+
+For any `n > 0` this runs away from the base case. For negative `n` the original version (`n - 1`) has the same problem. A common fix for the second case is to guard explicitly:
+
+```python
+def factorial(n: int) -> int:
+    if n < 0:
+        raise ValueError("factorial is undefined for negative n")
+    if n == 0:
+        return 1
+    return n * factorial(n - 1)
+```
+
+Whenever you write a recursive function, ask: for *every* input I claim to handle, does the reduction strictly approach a base case? If the answer is no, narrow the domain (raise) or fix the reduction.
+
+**3. Wrong reduction.** The function terminates and returns something, but the answer is wrong. This is the most insidious bug because there's no exception — just silently incorrect output.
+
+```python
+def sum_list(xs):
+    if not xs:
+        return 0
+    return xs[0] + sum_list(xs)     # forgot to shrink! same list again
+```
+
+This one is particularly nasty: `xs` never shrinks, so it also infinite-recurses, but conceptually the bug is "wrong reduction" — the function didn't make the problem smaller. The correct version passes `xs[1:]`:
+
+```python
+def sum_list(xs):
+    if not xs:
+        return 0
+    return xs[0] + sum_list(xs[1:])
+```
+
+Writing it this way is clean but inefficient — `xs[1:]` copies the tail on every call, turning an O(n) sum into O(n²) allocation. A real implementation would pass an index instead, or just use the built-in `sum`. We'll come back to that performance concern later.
+
+> **Note:** The mental checklist for a new recursive function: (1) what is the base case, and why does it terminate? (2) does the recursive call receive *strictly smaller* input? (3) does the recursive case correctly combine its result with the current step? If you can answer all three, the function is probably correct. If you can't, something is wrong.

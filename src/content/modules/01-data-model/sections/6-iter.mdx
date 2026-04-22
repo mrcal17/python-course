@@ -1,0 +1,36 @@
+---
+kind: section
+title: "Iteration: __iter__ (brief)"
+order: 6
+moduleSlug: "01-data-model"
+---
+
+The iteration protocol deserves its own module (and gets one — Module 4). Here's the one-paragraph summary so you know the shape.
+
+An iterable is an object you can loop over — `for x in thing:`. Python makes this work by calling `iter(thing)`, which calls `thing.__iter__()`, which must return an **iterator**: an object with a `__next__` method that produces values one at a time and raises `StopIteration` when exhausted.
+
+The easy way to implement `__iter__` is to delegate to an existing iterable (like an internal list), or to write a generator function:
+
+```python
+class Countdown:
+    def __init__(self, start: int) -> None:
+        self.start = start
+
+    def __iter__(self):
+        n = self.start
+        while n > 0:
+            yield n
+            n -= 1
+```
+
+```python
+>>> list(Countdown(3))
+[3, 2, 1]
+>>> for n in Countdown(5):
+...     print(n, end=" ")
+5 4 3 2 1
+```
+
+The `yield` keyword makes the method a generator function: calling it produces a generator, which is itself an iterator. No `__next__` to write by hand. We'll dissect this in depth later.
+
+Also recall from the `FrenchDeck` example that if a class has no `__iter__` but does have `__getitem__` accepting `0, 1, 2, ...`, Python falls back to that and stops when `IndexError` fires. It's a legacy protocol, still supported for backward compatibility and occasionally useful, but new code should prefer `__iter__`.

@@ -1,0 +1,89 @@
+---
+kind: section
+title: "einops repeat"
+order: 5
+moduleSlug: "45-einsum-einops"
+---
+
+`einops.repeat` is the third primitive. Where `rearrange` preserves elements and `reduce` throws them away, `repeat` creates new ones — by broadcasting along a named axis. It's the typed version of "add a new dimension and copy across it."
+
+```python
+>>> import torch
+>>> from einops import repeat
+>>> x = torch.arange(6).reshape(2, 3)   # (H, W) = (2, 3)
+>>> x
+tensor([[0, 1, 2],
+        [3, 4, 5]])
+>>> y = repeat(x, "h w -> b h w", b=8)
+>>> y.shape
+torch.Size([8, 2, 3])
+>>> torch.equal(y[0], y[7])
+True
+```
+
+The pattern says "take an `h`-by-`w` tensor and produce a `b`-by-`h`-by-`w` tensor by copying along the new `b` axis." The `b=8` keyword gives the new size. Every slice `y[i]` is a copy of `x`. This is what you'd otherwise write as `x.unsqueeze(0).expand(8, -1, -1)` — correct, but the names `b`, `h`, `w` are where they belong.
+
+### Adding spatial dimensions
+
+A common case: a per-sample bias (one value per channel) that you want to broadcast across `H * W`.
+
+```python
+>>> x = torch.randn(4, 3)   # (B, C)
+>>> y = repeat(x, "b c -> b c h w", h=32, w=32)
+>>> y.shape
+torch.Size([4, 3, 32, 32])
+```
+
+Every spatial position gets the same `(B, C)` vector copied in. The `h=32, w=32` keywords specify the new axis sizes. Use case: position encodings, per-channel scalars that need to be broadcast against an image.
+
+### Duplicating within an existing structure
+
+You can also duplicate along an axis that needs more than one copy per existing position. Write the new axis *inside* the composite group:
+
+```python
+>>> x = torch.arange(6).reshape(2, 3)
+>>> y = repeat(x, "h w -> h (w r)", r=2)
+>>> y
+tensor([[0, 0, 1, 1, 2, 2],
+        [3, 3, 4, 4, 5, 5]])
+>>> y.shape
+torch.Size([2, 6])
+```
+
+The pattern `"(w r)"` with `r=2` says "the output `w` axis is actually the old `w` times a new `r` axis, inlined." Each element is repeated `r` times before moving to the next. This is a nearest-neighbor upsample by factor 2 along the last axis. Compare to `x.repeat_interleave(2, dim=1)` — same result, but the einops form makes clear that `r` is the new axis inside `w`.
+
+If you write `"(r w)"` instead of `"(w r)"`, the ordering flips — each copy of the whole row comes next to itself rather than each element being repeated. Order inside the parentheses matters the same way it does in `rearrange`.
+
+```python
+>>> repeat(x, "h w -> h (r w)", r=2)
+tensor([[0, 1, 2, 0, 1, 2],
+        [3, 4, 5, 3, 4, 5]])
+```
+
+This is the "tile" version: the whole row `(0, 1, 2)` appears twice rather than each element appearing twice.
+
+### The view-vs-copy question
+
+`repeat` is usually a view — it uses broadcasting (stride-0 tricks) under the hood, so no memory is actually allocated for the duplicates. You can write into the result if you force it (via `.contiguous()`), but by default you're working with a zero-copy broadcast. This matters when `b=8192` is the batch size: you really don't want to make 8192 copies of a shared tensor.
+
+```python
+>>> x = torch.randn(3, 4)
+>>> y = repeat(x, "h w -> b h w", b=1000)
+>>> y.stride()
+(0, 4, 1)
+```
+
+The `0` stride on the first axis confirms: no data was copied, all 1000 "batches" point at the same underlying storage.
+
+> **Note:** If you then mutate `y` in place, you'll corrupt every "copy" at once, because they all alias. This is the standard broadcasting-view gotcha. If you need 1000 actual independent copies for something like a reinforcement-learning environment vectorization, call `.clone()` after `repeat`.
+
+### When repeat is clearer than broadcasting
+
+Many places where you'd reach for `.unsqueeze(-1)` or `.unsqueeze(0)` so that a later broadcast Just Works can be written as `repeat` instead. The difference: `unsqueeze` leaves the broadcast implicit and the resulting shape invisible until you see it fail; `repeat` spells the target shape out. For a one-line chain of tensor ops where the broadcast is obvious, `unsqueeze` is fine. For a function signature where a downstream reader will ask "what shape is this tensor going into the next function at?" — `repeat` answers the question in the source.
+
+<details>
+<summary>Click to expand: compared to `torch.Tensor.expand` and `torch.Tensor.repeat`</summary>
+
+PyTorch has two built-in options, with confusingly similar names. `tensor.expand(...)` is a zero-copy broadcast (what `einops.repeat` does by default); `tensor.repeat(...)` actually copies data. `einops.repeat` is closer to `expand` than to `tensor.repeat`, and students who conflate them get bitten by memory blow-ups. Using `einops.repeat`, you don't need to remember the distinction — the output is a view, you spell the shape by name, and you only pay for memory if you `.clone()`.
+
+</details>

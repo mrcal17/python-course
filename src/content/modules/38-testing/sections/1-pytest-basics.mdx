@@ -1,0 +1,61 @@
+---
+kind: section
+title: "pytest basics"
+order: 1
+moduleSlug: "38-testing"
+---
+
+A pytest test, in its plainest form, is a function whose name starts with `test_`, in a file whose name starts with `test_`, that does its checking with the `assert` statement. That's the whole contract. There is no test class to inherit from, no special assertion method to call, no decorator to remember. You write:
+
+```python
+# test_math.py
+def test_addition():
+    assert 1 + 1 == 2
+
+def test_multiplication():
+    assert 3 * 4 == 12
+```
+
+...and `pytest` — run from the project root with no arguments — walks the directory, finds files matching `test_*.py` or `*_test.py`, finds functions matching `test_*` inside them, and runs each one. Classes matching `Test*` are also discovered, and their methods matching `test_*` run as test cases — though you rarely need classes. Functions are the default mode of pytest; reach for classes only when you have genuine per-test shared state that isn't better expressed as a fixture.
+
+The plain-`assert` thing is pytest's flagship feature. In `unittest` you'd write `self.assertEqual(a, b)` because a failed `assert` would give you no diagnostic — just `AssertionError`. Pytest rewrites assertion bytecode at collection time so that when `assert foo() == expected` fails, you see both values, the individual fields that differ, and context lines. You don't need `assertEqual`, `assertIn`, `assertIsInstance`, `assertAlmostEqual` — plain `==`, `in`, `isinstance`, and `math.isclose` give you the same information, written in the language you already know.
+
+The one place plain `assert` falls short is asserting that code *raises* an exception. For that, pytest gives you the `pytest.raises` context manager:
+
+```python
+import pytest
+
+def test_divide_by_zero():
+    with pytest.raises(ZeroDivisionError):
+        1 / 0
+
+def test_bad_input_message():
+    with pytest.raises(ValueError, match=r"must be positive"):
+        math.sqrt(-1)  # hypothetically — sqrt actually returns nan
+```
+
+`pytest.raises(ExcType)` asserts that the block raises `ExcType` (or a subclass); `match=` checks the stringified exception against a regex. If the block runs without raising, or raises something else, the test fails with a clear message. This is the pytest equivalent of `assertRaises` in `unittest`, and it's one of the few things you do call through the framework.
+
+> **Note:** `pytest.raises` also binds the caught exception as `excinfo` when used as `with pytest.raises(X) as excinfo:` — useful when you want to assert on `excinfo.value.args`, `excinfo.value.__cause__`, or chained exceptions. Most tests don't need this; reach for it when you're testing exception *structure* and not just type.
+
+Running tests is the other thing worth knowing from day one. The common flags are small in number and you'll use them every day:
+
+```
+pytest                       # run everything discovered
+pytest -v                    # verbose: one line per test, with PASS/FAIL
+pytest -x                    # stop at the first failure (fail-fast)
+pytest -k "name_substring"   # run only tests matching the expression
+pytest path/to/test_x.py     # just that file
+pytest path/to/test_x.py::test_fn   # just that function
+pytest -q                    # quiet: one dot per test
+pytest --lf                  # run only tests that failed last time
+```
+
+`-k` takes a Python-ish boolean expression against test names: `-k "parse and not broken"` matches any test whose name contains `parse` but not `broken`. Combined with `-x` and `-v`, that's most of what you need during development — a tight debug loop where you keep narrowing to the failing test and re-running just it.
+
+<details>
+<summary>Click to expand: why does `import test_math` not trigger pytest collection?</summary>
+
+Pytest discovery runs when you invoke the `pytest` command, not when Python imports modules. The framework walks your tree looking at filenames and function names; nothing in your code is affected. If you import a `test_*.py` module from elsewhere, it runs like any other Python module — which is why test files normally don't have side-effecting module-level code. Keep setup inside fixtures or the test functions themselves.
+
+</details>

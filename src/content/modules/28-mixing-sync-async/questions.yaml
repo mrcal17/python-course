@@ -1,0 +1,639 @@
+- id: q01
+  type: mcq
+  question: "What does `fetch(url)` return when `fetch` is defined as `async def fetch(url): ...` and is called from a plain sync function?"
+  choices:
+    - "The coroutine's return value — `async def` is just a tag, the function runs immediately."
+    - "A coroutine object. The body has not run; it only runs when an event loop drives it with `await`, `asyncio.run`, or `run_coroutine_threadsafe`."
+    - "`None`, because async functions can only be called from inside `async def` bodies."
+    - "`TypeError`, because you cannot call an async function from sync code at all."
+  answer: 1
+  explanation: "Calling `async def fetch(url)` produces a coroutine object, not a result. The body is a plan that executes only when a running event loop drives it. Calling it from sync code is syntactically fine — the coroutine object is a normal Python object — but doing nothing with it leaves the work undone and typically produces a `RuntimeWarning: coroutine was never awaited`."
+  section: "1-color"
+  sectionTitle: "Function color (why sync and async don't mix freely)"
+
+- id: q02
+  type: mcq
+  question: "Inside an `async def` handler you need to call a blocking HTTP library that has no async version. Which is the correct approach?"
+  choices:
+    - "Call it directly — async functions can call sync functions freely."
+    - "Wrap the call in `await asyncio.to_thread(blocking_fn, ...)` so it runs on a worker thread without blocking the event loop."
+    - "Call `asyncio.run(blocking_fn(...))` to get a new loop."
+    - "Nothing — you must replace the library before you can call it from async code."
+  answer: 1
+  explanation: "Calling blocking code directly from `async def` stalls the entire event loop for the duration of the call. `asyncio.to_thread` submits the call to the default thread pool and returns an awaitable that resolves when the thread is done, so other tasks keep running. `asyncio.run` inside an already-running loop raises `RuntimeError`; and replacing the library is a nice goal but not a same-day fix."
+  section: "2-to-thread"
+  sectionTitle: "Running blocking code from async"
+
+- id: q03
+  type: mcq
+  question: "You have a CPU-bound function (tight Python loop, no I/O) that you want to run from async code without blocking the loop. What's the right executor?"
+  choices:
+    - "`asyncio.to_thread(fn, ...)` — threads are always the right answer for CPU work."
+    - "`loop.run_in_executor(ProcessPoolExecutor(), fn, ...)` — processes dodge the GIL, so CPU cores actually parallelize."
+    - "`asyncio.run(fn(...))` with a fresh loop per call."
+    - "It doesn't matter — the GIL makes every option equivalent."
+  answer: 1
+  explanation: "For CPU-bound Python code, threads do not help: the GIL serializes bytecode execution, so N threads finish in roughly N times the single-thread wall time. A `ProcessPoolExecutor` spawns separate Python interpreters with their own GILs, so CPU cores actually parallelize. Costs: arguments/returns are pickled, and startup is non-trivial — reuse the pool."
+  section: "3-run-in-executor"
+  sectionTitle: "run_in_executor"
+
+- id: q04
+  type: mcq
+  question: "What does passing `None` as the first argument to `loop.run_in_executor(None, fn, ...)` mean?"
+  choices:
+    - "Run the function synchronously on the event loop thread."
+    - "Use the loop's default executor — a lazily-created `ThreadPoolExecutor` shared across all such calls on that loop."
+    - "Run the function on a brand-new one-shot thread, torn down after the call."
+    - "Skip execution; return `None` as the result."
+  answer: 1
+  explanation: "`None` means 'use the default executor.' The first time you call `run_in_executor(None, ...)` the loop creates a `ThreadPoolExecutor` and reuses it for every subsequent `None` call. You can swap it with `loop.set_default_executor(...)`. `asyncio.to_thread` uses the same default under the hood."
+  section: "3-run-in-executor"
+  sectionTitle: "run_in_executor"
+
+- id: q05
+  type: mcq
+  question: "You are writing a sync script. You need to call one async function and get its result. What's the idiomatic one-liner?"
+  choices:
+    - "`await some_coro()` — `await` works at top level."
+    - "`asyncio.run(some_coro())` — creates a loop, runs the coroutine to completion, returns the result, shuts the loop down."
+    - "`some_coro().result()` — coroutines have a `.result()` method."
+    - "`asyncio.get_event_loop().run(some_coro())` — fetch the current loop and run on it."
+  answer: 1
+  explanation: "`asyncio.run(coro)` is the standard sync-to-async entry point. It creates a fresh event loop, runs the coroutine to completion, shuts the loop down, and returns the result. `await` at module level is a syntax error outside Jupyter (which runs its own loop). Coroutines don't have `.result()`. `asyncio.get_event_loop()` is deprecated for this use and has never had a `.run()` method that takes a coroutine positionally."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q06
+  type: mcq
+  question: "A background thread is running an event loop forever. From the main (sync) thread you need to submit a coroutine to that loop and block for its result. Which API?"
+  choices:
+    - "`asyncio.run(coro)` from the main thread."
+    - "`loop.run_until_complete(coro)` from the main thread."
+    - "`asyncio.run_coroutine_threadsafe(coro, loop)`, then `.result(timeout=...)` on the returned `concurrent.futures.Future`."
+    - "`loop.call_soon_threadsafe(coro)` — the loop will schedule it."
+  answer: 2
+  explanation: "`run_coroutine_threadsafe(coro, loop)` is designed for exactly this: it schedules the coroutine on another thread's loop and returns a `concurrent.futures.Future` that the sync caller can `.result()` on. `asyncio.run` from the main thread would try to start a second loop. `run_until_complete` on a loop that's already running raises. `call_soon_threadsafe` schedules a *callback*, not a coroutine."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q07
+  type: mcq
+  question: "A sync thread needs to push items into an `asyncio.Queue` that a coroutine is consuming on another thread. Which is safe?"
+  choices:
+    - "`queue.put_nowait(item)` from the sync thread — `asyncio.Queue` is thread-safe."
+    - "`loop.call_soon_threadsafe(queue.put_nowait, item)` — schedules the put to run on the loop's thread."
+    - "`asyncio.run(queue.put(item))` from the sync thread."
+    - "`await queue.put(item)` — `await` works from any thread."
+  answer: 1
+  explanation: "`asyncio.Queue` is NOT thread-safe. Calling `put_nowait` from another thread races on internal state. The correct bridge is `loop.call_soon_threadsafe(fn, *args)`, which schedules `fn(*args)` to run on the loop's thread at the next iteration. `call_soon_threadsafe` and `run_coroutine_threadsafe` are the two asyncio APIs designed to be called from another thread — everything else assumes loop-thread ownership."
+  section: "5-streaming-bridges"
+  sectionTitle: "Streaming between sync and async"
+
+- id: q08
+  type: mcq
+  question: "Which statement about wrapping a sync library with `asyncio.to_thread` is most accurate?"
+  choices:
+    - "It makes the wrapped calls faster because asyncio schedules work more efficiently."
+    - "It makes the wrapped calls non-blocking from the event loop's perspective, but each call still holds a thread for its full wall-clock duration."
+    - "It eliminates the need for a thread pool entirely."
+    - "It converts the library's internals to use async I/O automatically."
+  answer: 1
+  explanation: "Wrapping a sync call with `asyncio.to_thread` doesn't make it faster — the thread still takes the same wall time. What it does is free the event loop to run other tasks during that wait. The cost: every in-flight call holds one thread from the default pool (default size ~32). Thousands of concurrent wrapped calls queue behind that pool, which is the limit of this pattern."
+  section: "6-gradual-adoption"
+  sectionTitle: "Gradual adoption patterns"
+
+- id: q09
+  type: mcq
+  question: "You call `asyncio.run(main())` from inside a running event loop (e.g., from a coroutine or a Jupyter cell). What happens?"
+  choices:
+    - "The inner `asyncio.run` nests cleanly — you get nested loops."
+    - "It raises `RuntimeError: asyncio.run() cannot be called from a running event loop`."
+    - "It silently blocks forever."
+    - "It works but starves the outer loop's tasks."
+  answer: 1
+  explanation: "`asyncio.run` explicitly refuses to start a second loop on a thread that already has one running — that's a design constraint, not a bug. The third-party `nest_asyncio` monkey-patches asyncio to allow reentrancy, but the right fix is usually architectural: pass coroutines through as awaitables, or cross the boundary via a bridge thread instead of nesting loops."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q10
+  type: mcq
+  question: "You want a library whose internals are async but whose public API looks synchronous to callers. Which pattern implements this?"
+  choices:
+    - "Call `asyncio.run(coro())` inside each public method."
+    - "Start a background thread running `loop.run_forever()`; public methods call `run_coroutine_threadsafe(coro, loop).result()`."
+    - "Make every public method `async def` and document that sync users must wrap calls themselves."
+    - "Use `asyncio.to_thread` inside each public method."
+  answer: 1
+  explanation: "A single persistent background-thread loop (started once, reused forever) is much cheaper than creating/tearing down a loop per call with `asyncio.run`. Public sync methods submit via `run_coroutine_threadsafe` and block on `.result()`. This is the `SyncFacade` / `AsyncBridge` pattern. `to_thread` is the reverse direction (async-to-sync), and requiring every user to wrap defeats the goal of a sync API."
+  section: "6-gradual-adoption"
+  sectionTitle: "Gradual adoption patterns"
+
+- id: q11
+  type: predict-output
+  code: |
+    import asyncio
+
+    async def work():
+        return 42
+
+    result = work()
+    print(type(result).__name__)
+    result.close()  # close unused coroutine so there's no warning
+    print(asyncio.run(work()))
+  accepted:
+    - "coroutine\n42"
+    - "coroutine\n42\n"
+  explanation: "Calling `work()` returns a coroutine object — the body has not run. `type(result).__name__` is `'coroutine'`. To actually get the return value we need a running event loop; `asyncio.run(work())` creates one, drives the coroutine to completion, and returns `42`. (`.close()` silences the 'coroutine was never awaited' warning on the unused first coroutine.)"
+  section: "1-color"
+  sectionTitle: "Function color (why sync and async don't mix freely)"
+
+- id: q12
+  type: predict-output
+  code: |
+    import asyncio
+    import time
+
+    async def slow():
+        await asyncio.to_thread(time.sleep, 0.2)
+        return "done"
+
+    async def fast():
+        await asyncio.sleep(0.05)
+        return "quick"
+
+    async def main():
+        start = time.perf_counter()
+        results = await asyncio.gather(slow(), fast())
+        elapsed = time.perf_counter() - start
+        print(results)
+        print("under 0.3s:", elapsed < 0.3)
+
+    asyncio.run(main())
+  accepted:
+    - "['done', 'quick']\nunder 0.3s: True"
+    - "['done', 'quick']\nunder 0.3s: True\n"
+  explanation: "Because `time.sleep` is wrapped in `asyncio.to_thread`, it runs on a worker thread and does not block the event loop. `fast()` can run concurrently with the thread-backed sleep, so total elapsed time is ~0.2s (the max of the two), not 0.25s (the sum). If `slow()` had called `time.sleep(0.2)` directly inside `async def`, the loop would freeze and `fast()` would not get to run until the sleep finished."
+  section: "2-to-thread"
+  sectionTitle: "Running blocking code from async"
+
+- id: q13
+  type: predict-output
+  code: |
+    import asyncio
+
+    async def coro(x):
+        await asyncio.sleep(0.01)
+        return x + 100
+
+    async def main():
+        loop = asyncio.get_running_loop()
+        a = await loop.run_in_executor(None, lambda: 1 + 2)
+        b = await coro(5)
+        print(a, b)
+
+    asyncio.run(main())
+  accepted:
+    - "3 105"
+    - "3 105\n"
+  explanation: "`run_in_executor(None, fn, ...)` submits `fn` to the default thread pool and awaits the result. `lambda: 1 + 2` returns 3. `coro(5)` awaits the sleep and returns `105`. Passing `None` as the executor uses the loop's shared default `ThreadPoolExecutor`."
+  section: "3-run-in-executor"
+  sectionTitle: "run_in_executor"
+
+- id: q14
+  type: predict-output
+  code: |
+    import asyncio
+    import threading
+
+    loop = asyncio.new_event_loop()
+    t = threading.Thread(target=lambda: (asyncio.set_event_loop(loop), loop.run_forever()))
+    t.start()
+
+    async def double(x):
+        await asyncio.sleep(0.01)
+        return x * 2
+
+    fut = asyncio.run_coroutine_threadsafe(double(21), loop)
+    print(fut.result(timeout=2))
+    print(type(fut).__module__)
+
+    loop.call_soon_threadsafe(loop.stop)
+    t.join()
+  accepted:
+    - "42\nconcurrent.futures._base"
+    - "42\nconcurrent.futures._base\n"
+    - "42\nconcurrent.futures"
+    - "42\nconcurrent.futures\n"
+  explanation: "The coroutine runs on the background-thread loop and returns 42. Crucially, `run_coroutine_threadsafe` returns a `concurrent.futures.Future` (not an `asyncio.Future`), because the sync caller cannot `await` — it calls `.result()` and blocks. The implementation module is `concurrent.futures._base` in CPython."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q15
+  type: predict-output
+  code: |
+    import asyncio
+    import warnings
+    warnings.simplefilter("ignore")
+
+    async def inner():
+        return "inner"
+
+    async def outer():
+        coro = inner()
+        try:
+            return asyncio.run(coro)
+        finally:
+            coro.close()
+
+    try:
+        asyncio.run(outer())
+    except RuntimeError as e:
+        msg = str(e)
+        print("raised:", "running event loop" in msg)
+  accepted:
+    - "raised: True"
+    - "raised: True\n"
+  explanation: "`asyncio.run` refuses to start a second loop on a thread that already has one running. `outer()` runs on the outer `asyncio.run`'s loop; when it calls `asyncio.run(inner())`, asyncio raises `RuntimeError: asyncio.run() cannot be called from a running event loop`. The fix inside async code is simply `await inner()`."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q16
+  type: predict-output
+  code: |
+    import asyncio
+    import threading
+    import time
+
+    async def main():
+        q: asyncio.Queue = asyncio.Queue()
+        loop = asyncio.get_running_loop()
+
+        def producer():
+            for i in range(3):
+                time.sleep(0.01)
+                loop.call_soon_threadsafe(q.put_nowait, i)
+            loop.call_soon_threadsafe(q.put_nowait, None)
+
+        threading.Thread(target=producer).start()
+
+        got = []
+        while True:
+            item = await q.get()
+            if item is None:
+                break
+            got.append(item)
+        print(got)
+
+    asyncio.run(main())
+  accepted:
+    - "[0, 1, 2]"
+    - "[0, 1, 2]\n"
+  explanation: "The producer thread pushes items into an `asyncio.Queue` via `call_soon_threadsafe(q.put_nowait, i)` — the only safe way to interact with asyncio objects from another thread. The consumer awaits each item and stops on the `None` sentinel. If the producer had called `q.put_nowait(i)` directly, the queue's internals could race."
+  section: "5-streaming-bridges"
+  sectionTitle: "Streaming between sync and async"
+
+- id: q17
+  type: predict-output
+  code: |
+    import asyncio
+
+    class AsyncDB:
+        def __init__(self):
+            self._data = {"a": 1, "b": 2}
+
+        async def get(self, key):
+            return await asyncio.to_thread(self._data.__getitem__, key)
+
+    async def main():
+        db = AsyncDB()
+        print(await db.get("a"))
+        print(await db.get("b"))
+        try:
+            await db.get("missing")
+        except KeyError as e:
+            print("KeyError:", e.args[0])
+
+    asyncio.run(main())
+  accepted:
+    - "1\n2\nKeyError: missing"
+    - "1\n2\nKeyError: missing\n"
+  explanation: "`asyncio.to_thread` returns a coroutine that resolves to the sync function's return value — or re-raises its exception. `db.get('a')` returns 1; `db.get('missing')` raises `KeyError` just as the sync call would. Exception propagation across the thread boundary is a key property: you do not need special handling to see failures from thread-wrapped sync calls."
+  section: "2-to-thread"
+  sectionTitle: "Running blocking code from async"
+
+- id: q18
+  type: predict-output
+  code: |
+    import asyncio
+
+    order = []
+
+    async def child(n):
+        await asyncio.sleep(0.01 * (3 - n))
+        order.append(n)
+        return n
+
+    async def main():
+        results = await asyncio.gather(child(1), child(2), child(3))
+        print("results:", results)
+        print("completion order:", order)
+
+    asyncio.run(main())
+  accepted:
+    - "results: [1, 2, 3]\ncompletion order: [3, 2, 1]"
+    - "results: [1, 2, 3]\ncompletion order: [3, 2, 1]\n"
+  explanation: "`asyncio.gather` preserves argument order in its return list — `results` matches the call order `[1, 2, 3]`. But the tasks complete in inverse order because child(3) sleeps shortest and child(1) longest, so `order` is `[3, 2, 1]`. This is the cheap illustration of 'concurrency is real, not just interleaved serial.'"
+  section: "1-color"
+  sectionTitle: "Function color (why sync and async don't mix freely)"
+
+- id: q19
+  type: fix-bug
+  prompt: "`fetch_all` is supposed to run three fetches concurrently via `to_thread`, but it runs them one after another. Fix the function so it actually parallelizes. Do not change `slow_fetch`."
+  starter: |
+    import asyncio
+    import time
+
+    def slow_fetch(x):
+        time.sleep(0.1)
+        return x * 10
+
+    async def fetch_all():
+        # BUG: this is sequential, not concurrent
+        a = await asyncio.to_thread(slow_fetch, 1)
+        b = await asyncio.to_thread(slow_fetch, 2)
+        c = await asyncio.to_thread(slow_fetch, 3)
+        return [a, b, c]
+  tests: |
+    import asyncio
+    import time
+
+    def test_results_correct():
+        out = asyncio.run(fetch_all())
+        assert out == [10, 20, 30]
+
+    def test_runs_concurrently():
+        start = time.perf_counter()
+        asyncio.run(fetch_all())
+        elapsed = time.perf_counter() - start
+        # three 0.1s sleeps concurrently should finish in ~0.1-0.15s, not 0.3s
+        assert elapsed < 0.25
+  explanation: "The starter awaits each `to_thread` immediately, turning concurrent calls into sequential ones — each awaits the previous one's completion. The fix is to *schedule* all three first and then gather: `a, b, c = await asyncio.gather(asyncio.to_thread(slow_fetch, 1), asyncio.to_thread(slow_fetch, 2), asyncio.to_thread(slow_fetch, 3))`. The rule: `await` blocks the current coroutine until the awaitable finishes, so creating awaitables one at a time and awaiting each immediately is not concurrency. Schedule everything first (via `gather`, `create_task`, or `TaskGroup`), *then* await."
+  section: "2-to-thread"
+  sectionTitle: "Running blocking code from async"
+
+- id: q20
+  type: fix-bug
+  prompt: "`SyncFacade` is supposed to let sync callers run coroutines via a background event loop thread, but `get(x)` hangs forever. Find and fix the bug."
+  starter: |
+    import asyncio
+    import threading
+
+    class SyncFacade:
+        def __init__(self):
+            self._loop = asyncio.new_event_loop()
+            self._thread = threading.Thread(target=self._loop.run_forever, daemon=True)
+            self._thread.start()
+
+        async def _double(self, x):
+            await asyncio.sleep(0.01)
+            return x * 2
+
+        def get(self, x):
+            # BUG: this hangs
+            coro = self._double(x)
+            future = self._loop.create_task(coro)
+            return future.result()
+
+        def close(self):
+            self._loop.call_soon_threadsafe(self._loop.stop)
+            self._thread.join()
+  tests: |
+    def test_get_returns_doubled():
+        f = SyncFacade()
+        try:
+            assert f.get(21) == 42
+        finally:
+            f.close()
+
+    def test_get_multiple():
+        f = SyncFacade()
+        try:
+            assert f.get(1) == 2
+            assert f.get(2) == 4
+            assert f.get(10) == 20
+        finally:
+            f.close()
+  explanation: "Two bugs. First, `loop.create_task` must be called on the loop's own thread, not from an outer thread — doing it cross-thread can corrupt internal state. Second, `create_task` returns an `asyncio.Task` (not a `concurrent.futures.Future`), whose `.result()` raises `InvalidStateError` if called before completion — it is not a blocking wait. The fix is `run_coroutine_threadsafe`, which is explicitly designed to schedule a coroutine on another thread's loop and returns a `concurrent.futures.Future` with a blocking `.result(timeout=...)`. Replace the body of `get` with: `future = asyncio.run_coroutine_threadsafe(self._double(x), self._loop); return future.result()`."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q21
+  type: fix-bug
+  prompt: "`call_blocking` is supposed to run a blocking function on a thread with optional keyword arguments. It uses `loop.run_in_executor`, which does not accept keyword arguments — so the test that passes a kwarg raises `TypeError`. Fix `call_blocking` so it correctly passes both positional and keyword arguments to `fn`."
+  starter: |
+    import asyncio
+    import functools
+
+    async def call_blocking(fn, *args, **kwargs):
+        loop = asyncio.get_running_loop()
+        # BUG: run_in_executor does not accept **kwargs; the kwargs are forwarded
+        # to run_in_executor itself, which raises TypeError.
+        return await loop.run_in_executor(None, fn, *args, **kwargs)
+  tests: |
+    import asyncio
+
+    def greet(name, greeting="hello"):
+        return f"{greeting}, {name}"
+
+    def add(a, b, c):
+        return a + b + c
+
+    def test_positional_args():
+        assert asyncio.run(call_blocking(add, 1, 2, 3)) == 6
+
+    def test_default_kwarg():
+        assert asyncio.run(call_blocking(greet, "world")) == "hello, world"
+
+    def test_passed_kwarg():
+        assert asyncio.run(call_blocking(greet, "world", greeting="hi")) == "hi, world"
+
+    def test_propagates_exception():
+        def boom():
+            raise RuntimeError("boom")
+        raised = False
+        try:
+            asyncio.run(call_blocking(boom))
+        except RuntimeError as e:
+            raised = str(e) == "boom"
+        assert raised
+  explanation: "`loop.run_in_executor(executor, fn, *args)` only accepts positional arguments; any kwargs go to `run_in_executor` itself and trigger `TypeError`. Two idiomatic fixes: (1) use `asyncio.to_thread(fn, *args, **kwargs)` — introduced in Python 3.9 specifically to cover this ergonomics gap; (2) wrap the call with `functools.partial`: `return await loop.run_in_executor(None, functools.partial(fn, *args, **kwargs))`. Both produce identical behavior for this test. `to_thread` is preferred for readability; `partial` is needed when you must pass an explicit executor (e.g. a `ProcessPoolExecutor`)."
+  section: "3-run-in-executor"
+  sectionTitle: "run_in_executor"
+
+- id: q22
+  type: fix-bug
+  prompt: "`AsyncWrapper.query` is supposed to expose a sync library's `query` method as async. It compiles but deadlocks in tests. Fix it."
+  starter: |
+    import asyncio
+
+    class SyncDB:
+        def query(self, sql):
+            return f"result of {sql}"
+
+    class AsyncWrapper:
+        def __init__(self):
+            self._db = SyncDB()
+
+        async def query(self, sql):
+            # BUG: this creates a new event loop while one is already running
+            return asyncio.run(asyncio.to_thread(self._db.query, sql))
+  tests: |
+    import asyncio
+
+    def test_single_query():
+        async def main():
+            w = AsyncWrapper()
+            return await w.query("SELECT 1")
+        assert asyncio.run(main()) == "result of SELECT 1"
+
+    def test_multiple_queries_concurrent():
+        async def main():
+            w = AsyncWrapper()
+            return await asyncio.gather(w.query("a"), w.query("b"), w.query("c"))
+        out = asyncio.run(main())
+        assert out == ["result of a", "result of b", "result of c"]
+  explanation: "Inside `async def query`, we are already in a running loop — calling `asyncio.run(...)` tries to start a second one and raises `RuntimeError: asyncio.run() cannot be called from a running event loop`. The whole point of being in async is that you can `await`: replace `asyncio.run(asyncio.to_thread(...))` with `await asyncio.to_thread(self._db.query, sql)`. Rule of thumb: `asyncio.run` is the sync→async entry point at the top of a program. Inside `async def`, you already have a loop — use `await`."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `legacy_process` to be async-friendly. Currently it blocks the event loop on every `time.sleep` and `expensive_compute` call. Rename it `legacy_process_async`, make it `async def`, and wrap each blocking call with `asyncio.to_thread` so the function is awaitable and the event loop stays responsive. Do not modify `expensive_compute` or `fetch_remote`. (In production you would send true CPU-bound work to a `ProcessPoolExecutor` via `loop.run_in_executor(pool, ...)` — but because `ProcessPoolExecutor` requires extra setup on Windows and is overkill here, use `asyncio.to_thread` for both.)"
+  starter: |
+    import asyncio
+    import time
+
+    def expensive_compute(n):
+        # A slow Python-level computation
+        total = 0
+        for i in range(n):
+            total += i * i
+        return total
+
+    def fetch_remote(url):
+        # Blocking I/O (simulated)
+        time.sleep(0.05)
+        return f"body of {url}"
+
+    def legacy_process(url, n):
+        data = fetch_remote(url)
+        score = expensive_compute(n)
+        return (data, score)
+  tests: |
+    import asyncio
+    import time
+
+    def test_returns_same_values():
+        expected = ("body of https://x", sum(i * i for i in range(1000)))
+        out = asyncio.run(legacy_process_async("https://x", 1000))
+        assert out == expected
+
+    def test_event_loop_not_blocked_during_io():
+        async def side_task():
+            await asyncio.sleep(0.02)
+            return "side ran"
+
+        async def main():
+            result, side = await asyncio.gather(
+                legacy_process_async("https://x", 100),
+                side_task(),
+            )
+            return result, side
+
+        start = time.perf_counter()
+        result, side = asyncio.run(main())
+        elapsed = time.perf_counter() - start
+        assert side == "side ran"
+        # fetch_remote sleeps 0.05s; side_task sleeps 0.02s. If the loop were
+        # blocked, elapsed would be ~0.07s (serial). Concurrently it should
+        # be ~0.05s. Allow slack for compute and scheduling.
+        assert elapsed < 0.2
+  explanation: "Rename and mark `async def`, then wrap each blocking call with `asyncio.to_thread`: `async def legacy_process_async(url, n): data = await asyncio.to_thread(fetch_remote, url); score = await asyncio.to_thread(expensive_compute, n); return (data, score)`. The two blocking calls run sequentially (awaits in sequence) but neither blocks the event loop, so other tasks (`side_task`) can interleave. For genuinely CPU-bound work (where the GIL matters) you would use `loop.run_in_executor(ProcessPoolExecutor(), expensive_compute, n)` — but the setup and startup cost make it a bad fit for tests, and the principle (to_thread for I/O, process pool for CPU) is the important takeaway. If you want `fetch_remote` and `expensive_compute` to run concurrently *with each other*, wrap the awaitables in `asyncio.gather`: `data, score = await asyncio.gather(asyncio.to_thread(fetch_remote, url), asyncio.to_thread(expensive_compute, n))`."
+  section: "3-run-in-executor"
+  sectionTitle: "run_in_executor"
+
+- id: q24
+  type: refactor
+  prompt: "`ResultCollector` builds up a list of async call results, but does it awkwardly: it creates a fresh event loop per call, which is slow and breaks when called from async code. Refactor the class to reuse a single background event loop across all `.submit()` calls, so `submit()` works correctly whether called from sync code, from another sync thread, or from an async caller (in which case the caller wraps the submit in `to_thread`). Keep `.submit()` synchronous (blocking). Include a `.close()` method that cleanly stops the loop and joins the thread."
+  starter: |
+    import asyncio
+
+    class ResultCollector:
+        def __init__(self):
+            self.results = []
+
+        def submit(self, coro):
+            # Bug: creates a fresh loop each call
+            result = asyncio.run(coro)
+            self.results.append(result)
+            return result
+
+        def close(self):
+            pass
+  tests: |
+    import asyncio
+    import threading
+
+    async def double(x):
+        await asyncio.sleep(0.005)
+        return x * 2
+
+    def test_basic_submit():
+        rc = ResultCollector()
+        try:
+            assert rc.submit(double(3)) == 6
+            assert rc.submit(double(5)) == 10
+            assert rc.results == [6, 10]
+        finally:
+            rc.close()
+
+    def test_many_submits_use_same_loop():
+        rc = ResultCollector()
+        try:
+            for i in range(20):
+                rc.submit(double(i))
+            assert rc.results == [i * 2 for i in range(20)]
+        finally:
+            rc.close()
+
+    def test_close_stops_cleanly():
+        rc = ResultCollector()
+        rc.submit(double(1))
+        rc.close()
+        assert not rc._thread.is_alive()
+
+    def test_submit_from_other_thread():
+        rc = ResultCollector()
+        try:
+            results = []
+            def worker(x):
+                results.append(rc.submit(double(x)))
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(5)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            assert sorted(results) == [0, 2, 4, 6, 8]
+        finally:
+            rc.close()
+  explanation: "The fix is the `SyncFacade` / `AsyncBridge` pattern. In `__init__`, create one event loop and start a daemon thread running `loop.run_forever()`. In `submit(coro)`, call `asyncio.run_coroutine_threadsafe(coro, self._loop)` and block on `.result()`. In `close()`, call `self._loop.call_soon_threadsafe(self._loop.stop)` followed by `self._thread.join()`. A reference implementation: `def __init__(self): self.results = []; self._loop = asyncio.new_event_loop(); self._thread = threading.Thread(target=self._run, daemon=True); self._thread.start()` with `def _run(self): asyncio.set_event_loop(self._loop); self._loop.run_forever()` and `def submit(self, coro): r = asyncio.run_coroutine_threadsafe(coro, self._loop).result(); self.results.append(r); return r`. Why this passes the cross-thread test: `run_coroutine_threadsafe` is explicitly safe from any thread, whereas `asyncio.run` refuses if a loop is already running — and the single shared background loop amortizes loop creation across all calls."
+  section: "6-gradual-adoption"
+  sectionTitle: "Gradual adoption patterns"
+
+- id: q25
+  type: short-answer
+  question: "Why does `asyncio.run_coroutine_threadsafe` return a `concurrent.futures.Future` and not an `asyncio.Future`? What would go wrong if it returned an `asyncio.Future` instead?"
+  reference: "`run_coroutine_threadsafe` is designed for the case where the caller is NOT on the loop's thread — the caller is sync code on another thread that cannot `await`. A `concurrent.futures.Future` has a blocking `.result(timeout=...)` that works correctly from any thread, because `concurrent.futures` is inherently thread-agnostic. An `asyncio.Future`, by contrast, is tightly coupled to one specific event loop and is NOT thread-safe to interact with — its `.result()` raises `InvalidStateError` if the future isn't done, and calling any of its methods from another thread can corrupt loop state. If `run_coroutine_threadsafe` returned an `asyncio.Future`, the sync caller would have no correct way to wait for it: `.result()` would raise unless you happened to check after completion, and reaching into the loop from another thread to wait would require... `run_coroutine_threadsafe` again. The `concurrent.futures.Future` is the bridge: it is the right object on the sync side of the boundary, and asyncio's machinery takes care of setting its result when the coroutine finishes on the loop thread."
+  explanation: "Key points the answer should cover: (1) the caller is on a different thread and cannot `await`, so it needs a blocking primitive; (2) `concurrent.futures.Future` has a thread-safe, blocking `.result(timeout=...)`, which is exactly what the sync caller needs; (3) `asyncio.Future` is tied to one event loop and is not safe to use from another thread — `.result()` does NOT block waiting, it raises `InvalidStateError` if not yet done; (4) the two `Future` types are distinct classes with different contracts despite sharing a name. A partial answer that only says 'one is sync and one is async' without explaining the `.result()` behavior difference is missing the operational 'why'."
+  section: "4-sync-calls-async"
+  sectionTitle: "Calling async from sync"

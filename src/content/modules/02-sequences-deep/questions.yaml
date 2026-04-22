@@ -1,0 +1,441 @@
+- id: q01
+  type: mcq
+  question: "Which of the following is a *flat* sequence (stores raw element values inline, not references)?"
+  choices:
+    - "`list`"
+    - "`tuple`"
+    - "`array.array`"
+    - "`collections.deque`"
+  answer: 2
+  explanation: "`array.array` is a flat sequence: it stores raw C-typed values in a contiguous buffer, one type per array. `list`, `tuple`, and `deque` are container sequences — they hold `PyObject*` pointers to arbitrary Python objects, which is why they can be heterogeneous and why their memory overhead per numeric element is much higher."
+  section: "1-sequence-zoo"
+  sectionTitle: "The sequence zoo"
+
+- id: q02
+  type: mcq
+  question: "What does `s[::-1]` return when `s` is a sequence?"
+  choices:
+    - "The original sequence unchanged — an empty slice with a stride is a no-op."
+    - "A reversed copy of the sequence."
+    - "The last element only."
+    - "A `reversed` iterator over the sequence."
+  answer: 1
+  explanation: "The three-argument slice `start:stop:step` with `step=-1` walks the sequence from end to beginning. When `start` and `stop` are omitted, the slice covers the whole sequence, so `s[::-1]` is a reversed *copy*. Note this differs from `reversed(s)`, which returns a lazy iterator."
+  section: "3-striding"
+  sectionTitle: "Striding"
+
+- id: q03
+  type: mcq
+  question: "What is the value of `a` after this code?\n\n```python\na = [1, 2, 3, 4, 5]\na[1:4] = [99]\n```"
+  choices:
+    - "`[1, 99, 5]`"
+    - "`[1, 99, 3, 4, 5]`"
+    - "`[1, 99, 99, 99, 5]`"
+    - "`ValueError` because the lengths don't match."
+  answer: 0
+  explanation: "Slice assignment does not require matching lengths. `a[1:4]` refers to the three elements `[2, 3, 4]`; replacing that slice with `[99]` shortens the list to `[1, 99, 5]`. The list grows or shrinks as needed to fit the right-hand side."
+  section: "2-slicing"
+  sectionTitle: "Slicing and slice objects"
+
+- id: q04
+  type: mcq
+  question: "In a function definition `def f(a, *args, **kwargs):`, what is the type of `args` inside the function body?"
+  choices:
+    - "`list`"
+    - "`tuple`"
+    - "`dict`"
+    - "`set`"
+  answer: 1
+  explanation: "Inside a function definition, the starred parameter collects extra positional arguments into a `tuple`. This is a small inconsistency with assignment unpacking (`*rest = [...]`), where the starred target receives a `list`. `**kwargs` likewise collects extra keyword arguments into a `dict`."
+  section: "4-unpacking"
+  sectionTitle: "Unpacking"
+
+- id: q05
+  type: mcq
+  question: "Which literal creates a one-element tuple containing the integer 7?"
+  choices:
+    - "`(7)`"
+    - "`(7,)`"
+    - "`[7]`"
+    - "`tuple(7)`"
+  answer: 1
+  explanation: "The trailing comma is what makes something a tuple; parentheses alone are just grouping. `(7)` is the int 7. `(7,)` is a one-element tuple. `[7]` is a list. `tuple(7)` raises `TypeError` because 7 is not iterable. The empty tuple `()` is the one case where a comma isn't needed."
+  section: "5-tuple-dual-role"
+  sectionTitle: "Tuple as record vs tuple as immutable list"
+
+- id: q06
+  type: mcq
+  question: "You need a fixed-capacity buffer that keeps only the last 100 items seen in a stream. What's the idiomatic stdlib choice?"
+  choices:
+    - "`list` with a manual `if len(buf) > 100: buf.pop(0)` after each append."
+    - "`tuple` — immutable and safe."
+    - "`collections.deque(maxlen=100)`."
+    - "`array.array('i', [0] * 100)` with a manual rolling index."
+  answer: 2
+  explanation: "`deque(maxlen=N)` is built for exactly this pattern. When the deque is at capacity, an `append` automatically discards the element at the opposite end — no manual bookkeeping, no O(n) `pop(0)`, and the invariant is enforced by the container itself."
+  section: "7-deque"
+  sectionTitle: "collections.deque"
+
+- id: q07
+  type: mcq
+  question: "Which of the following is **not** true about `array.array('d', [...])` compared to a `list` of the same floats?"
+  choices:
+    - "The `array` uses less memory."
+    - "The `array` stores doubles contiguously with no per-element Python object overhead."
+    - "The `array` can hold arbitrary Python objects as long as they are numeric."
+    - "The `array` can be serialized to/from bytes very efficiently via `tofile` / `frombytes`."
+  answer: 2
+  explanation: "An `array.array` is restricted to a single declared C type — you can't mix ints and strings, and you can't put arbitrary Python objects in it. That restriction is what makes it compact and efficient. Storing pointers to arbitrary objects is `list`'s job."
+  section: "6-list-vs-tuple-vs-array"
+  sectionTitle: "list vs tuple vs array.array"
+
+- id: q08
+  type: mcq
+  question: "What does `obj[1:4]` actually pass to `obj.__getitem__`?"
+  choices:
+    - "The integer 1."
+    - "The tuple `(1, 4)`."
+    - "A `slice` object `slice(1, 4, None)`."
+    - "A list `[1, 2, 3]`."
+  answer: 2
+  explanation: "Python constructs a `slice` object and hands it to `__getitem__`. The class can then inspect `.start`, `.stop`, `.step` (or call `slice.indices(len(self))`) and decide how to respond. This is why any class whose `__getitem__` delegates to a built-in sequence gets slicing 'for free'."
+  section: "2-slicing"
+  sectionTitle: "Slicing and slice objects"
+
+- id: q09
+  type: mcq
+  question: "Which built-in type is **immutable** and therefore usable as a `dict` key?"
+  choices:
+    - "`list`"
+    - "`tuple` (of hashable items)"
+    - "`bytearray`"
+    - "`collections.deque`"
+  answer: 1
+  explanation: "`tuple` is immutable and is hashable as long as every item it contains is also hashable. `list`, `bytearray`, and `deque` are mutable, so they're deliberately unhashable — allowing them as dict keys would let you mutate a key after insertion and corrupt the dict."
+  section: "6-list-vs-tuple-vs-array"
+  sectionTitle: "list vs tuple vs array.array"
+
+- id: q10
+  type: mcq
+  question: "Which statement about `range` is most accurate?"
+  choices:
+    - "`range` is a generator — each call to `iter(range(...))` consumes it."
+    - "`range` is just syntactic sugar for a list; `range(10)` materializes `[0, 1, ..., 9]` in memory."
+    - "`range` is a lazy sequence: it supports indexing, slicing, length, and `in` in O(1) without materializing its values."
+    - "`range` objects are not iterable."
+  answer: 2
+  explanation: "`range` is a lazy *sequence*, not a generator. It supports `__getitem__`, `__len__`, and `__contains__` (the last runs in O(1) using arithmetic for integer queries). Because it doesn't materialize its elements, `range(10**9)` takes constant memory. You can iterate it many times."
+  section: "1-sequence-zoo"
+  sectionTitle: "The sequence zoo"
+
+- id: q11
+  type: predict-output
+  code: |
+    a = [10, 20, 30, 40, 50, 60, 70, 80]
+    print(a[::2])
+    print(a[1::2])
+    print(a[::-1])
+    print(a[::-2])
+  accepted:
+    - "[10, 30, 50, 70]\n[20, 40, 60, 80]\n[80, 70, 60, 50, 40, 30, 20, 10]\n[80, 60, 40, 20]"
+    - "[10, 30, 50, 70]\n[20, 40, 60, 80]\n[80, 70, 60, 50, 40, 30, 20, 10]\n[80, 60, 40, 20]\n"
+  explanation: "Each stride picks a specific subsequence. `[::2]` takes every second element starting from the beginning. `[1::2]` is the same, offset by one. `[::-1]` walks the whole list backwards. `[::-2]` is 'reverse and take every second,' yielding `[80, 60, 40, 20]`."
+  section: "3-striding"
+  sectionTitle: "Striding"
+
+- id: q12
+  type: predict-output
+  code: |
+    first, *middle, last = [1, 2, 3, 4, 5]
+    print(first)
+    print(middle)
+    print(last)
+    a, *rest = [42]
+    print(a, rest)
+  accepted:
+    - "1\n[2, 3, 4]\n5\n42 []"
+    - "1\n[2, 3, 4]\n5\n42 []\n"
+  explanation: "Star-unpacking captures 'everything else' into a list. `first, *middle, last` binds 1 to `first`, 5 to `last`, and the list `[2, 3, 4]` to `middle`. When there's nothing left for the starred name, it binds to an empty list — so `a, *rest = [42]` gives `a = 42` and `rest = []`."
+  section: "4-unpacking"
+  sectionTitle: "Unpacking"
+
+- id: q13
+  type: predict-output
+  code: |
+    a = [1, 2, 3, 4, 5]
+    b = a[:]
+    b[0] = 99
+    print(a)
+    print(b)
+    a[:] = [10, 20]
+    print(a)
+    print(b)
+  accepted:
+    - "[1, 2, 3, 4, 5]\n[99, 2, 3, 4, 5]\n[10, 20]\n[99, 2, 3, 4, 5]"
+    - "[1, 2, 3, 4, 5]\n[99, 2, 3, 4, 5]\n[10, 20]\n[99, 2, 3, 4, 5]\n"
+  explanation: "`b = a[:]` makes a shallow copy, so mutating `b[0]` leaves `a` alone. Later, `a[:] = [10, 20]` is *slice assignment*: it replaces `a`'s contents in place, shrinking the list from 5 elements to 2. `b` is still the independent copy, so it's unaffected."
+  section: "2-slicing"
+  sectionTitle: "Slicing and slice objects"
+
+- id: q14
+  type: predict-output
+  code: |
+    from collections import deque
+    d = deque(maxlen=3)
+    for x in [1, 2, 3, 4, 5]:
+        d.append(x)
+    print(list(d))
+    d.appendleft(0)
+    print(list(d))
+  accepted:
+    - "[3, 4, 5]\n[0, 3, 4]"
+    - "[3, 4, 5]\n[0, 3, 4]\n"
+  explanation: "`maxlen=3` keeps the deque at capacity 3. Appending 1, 2, 3 fills it; 4 pushes 1 off the left; 5 pushes 2 off the left; contents are `[3, 4, 5]`. Then `appendleft(0)` adds 0 at the front, which forces the deque to drop 5 from the right to stay at capacity 3 — leaving `[0, 3, 4]`."
+  section: "7-deque"
+  sectionTitle: "collections.deque"
+
+- id: q15
+  type: predict-output
+  code: |
+    from collections import namedtuple
+    Point = namedtuple("Point", ["x", "y"])
+    p = Point(3, 4)
+    a, b = p
+    print(a, b)
+    print(p[0], p.y)
+    print(p == (3, 4))
+  accepted:
+    - "3 4\n3 4\nTrue"
+    - "3 4\n3 4\nTrue\n"
+  explanation: "A `namedtuple` is a tuple with named fields. It unpacks like a tuple (`a, b = p`), indexes like a tuple (`p[0]`), has attribute access (`p.y`), and compares equal to a plain tuple with the same values and length — `Point(3, 4) == (3, 4)` is `True`."
+  section: "5-tuple-dual-role"
+  sectionTitle: "Tuple as record vs tuple as immutable list"
+
+- id: q16
+  type: predict-output
+  code: |
+    a = list(range(10))
+    print(a[2:7])
+    print(a[7:2])
+    print(a[7:2:-1])
+    print(a[100:200])
+  accepted:
+    - "[2, 3, 4, 5, 6]\n[]\n[7, 6, 5, 4, 3]\n[]"
+    - "[2, 3, 4, 5, 6]\n[]\n[7, 6, 5, 4, 3]\n[]\n"
+  explanation: "`a[2:7]` is the half-open range [2, 7), yielding five elements. `a[7:2]` is empty because with default step 1 you can't go from 7 forward to 2. `a[7:2:-1]` walks backwards from 7 stopping before 2 — five elements. Out-of-range slice bounds silently clip, so `a[100:200]` is `[]` rather than an error."
+  section: "2-slicing"
+  sectionTitle: "Slicing and slice objects"
+
+- id: q17
+  type: predict-output
+  code: |
+    row = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    print(row[1:9:3])
+    print(row[-3:])
+    print(row[:-3])
+    print(row[-3:-1])
+  accepted:
+    - "[1, 4, 7]\n[7, 8, 9]\n[0, 1, 2, 3, 4, 5, 6]\n[7, 8]"
+    - "[1, 4, 7]\n[7, 8, 9]\n[0, 1, 2, 3, 4, 5, 6]\n[7, 8]\n"
+  explanation: "`row[1:9:3]` picks indices 1, 4, 7. `row[-3:]` is the last three. `row[:-3]` is everything except the last three. `row[-3:-1]` runs from index -3 inclusive to -1 exclusive, so two elements: 7 and 8."
+  section: "3-striding"
+  sectionTitle: "Striding"
+
+- id: q18
+  type: predict-output
+  code: |
+    def f(a, b, *rest, **opts):
+        return a, b, rest, opts
+
+    args = [1, 2, 3, 4]
+    kwargs = {"name": "ada", "age": 36}
+    print(f(*args, **kwargs))
+  accepted:
+    - "(1, 2, (3, 4), {'name': 'ada', 'age': 36})"
+    - "(1, 2, (3, 4), {'name': 'ada', 'age': 36})\n"
+  explanation: "`*args` in the call spreads `[1, 2, 3, 4]` as four positional arguments. The first two bind to `a` and `b`; the rest go into the `*rest` tuple. `**kwargs` in the call spreads the dict as two keyword arguments, which the `**opts` parameter collects into a dict. Note `rest` is a tuple (function definitions) while assignment unpacking would produce a list."
+  section: "4-unpacking"
+  sectionTitle: "Unpacking"
+
+- id: q19
+  type: fix-bug
+  prompt: "`rotate_left` should return a new list with elements shifted left by `k` positions (wrapping around). It works for `k` less than the length but is buggy otherwise. Fix it using slicing."
+  starter: |
+    def rotate_left(xs, k):
+        return xs[k:] + xs[:k]
+  tests: |
+    def test_small_k():
+        assert rotate_left([1, 2, 3, 4, 5], 2) == [3, 4, 5, 1, 2]
+    def test_k_equals_length():
+        assert rotate_left([1, 2, 3], 3) == [1, 2, 3]
+    def test_k_larger_than_length():
+        assert rotate_left([1, 2, 3], 5) == [3, 1, 2]
+    def test_k_zero():
+        assert rotate_left([1, 2, 3], 0) == [1, 2, 3]
+    def test_empty_list():
+        assert rotate_left([], 3) == []
+  explanation: "The bug is that `k` may exceed `len(xs)`. For `k = 5` on a length-3 list, `xs[5:]` is empty and `xs[:5]` is the whole list, so you get an identity rotation instead of the intended 2-step rotation. Normalize `k` first: `k = k % len(xs)` (guarding against an empty list to avoid division by zero). The fix: `if not xs: return [] ; k = k % len(xs); return xs[k:] + xs[:k]`. Slice clipping masks the bug for `k` slightly past the length, but results diverge as `k` grows."
+  section: "2-slicing"
+  sectionTitle: "Slicing and slice objects"
+
+- id: q20
+  type: fix-bug
+  prompt: "`parse_record` unpacks a CSV-like tuple of exactly 4 fields into named variables, but real data may have extra trailing fields that should be combined into a `tags` list. Fix the unpacking so extra fields land in `tags` and a minimal 4-field record gives `tags = []`."
+  starter: |
+    def parse_record(row):
+        name, age, email, tags = row
+        return {"name": name, "age": age, "email": email, "tags": tags}
+  tests: |
+    def test_exact_four_fields():
+        row = ("ada", 36, "ada@example.com")
+        assert parse_record(row) == {"name": "ada", "age": 36, "email": "ada@example.com", "tags": []}
+    def test_extra_fields_become_tags():
+        row = ("ada", 36, "ada@example.com", "admin", "founder")
+        result = parse_record(row)
+        assert result["tags"] == ["admin", "founder"]
+    def test_name_and_age_still_bind():
+        row = ("bob", 42, "bob@x.com", "eng")
+        result = parse_record(row)
+        assert result["name"] == "bob"
+        assert result["age"] == 42
+  explanation: "Use star-unpacking on the target for `tags`: `name, age, email, *tags = row`. That binds the first three positionally and collects any remaining fields into `tags` as a list. If there are no extras, `tags` is `[]` — exactly what the first test expects. The buggy starter binds `tags` to a single positional field instead of capturing extras, and it fails outright when the row has fewer than four elements."
+  section: "4-unpacking"
+  sectionTitle: "Unpacking"
+
+- id: q21
+  type: fix-bug
+  prompt: "`build_queue` is supposed to implement a FIFO queue of tasks. `enqueue` adds to the back; `dequeue` removes from the front. The logic is correct but performance is O(n) per dequeue. Switch the underlying container so dequeue is O(1) amortized."
+  starter: |
+    class TaskQueue:
+        def __init__(self):
+            self._items = []
+        def enqueue(self, task):
+            self._items.append(task)
+        def dequeue(self):
+            return self._items.pop(0)
+        def __len__(self):
+            return len(self._items)
+  tests: |
+    def test_fifo_order():
+        q = TaskQueue()
+        for t in ["a", "b", "c"]:
+            q.enqueue(t)
+        assert q.dequeue() == "a"
+        assert q.dequeue() == "b"
+        assert q.dequeue() == "c"
+    def test_len_tracks_size():
+        q = TaskQueue()
+        q.enqueue(1)
+        q.enqueue(2)
+        assert len(q) == 2
+        q.dequeue()
+        assert len(q) == 1
+    def test_empty_after_all_dequeued():
+        q = TaskQueue()
+        q.enqueue("x")
+        q.dequeue()
+        assert len(q) == 0
+  explanation: "`list.pop(0)` is O(n) because every remaining element must shift down one slot. Swap the internal `list` for `collections.deque`, whose `popleft()` is O(1). The minimal fix: `from collections import deque` and `self._items = deque()`, then change `self._items.pop(0)` to `self._items.popleft()`. Same FIFO semantics, correct algorithmic complexity — the bug was a performance bug hiding as a correctness-equivalent implementation."
+  section: "7-deque"
+  sectionTitle: "collections.deque"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Polygon` is a sequence of vertices. The author wants it usable as a dict key, but `hash(Polygon((0, 0), (1, 0), (1, 1)))` raises `TypeError`. Explain the cause (in `explanation`) and fix the class."
+  starter: |
+    class Polygon:
+        def __init__(self, *vertices):
+            self.vertices = list(vertices)
+        def __eq__(self, other):
+            return isinstance(other, Polygon) and self.vertices == other.vertices
+        def __len__(self):
+            return len(self.vertices)
+        def __getitem__(self, i):
+            return self.vertices[i]
+  tests: |
+    def test_two_equal_polygons_hash_same():
+        p1 = Polygon((0, 0), (1, 0), (1, 1))
+        p2 = Polygon((0, 0), (1, 0), (1, 1))
+        assert hash(p1) == hash(p2)
+    def test_polygon_usable_as_dict_key():
+        p = Polygon((0, 0), (1, 0), (1, 1))
+        d = {p: "triangle"}
+        assert d[Polygon((0, 0), (1, 0), (1, 1))] == "triangle"
+    def test_different_polygons_can_differ():
+        p1 = Polygon((0, 0), (1, 0))
+        p2 = Polygon((0, 0), (2, 0))
+        assert p1 != p2
+  explanation: "Two problems. First, `self.vertices = list(vertices)` makes the polygon mutable (callers could mutate the list), and defining `__eq__` without `__hash__` silently sets `__hash__` to `None`. To be safe as a dict key, store the vertices as an immutable `tuple` and define `__hash__` consistent with `__eq__`: `self.vertices = tuple(vertices)` and `def __hash__(self): return hash(self.vertices)`. Tuples hash by combining element hashes, so equal polygons (which have equal vertex tuples) hash identically — satisfying the `a == b => hash(a) == hash(b)` invariant. This is the 'tuple as immutable list' role from section 5 in action."
+  section: "5-tuple-dual-role"
+  sectionTitle: "Tuple as record vs tuple as immutable list"
+
+- id: q23
+  type: refactor
+  prompt: "`last_n` returns the last N items of a list using a manual loop and `pop(0)`. Rewrite it in one line using a slice, and explain why slicing is both shorter and faster here. All tests must continue to pass."
+  starter: |
+    def last_n(xs, n):
+        result = list(xs)
+        while len(result) > n:
+            result.pop(0)
+        return result
+  tests: |
+    def test_last_3_of_5():
+        assert last_n([1, 2, 3, 4, 5], 3) == [3, 4, 5]
+    def test_n_equals_length():
+        assert last_n([1, 2, 3], 3) == [1, 2, 3]
+    def test_n_larger_than_length():
+        assert last_n([1, 2], 5) == [1, 2]
+    def test_n_zero():
+        assert last_n([1, 2, 3], 0) == []
+    def test_empty_input():
+        assert last_n([], 3) == []
+  explanation: "The one-liner is `return list(xs[-n:]) if n > 0 else []`. Or, preserving the original shape of the input but returning a plain list: `return list(xs)[-n:] if n else []`. The starter is O(n^2) because each `pop(0)` shifts every remaining element down; slicing is a single O(n) copy and reads clearly as 'give me the last n'. The `n == 0` case needs a guard because `xs[-0:]` is `xs[0:]` — the whole list, not the empty list. For `n > len(xs)`, slicing silently clips and returns the whole sequence, which is what the tests expect."
+  section: "2-slicing"
+  sectionTitle: "Slicing and slice objects"
+
+- id: q24
+  type: refactor
+  prompt: "`Pixel` is used both as a 3-field record (r, g, b) and needs attribute access for readability, but the author used a plain tuple and is indexing it everywhere. Refactor to use `typing.NamedTuple` so attribute access works, keeping tuple-like behavior (indexing, unpacking, equality with plain tuples)."
+  starter: |
+    class Pixel:
+        def __init__(self, r, g, b):
+            self.data = (r, g, b)
+        def __getitem__(self, i):
+            return self.data[i]
+        def __eq__(self, other):
+            if isinstance(other, Pixel):
+                return self.data == other.data
+            if isinstance(other, tuple):
+                return self.data == other
+            return NotImplemented
+        def brightness(self):
+            return (self[0] + self[1] + self[2]) / 3
+  tests: |
+    def test_attribute_access():
+        p = Pixel(10, 20, 30)
+        assert p.r == 10
+        assert p.g == 20
+        assert p.b == 30
+    def test_index_access_still_works():
+        p = Pixel(10, 20, 30)
+        assert p[0] == 10
+        assert p[2] == 30
+    def test_unpacking():
+        p = Pixel(10, 20, 30)
+        r, g, b = p
+        assert (r, g, b) == (10, 20, 30)
+    def test_equality_with_plain_tuple():
+        assert Pixel(10, 20, 30) == (10, 20, 30)
+    def test_brightness():
+        assert Pixel(30, 60, 90).brightness() == 60
+  explanation: "Replace the hand-rolled class with a `typing.NamedTuple` subclass: `class Pixel(NamedTuple): r: int; g: int; b: int` and keep `brightness` as a regular method. A NamedTuple *is* a tuple, so indexing, unpacking, and equality-with-plain-tuples all work out of the box — no custom `__getitem__` or `__eq__` needed. Attribute access (`p.r`) works automatically, and `brightness` can still refer to `self.r`, `self.g`, `self.b` (or `sum(self) / len(self)`). This is the 'bridge between record and tuple' role of NamedTuple from section 5 — one declaration, full sequence protocol plus named access."
+  section: "5-tuple-dual-role"
+  sectionTitle: "Tuple as record vs tuple as immutable list"
+
+- id: q25
+  type: short-answer
+  question: "You have a function that processes one million numeric samples (floats). Someone asks why the version using `array.array('d', samples)` uses dramatically less memory than the version using `list`. Explain the underlying reason in terms of how each type stores its data."
+  reference: "A `list` is a container sequence: it holds an internal array of `PyObject*` pointers, and each pointer refers to a separately allocated Python `float` object with its own object header. For a million floats that's roughly 8 MB of pointers plus many MB of float-object headers plus the 8 bytes of payload per float — pointer indirection everywhere, poor cache locality, and lots of small heap allocations. `array.array('d', ...)` is a flat sequence: it stores one million 8-byte doubles packed contiguously in a single buffer, no per-element Python objects, no pointers. Roughly 8 MB total vs ~40 MB for the list. This also makes `array.array` much cache-friendlier to iterate, and lets it serialize to/from bytes (via `tofile`/`frombytes`) with no per-element boxing."
+  explanation: "Key points a good answer should hit: (1) `list` holds *pointers to boxed Python objects*, not raw values; (2) each `float` in the list is a separate heap-allocated object with its own object header; (3) `array.array` holds *raw C-typed values* contiguously in a single buffer, one declared type per array; (4) the concrete memory ratio for doubles is roughly 4-6x, with the difference mostly being the boxed-float overhead; and (5) a secondary benefit is cache locality and fast byte-level serialization. Answers that just say 'array is faster' without explaining the container-vs-flat storage distinction are missing the mechanism."
+  section: "6-list-vs-tuple-vs-array"
+  sectionTitle: "list vs tuple vs array.array"

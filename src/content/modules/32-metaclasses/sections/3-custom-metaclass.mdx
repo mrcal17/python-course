@@ -1,0 +1,74 @@
+---
+kind: section
+title: "Writing a custom metaclass"
+order: 3
+moduleSlug: "32-metaclasses"
+---
+
+A custom metaclass is a class that inherits from `type`. You pass it via `metaclass=` in the class header, and it takes over the four-argument protocol Python would otherwise run against `type` itself.
+
+```python
+class UppercaseMeta(type):
+    def __new__(mcs, name, bases, namespace):
+        # make every str attribute uppercase
+        new_ns = {
+            k: (v.upper() if isinstance(v, str) else v)
+            for k, v in namespace.items()
+        }
+        return super().__new__(mcs, name, bases, new_ns)
+
+class Greeting(metaclass=UppercaseMeta):
+    hello = "hi"
+    world = "earth"
+
+>>> Greeting.hello, Greeting.world
+('HI', 'EARTH')
+```
+
+Read the signature carefully. `__new__` on a metaclass receives:
+
+- `mcs` — the metaclass itself (the convention is `mcs` or `cls`; both are common).
+- `name` — the new class's name, a string.
+- `bases` — the tuple of parent classes.
+- `namespace` — the dict produced by executing the class body.
+
+It must return a class (usually by delegating to `super().__new__`). Whatever it returns is what the `class` statement evaluates to.
+
+The four metaclass hooks, in the order Python calls them:
+
+**`__prepare__(mcs, name, bases)`** — called first, before the class body runs. Returns the mapping that will be used as the namespace for the body. Default is a plain `dict`. The classic reason to override this is when you need to preserve definition order or perform per-assignment logic during body execution. Modern Python makes this less necessary — class-body `dict` has preserved insertion order since 3.7 — but the hook is still there for cases where you want an `OrderedDict`-subclass that records shadowed assignments, or a dict that rejects duplicate names.
+
+```python
+class Meta(type):
+    @classmethod
+    def __prepare__(mcs, name, bases, **kwargs):
+        return {}  # or a subclass of dict, or a custom mapping
+```
+
+**`__new__(mcs, name, bases, namespace)`** — called after the body has run, to construct the class object. This is the most common hook to override because you have everything — the full namespace, the name, the bases — and you can inspect, transform, validate, or wholesale rebuild before the class exists. If you want to raise on invalid class bodies ("this class must define a `schema` attribute"), this is where you do it.
+
+**`__init__(mcs, cls, name, bases, namespace)`** — called on the newly created class right after `__new__`. By this point `cls` is a real class object. Use `__init__` if you want to attach registry entries, wire up sibling references, or do anything that wants the class to already exist. Avoid using it for transformations — do those in `__new__`.
+
+**`__call__(mcs, *args, **kwargs)`** — called whenever someone *instantiates* the class, i.e. calls it. `Point(3, 4)` is `type(Point).__call__(Point, 3, 4)`. The default `type.__call__` calls `cls.__new__(cls, ...)` then `cls.__init__(instance, ...)`. Overriding `__call__` on a metaclass lets you control instance creation — the standard use cases are singletons ("if we've seen this arg set before, return the cached instance") and abstract-class guards ("raise if anyone tries to instantiate this directly").
+
+```python
+class SingletonMeta(type):
+    _instances = {}
+    def __call__(cls, *args, **kwargs):
+        if cls not in cls._instances:
+            cls._instances[cls] = super().__call__(*args, **kwargs)
+        return cls._instances[cls]
+
+class Config(metaclass=SingletonMeta):
+    def __init__(self):
+        self.settings = {}
+
+>>> Config() is Config()
+True
+```
+
+Two notes on the `super()` calls inside these methods. First, you almost always want to delegate to the base `type` implementation — skipping `super().__new__` means you have to rebuild a class object from scratch, which is fiddly and usually wrong. Second, inside `__call__` on the metaclass, `super().__call__(*args, **kwargs)` is how you invoke the normal `__new__` + `__init__` chain on the class.
+
+> **Note:** `mcs` vs `cls` — in `__new__` and `__init__` the first argument is the metaclass (so `mcs`), but Python docs sometimes write `cls` since from the point of view of those methods, the "class" is the metaclass. In `__call__`, the first argument is the class being instantiated, so `cls` is the natural name. Don't spend too long on the naming — pick one convention and be consistent within a project.
+
+That's the four-hook API. Nine times out of ten you'll only need `__new__`.

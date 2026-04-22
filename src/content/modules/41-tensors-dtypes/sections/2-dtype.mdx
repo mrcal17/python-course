@@ -1,0 +1,75 @@
+---
+kind: section
+title: "Dtypes"
+order: 2
+moduleSlug: "41-tensors-dtypes"
+---
+
+PyTorch inherits NumPy's dtype system and adds a few of its own. In practice you will use four of them all day long, and the rest only when you know why.
+
+```python
+>>> import torch
+>>> torch.zeros(2).dtype
+torch.float32
+>>> torch.arange(3).dtype
+torch.int64
+>>> torch.tensor([True, False]).dtype
+torch.bool
+```
+
+The defaults are deliberate:
+
+- **`torch.float32`** is the default for everything floating-point. Neural network weights, activations, gradients, inputs — all `float32` unless you deliberately change it. GPUs are tuned for it; `float64` kernels on consumer GPUs run at a small fraction of `float32` throughput or aren't implemented at all.
+- **`torch.int64`** is the default for indices and integer-valued tensors. Slicing with an integer tensor, `torch.arange`, label tensors for classification — all `int64`.
+- **`torch.bool`** shows up from comparison operators (`x > 0`), boolean masks, and explicit construction. Each element takes one byte, not one bit.
+- **`torch.float64`** (aka `double`) is what NumPy defaults to for floating point. This mismatch is the source of a lot of silent bugs, which is why we're about to spend a whole subsection on it.
+
+You'll also meet `float16` and `bfloat16` for mixed-precision training, `int32` and `int8` for quantization, and `complex64`/`complex128` if you're doing signal processing. But `float32` and `int64` cover 95% of the code you'll write.
+
+### Inspecting and converting
+
+```python
+>>> x = torch.tensor([1.0, 2.0, 3.0])
+>>> x.dtype
+torch.float32
+>>> x.to(torch.float64).dtype
+torch.float64
+>>> x.double().dtype
+torch.float64
+>>> x.long().dtype     # cast to int64
+torch.int64
+>>> x.float().dtype    # cast to float32
+torch.float32
+```
+
+`tensor.to(dtype)` is the general form. The short forms `.float()`, `.double()`, `.long()`, `.int()`, `.half()`, `.bool()` are convenience aliases. Casting always returns a new tensor — it does not mutate in place (there is no `.to_()`).
+
+### Implicit promotion
+
+Mix two dtypes in an operation and PyTorch picks a common one, following the same rules as NumPy: int + float → float, lower-width → higher-width, bool + anything → that thing.
+
+```python
+>>> a = torch.tensor([1, 2, 3])            # int64
+>>> b = torch.tensor([1.0, 2.0, 3.0])      # float32
+>>> (a + b).dtype
+torch.float32
+>>> c = torch.tensor([1.0, 2.0, 3.0], dtype=torch.float64)
+>>> (b + c).dtype
+torch.float64
+```
+
+That second case is the bug you will hit. `b` is `float32` (tensor default), `c` is `float64` (perhaps because it came from `numpy.array([1.0, 2.0, 3.0])` without an explicit dtype, and NumPy's default is `float64`). Adding them promotes the whole expression to `float64`, silently.
+
+Why it hurts:
+
+- Your model is `float32`. A single `float64` tensor in the forward pass cascades: every downstream activation, gradient, and buffer becomes `float64`, doubling memory and halving GPU throughput.
+- A `float64` input to a CUDA op that only has a `float32` kernel fails at dispatch time with a cryptic "no kernel available" error.
+- The symptom is often not an error at all — just a training run that's mysteriously slower, or a loss curve that diverges from a reference implementation because rounding changed.
+
+Defensive habits:
+
+- When loading data from NumPy or from disk, explicitly cast: `t = torch.from_numpy(arr).float()` or `t = torch.tensor(arr, dtype=torch.float32)`.
+- In model code, take inputs as you find them and cast on entry: `x = x.float()`.
+- If you deliberately want `float64` (scientific computing, reference implementations where you want the precision), set it once at import: `torch.set_default_dtype(torch.float64)`. But know that you've done it.
+
+The general rule: **pick a dtype for your tensor when you create it, and don't rely on promotion to fix your mistakes**.

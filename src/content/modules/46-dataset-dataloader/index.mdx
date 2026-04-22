@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Dataset and DataLoader"
+order: 46
+---
+
+Every deep-learning training loop you've ever written has the same shape: sample a batch, forward, backward, step. The batching layer — the code that turns "a folder of a hundred million JPEGs" or "a 400GB Parquet file of user events" into "a tensor of shape `(B, C, H, W)` that arrives on the GPU just before the forward pass needs it" — is rarely the part you write first, and is almost always the part that limits your throughput once the model is debugged. PyTorch's answer to this problem is a two-object split: a `Dataset` says "here's how to get item i," and a `DataLoader` says "give me a batch of them, in the order I want, with collation, in parallel, on time." Getting this layer right is what lets you train on 100M-sample datasets on a laptop.
+
+The split is deliberate. A `Dataset` is a *map* (or, for streaming cases, an *iterable*) — it knows nothing about batching, shuffling, multiprocessing, or devices. You implement `__len__` and `__getitem__`, you return a single sample, and you stop there. Everything else — the order samples are drawn in, how many workers decode in parallel, how samples are stacked into a batch, whether the batch is pinned for fast host-to-device copy — is the `DataLoader`'s job. The payoff of this split is that you can tune the DataLoader knobs (batch size, `num_workers`, `pin_memory`, `persistent_workers`) without touching your dataset code, and you can swap datasets without touching your training loop.
+
+The knobs are subtle. `shuffle=True` quietly installs a `RandomSampler`; pass `sampler=` yourself and `shuffle=` must be `False` or PyTorch raises. `num_workers>0` forks (or spawns) worker processes that each hold their own copy of your dataset object — which silently breaks if `__getitem__` captures an open file handle or a CUDA tensor. The default `collate_fn` is smart enough to stack tensors and pass strings through, but the moment you have variable-length sequences you need to write your own. `IterableDataset` gives you streaming, but you become responsible for sharding across workers yourself via `get_worker_info()`. Each of these is a two-line gotcha that costs an afternoon when you hit it cold.
+
+This module walks the protocol from the bottom up: the `Dataset` contract, the `IterableDataset` streaming variant, `DataLoader` basics, the four samplers you'll actually use, custom `collate_fn`s for ragged batches, the worker and pin-memory knobs that change throughput by orders of magnitude, and the pitfalls that catch even experienced PyTorch users. By the end you should be able to read a production training-loop scaffolding and know what every keyword argument to `DataLoader` is doing — and, more importantly, which ones are load-bearing for your workload.
+
+Use the table of contents below to work through each section.

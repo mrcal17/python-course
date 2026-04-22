@@ -1,0 +1,15 @@
+---
+kind: module
+title: "einsum and einops"
+order: 45
+---
+
+There's a certain flavor of tensor code that reads like a stack trace more than a computation. You're trying to do one operation — say, batched attention scores between a query tensor and a key tensor — and you end up with a five-line ritual of `transpose`, `permute`, `contiguous`, `view`, `reshape`, and a final `matmul` whose argument order you had to work out on scratch paper. A reader coming back to the code six weeks later has to rerun that paper exercise to remember what the shapes are. The shapes are load-bearing, and they are hidden.
+
+`einsum` and `einops` are two small libraries — one built into PyTorch and NumPy, the other a separate package — that let you write the same computation by **naming the axes you care about**. Instead of "transpose dim 1 with dim 2, then view as `(B*H, N, D)`, then matmul," you write `rearrange(x, "b h n d -> (b h) n d")` and the library figures out the rest. Instead of "`q @ k.transpose(-1, -2)` with some `reshape` to get the heads right," you write `einsum("bhqd,bhkd->bhqk", q, k)` and the contraction is spelled out in the indices themselves. The name of each axis is in the source code, next to the operation that uses it.
+
+The two tools split cleanly. **`einsum`** handles the *mathematical* side: sums, products, contractions, matrix multiplies, inner products, outer products — anything where you're combining tensors along shared indices. One letter per axis, a `,` between inputs, a `->` before the output, and the indices tell you which axes multiply, which are summed over, and which are preserved. Matmul becomes `"ij,jk->ik"`. Attention scores become `"bqd,bkd->bqk"`. Batched attention with heads becomes `"bhqd,bhkd->bhqk"` — which, read aloud, is the equation.
+
+**`einops`** handles the *geometric* side: reshaping, permuting, splitting and merging axes, pooling, broadcasting. Its three core operations are `rearrange` (shape and order), `reduce` (shape + reduction like mean/sum/max), and `repeat` (shape + broadcast). Each one takes a pattern string like `"b c h w -> b (h w) c"` that describes, with named dimensions, what you want the output to look like. The library infers the sequence of `reshape`/`permute`/`view` calls that implements it.
+
+Used together, they make tensor code look like the math on the whiteboard. A function that used to be six lines of shape gymnastics becomes one line of `einsum` followed by one line of `rearrange`, and the shapes are named everywhere a reader would look. This module covers `einsum` first (math), then the three `einops` primitives (geometry), and closes with how to pick between them. You'll need PyTorch and `einops` installed (`pip install torch einops`) for the examples and the capstone. Use the table of contents below to work through each section.

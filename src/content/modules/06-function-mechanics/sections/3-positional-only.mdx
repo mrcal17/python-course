@@ -1,0 +1,58 @@
+---
+kind: section
+title: "Positional-only arguments"
+order: 3
+moduleSlug: "06-function-mechanics"
+---
+
+The mirror of keyword-only is **positional-only**: parameters the caller *cannot* pass by keyword. The separator is `/` — anything *before* the `/` must be passed positionally.
+
+```python
+def divmod_like(a: int, b: int, /) -> tuple[int, int]:
+    return (a // b, a % b)
+```
+
+```python
+>>> divmod_like(10, 3)
+(3, 1)
+>>> divmod_like(a=10, b=3)
+TypeError: divmod_like() got some positional-only arguments passed as keyword arguments: 'a, b'
+```
+
+This feature (PEP 570) landed in Python 3.8. Before that, many built-in C functions had positional-only parameters *in practice* — you couldn't pass them by keyword — but there was no way to express it in pure-Python code. `/` closed that gap.
+
+You can mix all three zones in one signature. The order is fixed: positional-only first, then regular, then keyword-only. Separators go between them:
+
+```python
+def f(pos_only, /, regular, *, kw_only):
+    ...
+```
+
+Now `pos_only` must be positional, `regular` can go either way, `kw_only` must be keyword. You rarely need the full three-zone signature, but knowing the grammar keeps you unsurprised when you see it.
+
+**When to use positional-only.** Three situations come up.
+
+**The parameter name is meaningless or interchangeable.** If `divmod(a, b)` doesn't benefit from the caller writing `a=10, b=3`, those names are implementation detail. Leaving them positional-only frees you to rename them without breaking callers. In `divmod_like`, nobody should ever need to write `divmod_like(a=10, b=3)` — and if they do, they've written confusing code.
+
+```python
+def clamp(value, low, high, /):
+    return max(low, min(value, high))
+```
+
+`value`, `low`, `high` are descriptive for the *reader of the definition*, but at the call site `clamp(x, 0, 100)` is clearer than `clamp(value=x, low=0, high=100)` — the positions already carry the meaning.
+
+**Renaming freedom in libraries.** This is the big one. When a parameter is keyword-reachable, its name becomes part of the public API. Any caller might have written `my_func(original_name=value)`, so renaming the parameter is a breaking change. Positional-only parameters have no such obligation: the name is purely for the function body, and you can rename it at will. If you're writing a library that you expect to evolve, positional-only lets you reserve that freedom deliberately.
+
+```python
+# v1
+def hash_bytes(data: bytes, /) -> int: ...
+
+# v2: rename internal parameter — no caller breaks
+def hash_bytes(payload: bytes, /) -> int: ...
+```
+
+**C-API compatibility.** Many built-ins have always been positional-only by implementation accident. `len(obj=[1, 2, 3])` doesn't work, and never has. If you're writing a Python wrapper that mirrors a C function, using `/` matches the convention and avoids giving callers a false promise.
+
+**The `self` convention.** Although you don't *see* a `/` after `self` in method signatures, `self` is effectively positional-only by universal convention — nobody writes `my_list.append(self=my_list, object=42)`. PEP 570 formalized what was already true. For *methods* you generally don't bother with `/`, since Python's method binding already handles the positional passing.
+
+> **Note:** Use positional-only sparingly. Most user-level functions benefit from keyword flexibility — the caller might want to be explicit about what a value means. Reach for `/` when you have a specific reason (renaming freedom, meaningless names, C compatibility), not as a default style.

@@ -1,0 +1,62 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import ModuleTOC from '../../../components/ModuleTOC';
+
+export async function getStaticPaths() {
+  const all = await getCollection('modules');
+  const moduleEntries = all.filter((e) => e.data.kind === 'module');
+  return moduleEntries.map((entry) => {
+    const moduleSlug = entry.id.split('/')[0];
+    const sections = all
+      .filter((e) => e.data.kind === 'section' && e.data.moduleSlug === moduleSlug)
+      .sort((a, b) => a.data.order - b.data.order)
+      .map((s) => ({
+        slug: s.id.split('/').pop()!.replace(/\.mdx$/, ''),
+        title: s.data.title,
+        order: s.data.order,
+      }));
+    return {
+      params: { module: moduleSlug },
+      props: { entry, sections, moduleSlug },
+    };
+  });
+}
+
+const { entry, sections, moduleSlug } = Astro.props;
+const { Content } = await entry.render();
+---
+<BaseLayout title={`Module ${entry.data.order}: ${entry.data.title}`}>
+  <nav class="text-sm mb-6">
+    <a href="/" class="text-neutral-400 hover:text-neutral-200">← All modules</a>
+  </nav>
+
+  <header class="mb-8">
+    <p class="text-sm text-neutral-500 uppercase tracking-wide">Module {entry.data.order}</p>
+    <h1 class="text-4xl font-bold tracking-tight mt-1">{entry.data.title}</h1>
+  </header>
+
+  <article class="prose prose-invert prose-neutral max-w-none prose-pre:bg-neutral-900 prose-pre:border prose-pre:border-neutral-800 prose-code:text-amber-200">
+    <Content />
+  </article>
+
+  <section class="mt-12 border-t border-neutral-800 pt-8">
+    <h2 class="text-2xl font-bold mb-4">Sections</h2>
+    <ModuleTOC client:only="react" moduleSlug={moduleSlug} sections={sections} />
+  </section>
+
+  <section class="mt-8 flex gap-4">
+    <a
+      href={`/modules/${moduleSlug}/quiz`}
+      class="inline-block bg-blue-600 hover:bg-blue-500 px-5 py-2 rounded text-white no-underline"
+    >
+      Take the module quiz →
+    </a>
+    <a
+      href={`/modules/${moduleSlug}/capstone`}
+      class="inline-block border border-neutral-700 hover:border-neutral-500 px-5 py-2 rounded text-neutral-200 no-underline"
+    >
+      View capstone
+    </a>
+  </section>
+</BaseLayout>

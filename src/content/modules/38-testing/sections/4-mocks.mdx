@@ -1,0 +1,103 @@
+---
+kind: section
+title: "Mocks"
+order: 4
+moduleSlug: "38-testing"
+---
+
+Your function calls an HTTP API. You want to test its logic, not the API. You want the test to run in milliseconds, offline, deterministically — not to depend on whether a server two continents away is up. The fix is to replace the HTTP client with a stand-in you control. That stand-in is a **mock**.
+
+`unittest.mock` (in the stdlib despite the name — pytest picks it up seamlessly) gives you three core tools: `Mock`, `MagicMock`, and `patch`.
+
+A plain `Mock()` is a chameleon object. Every attribute access creates another `Mock`. Every call records its arguments. You configure return values with `.return_value =`:
+
+```python
+from unittest.mock import Mock
+
+db = Mock()
+db.query.return_value = [{"id": 1, "name": "Ada"}]
+
+result = fetch_users(db)
+assert result == ["Ada"]
+db.query.assert_called_once_with("SELECT * FROM users")
+```
+
+We didn't build a real database. We built an object that looks like one to the code under test — `db.query(...)` returns a canned list, and afterwards we ask the mock which calls it saw.
+
+`MagicMock` is `Mock` plus all the dunder methods configured (`__len__`, `__iter__`, `__contains__`, `__enter__`, `__exit__`, etc.), which matters when your mock needs to behave like a container or a context manager. When in doubt, use `MagicMock`; it's the more forgiving default. (`patch` actually uses `MagicMock` by default for this reason.)
+
+**`patch`** is the surgery tool. It temporarily replaces an attribute on a module or object, runs your test, and then puts it back. The two common forms are decorator and context manager:
+
+```python
+from unittest.mock import patch
+
+# As a decorator — mock is injected as a parameter
+@patch("myapp.services.requests.get")
+def test_fetches_user(mock_get):
+    mock_get.return_value.json.return_value = {"id": 1, "name": "Ada"}
+    user = fetch_user(1)
+    assert user.name == "Ada"
+    mock_get.assert_called_once_with("https://api.example.com/users/1")
+
+# As a context manager — scope is explicit
+def test_fetches_user_ctx():
+    with patch("myapp.services.requests.get") as mock_get:
+        mock_get.return_value.json.return_value = {"id": 1, "name": "Ada"}
+        user = fetch_user(1)
+        assert user.name == "Ada"
+```
+
+Now the critical rule, the one that catches everyone at least once: **patch the object where it is used, not where it is defined.** If `myapp/services.py` has `import requests` and calls `requests.get(...)`, you patch `"myapp.services.requests.get"` — the `requests` name bound inside `services`. If you patch `"requests.get"` instead, you've replaced the name in the `requests` module globally, but `myapp.services.requests` is still bound to the original function (because `from requests import get` or `import requests` created a local reference at import time). The patch doesn't take effect and your test calls the real API.
+
+This bites harder with `from x import y`:
+
+```python
+# myapp/services.py
+from requests import get    # local binding: services.get
+```
+
+You patch `"myapp.services.get"`, not `"requests.get"`. The imported name is the one the code uses; patch *that* name.
+
+**`patch.object`** is a nicer spelling when you have the target object in hand:
+
+```python
+import myapp.services
+
+def test_something():
+    with patch.object(myapp.services, "get") as mock_get:
+        mock_get.return_value.json.return_value = {...}
+        ...
+```
+
+Same effect as `patch("myapp.services.get")`, but written against the actual object — no string path to typo, no hunt through module layout. Use `patch.object` when the target is already imported; use `patch(str)` when you'd have to import just to patch.
+
+**`side_effect`** is how you mock behaviors more interesting than "return this one value":
+
+```python
+# Raise on call
+mock.side_effect = ConnectionError("network down")
+
+# Return a sequence of values across successive calls
+mock.side_effect = [1, 2, 3]
+# first call returns 1, second returns 2, third returns 3, fourth raises StopIteration
+
+# Compute the return from the arguments (the mock becomes a function)
+mock.side_effect = lambda x: x * 2
+```
+
+The sequence form is especially useful for simulating retry logic: `side_effect = [TimeoutError, TimeoutError, {"ok": True}]` tests that your retry wrapper keeps going through two failures and succeeds on the third.
+
+> **Warning:** Mocks will silently accept *any* attribute access and *any* method call with *any* arguments, returning more mocks. That's their power, but also their failure mode: a typo in your test (`mock.retrive_user(...)` instead of `mock.retrieve_user(...)`) produces a mock call that succeeds vacuously and asserts nothing. Two counters: write `assert_called_with(...)` assertions (which fail if the call was never made), and consider `spec=RealClass` or `autospec=True` on `patch`, which forces the mock to have the same signature as the real thing — now typos raise `AttributeError`.
+
+<details>
+<summary>Click to expand: mocks vs fakes vs stubs</summary>
+
+Testing vocabulary distinguishes:
+
+- **Stub**: returns a canned response, doesn't verify calls. `Mock(return_value=...)`.
+- **Mock**: like a stub, but *also* records calls and lets you assert against them. The default in `unittest.mock`.
+- **Fake**: a real (usually simplified) implementation. An in-memory dict as a "fake cache," SQLite as a fake for Postgres, a tiny HTTP server as a fake for a real API. Fakes behave like the real thing — mocks only look like it.
+
+The tradeoff: mocks are cheap and fast but drift from reality (your production code starts calling a new method, the mock cheerfully does nothing). Fakes are closer to reality but require maintenance. A healthy suite mixes both — mocks for distant, slow, or unreliable collaborators; fakes for close, frequently-touched ones.
+
+</details>

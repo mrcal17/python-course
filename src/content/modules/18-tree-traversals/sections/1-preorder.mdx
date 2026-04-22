@@ -1,0 +1,76 @@
+---
+kind: section
+title: "Preorder (root, left, right)"
+order: 1
+moduleSlug: "18-tree-traversals"
+---
+
+Preorder means: visit the node itself *before* descending. For each subtree, the root comes out first, then everything in the left subtree, then everything in the right subtree. Reading the output of a preorder walk is like reading an outline top-to-bottom — the parent appears before any of its children.
+
+Here's the node type we'll use through the module:
+
+```python
+class TreeNode:
+    def __init__(self, value, left=None, right=None):
+        self.value = value
+        self.left = left
+        self.right = right
+```
+
+And here's a small tree to work with. The diagram is drawn with the root at the top:
+
+```
+        1
+       / \
+      2   3
+     / \   \
+    4   5   6
+```
+
+Preorder on this tree yields `1, 2, 4, 5, 3, 6` — root, then the whole left subtree in preorder, then the whole right subtree in preorder.
+
+### The recursive form
+
+Three lines of logic, modulo the `None` base case:
+
+```python
+def preorder(node):
+    if node is None:
+        return
+    yield node.value
+    yield from preorder(node.left)
+    yield from preorder(node.right)
+```
+
+The shape of the code is the shape of the definition. `yield node.value` is the *root* step. `yield from preorder(node.left)` is the *left* step. `yield from preorder(node.right)` is the *right* step. Change the order of those three lines and you change the traversal: this is the skeleton the other two DFS traversals in the next sections reuse.
+
+### The iterative form with an explicit stack
+
+Same output, no recursion:
+
+```python
+def preorder_iterative(root):
+    if root is None:
+        return
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        yield node.value
+        # push right first so left is processed first (LIFO)
+        if node.right is not None:
+            stack.append(node.right)
+        if node.left is not None:
+            stack.append(node.left)
+```
+
+A Python list is our stack. We push the root, then repeatedly pop the top node, yield its value, and push its children — right before left, so that left pops first. The LIFO discipline of a stack is what encodes the depth-first order; swap `list.pop()` for `deque.popleft()` and you've built a breadth-first traversal instead (we'll do exactly that in section 4).
+
+### What preorder is good for
+
+Anything where the parent's information needs to come out before the children's:
+
+- **Serializing a tree.** Preorder with `None` sentinels for missing children is enough to deterministically reconstruct the tree later — we'll implement this in the capstone.
+- **Copying a tree.** Visit the node, clone it, then recurse into children and attach their clones.
+- **Top-down processing.** Propagating a value down the tree (e.g. "each node's depth"), where the parent's computed value seeds the children's.
+
+> **Note:** In all three of these use cases the recursive form reads better than the iterative one. Reach for the iterative form when the tree is deep enough that you're worried about `RecursionError` — not as the default.

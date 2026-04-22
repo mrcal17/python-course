@@ -1,0 +1,101 @@
+---
+kind: section
+title: "Descriptor factories"
+order: 5
+moduleSlug: "30-descriptors-deep"
+---
+
+`Range(min=0, max=100)` is a **descriptor factory**. The call returns a configured descriptor *instance* that the class body binds to an attribute. Every validator we wrote in the last section is a factory in this sense — the constructor takes configuration and returns an object with the descriptor protocol on it.
+
+Most of the time that's all there is to it. But there are two patterns you'll see in real codebases that deserve a closer look: functional factories that wrap a plain function, and class-decorator factories that rewrite the owning class at definition time.
+
+### Functional factories
+
+Sometimes the cleanest API is a function that produces a descriptor:
+
+```python
+def typed(expected_type):
+    class _Typed(Validator):
+        def _validate(self, value):
+            if not isinstance(value, expected_type):
+                raise TypeError(...)
+    _Typed.__name__ = f"typed({expected_type.__name__})"
+    _Typed.__qualname__ = _Typed.__name__
+    return _Typed()
+
+class User:
+    name = typed(str)
+    age = typed(int)
+```
+
+The caller writes `typed(str)` instead of `Typed(str)` — a stylistic call. Behind the factory you close over `expected_type` and return a fresh descriptor instance. It's the same pattern as any other decorator factory (Module 8): outer function takes config, returns inner callable/object.
+
+Two details matter if you want this to be discoverable:
+
+1. **Preserve `__name__`.** Otherwise `repr(User.age)` gives you `_Typed` and introspection tools get confused. Set it explicitly, or use `functools.wraps`-style metadata copying on the generated class.
+2. **Preserve `__doc__`.** If your factory takes a docstring argument (`typed(int, doc="user age")`), stash it on the generated descriptor so `help(User.age)` works.
+
+A cleaner alternative is to skip the class-in-function pattern and just return an instance of a plain class you already have:
+
+```python
+def Range(*, min=None, max=None):
+    """Factory: returns a Range validator descriptor."""
+    return _RangeDescriptor(min=min, max=max)
+```
+
+Here `_RangeDescriptor` is the real descriptor class; `Range` is a lowercase-ish factory. In practice most Python code just names the class `Range` with a capital R and calls the constructor directly (which is what section 4 does). The factory-as-function wrapper is only useful when you want to do extra work — caching, registration, pluggable backends — at the moment the descriptor is constructed.
+
+### Factories that need the owning class
+
+Some descriptors want to know things the constructor can't tell them. For instance, a validator that registers itself in a central schema keyed by the owning class's name. `__set_name__` is the hook: it runs at class-creation time and receives the owning class.
+
+```python
+_SCHEMA = {}
+
+class RegisteredField(Validator):
+    def __set_name__(self, owner, name):
+        super().__set_name__(owner, name)
+        _SCHEMA.setdefault(owner.__name__, {})[name] = self
+```
+
+This is what Django's model machinery does on a larger scale. When a `Field` subclass is declared on a `Model`, `__set_name__` fires, and the field registers itself into the model's `_meta` schema. Looking up `User._meta.get_fields()` later returns the descriptors the class body declared, in order. Entirely driven by `__set_name__`.
+
+### Why class decorators sometimes fit better
+
+A different approach: instead of giving each attribute its own descriptor, decorate the owning class once and let the decorator inject behavior:
+
+```python
+def validated(cls):
+    """Wrap the class so every annotated field runs through validation."""
+    original_init = cls.__init__
+    def __init__(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        for name, validator in cls.__annotations__.items():
+            if callable(validator):
+                validator(getattr(self, name))
+    cls.__init__ = __init__
+    return cls
+
+@validated
+class User:
+    name: str = ""
+    age: int = 0
+```
+
+This is conceptually similar to what `@dataclass` does — the decorator reads annotations, generates `__init__`, `__eq__`, and so on, and returns a modified class. The validation variant is an easy extension.
+
+When does the class-decorator approach win over descriptors?
+
+- **You want one syntax element per class, not per field.** `@validated` at the top of the class vs. wrapping every field in a factory.
+- **You need cross-field behavior.** A decorator sees the whole class at definition time and can generate methods that reference multiple fields. Descriptors only see their own assignments.
+- **You're integrating with type hints.** A decorator can read `cls.__annotations__` and produce behavior keyed off the hint, which is how `@dataclass` and pydantic's (pre-v2) model generation work.
+
+When do descriptors win?
+
+- **Per-field config is rich.** `Range(min=0, max=100, inclusive=False, error_cls=MyError)` is easier to read than a dataclass field with a custom default factory that hides the same config.
+- **You want validation on every assignment, not just in `__init__`.** A class decorator that validates in `__init__` alone doesn't catch `user.age = -5` after construction. Descriptors catch every write for free.
+- **You want the field to carry other behavior.** Django's `ForeignKey` is a field that also generates query methods. Encoding that in a decorator is clumsy.
+
+The capstone at the end of this module is descriptors-first for exactly that last reason: we want validation on every assignment, and we want each field type to carry its own serialization behavior. A class decorator could do it, but not as cleanly.
+
+> **Aside:** pydantic v2 actually abandoned descriptors for fields and rebuilt the whole thing on a pure Python + Rust core that parses type hints at class-creation time and generates validation code. It's a hybrid — the user-facing API looks like plain annotated fields, but the engine underneath compiled a validator graph. Descriptors are still the right tool for smaller, more direct use cases; they stop being right when you need a compiled validation pipeline across hundreds of fields. Pick the tool that matches the scale.

@@ -1,0 +1,78 @@
+---
+kind: section
+title: "Logging from libraries (the rule)"
+order: 5
+moduleSlug: "40-logging-observability"
+---
+
+There is a single rule for logging in libraries, and it comes from the stdlib docs in so many words:
+
+> **Libraries emit records. Applications configure handlers.**
+
+A library — any package that is imported rather than run — should never touch handlers, never call `basicConfig`, never set levels on the root logger, never install formatters. It should do one thing: create loggers and call `log.info(...)` / `log.warning(...)` / etc. on them. The *application* that imports the library is responsible for routing those records wherever they need to go.
+
+The reasoning is straightforward. Two libraries that both call `logging.basicConfig()` will stomp on each other (well, not exactly — `basicConfig` is a no-op after the first call, which is a gotcha of its own; more on that in the config section). A library that installs a `FileHandler` to `/tmp/mylib.log` on import is the kind of library that makes people switch to a different library. You have no idea what environment your library is running in. Don't make assumptions. Emit, and let the caller decide.
+
+### The pattern
+
+At the top of every module in your library, exactly this:
+
+```python
+import logging
+
+log = logging.getLogger(__name__)
+```
+
+And in your package's `__init__.py`, exactly this:
+
+```python
+import logging
+
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+```
+
+That's the whole contract. Each module gets its own logger named after its dotted path. The package's root logger gets a `NullHandler` attached to prevent warnings if the application never configures logging.
+
+### Why `NullHandler`
+
+This trick addresses one of `logging`'s older papercuts. If a library emits a record and *no* logger up the tree has a handler, `logging` prints a one-time warning to stderr:
+
+```
+No handlers could be found for logger "mylib"
+```
+
+(Modern Python is quieter about this — it now uses a "last resort" handler that emits to stderr at `WARNING+` — but the concern remains: you don't want library records leaking to stderr by accident, and you don't want the warning either.)
+
+`NullHandler` is a handler that does nothing. Attaching one to `mylib`'s root logger means "there is always at least one handler for this tree, and it silences everything". When the application does eventually configure handlers on the root logger, propagation carries library records up to them — `NullHandler` doesn't stop propagation, it just consumes records locally that aren't going anywhere else.
+
+```python
+# mylib/__init__.py
+import logging
+logging.getLogger(__name__).addHandler(logging.NullHandler())
+
+# mylib/db.py
+import logging
+log = logging.getLogger(__name__)
+
+def connect():
+    log.info("connecting to database")
+    ...
+```
+
+- If the application configures logging: `log.info` in `mylib.db` creates a record, propagates up to `mylib` (hits the `NullHandler`, does nothing), continues up to the root, hits the application's handlers, gets emitted. Good.
+- If the application doesn't configure logging: the record still propagates to the `NullHandler` and is silenced. No warning, no leak. Good.
+
+### What applications do
+
+By contrast, applications — the thing that has a `__main__` or an entry point — *are* allowed to configure handlers. You call `basicConfig` or `dictConfig` once at startup, set up your console and file handlers with the levels and formats you want, and every library you've imported (yours and third-party) automatically slots in because they all get logger instances by `__name__` and emit via propagation.
+
+This is the division of labor:
+
+| Role        | What they do                                                     | What they don't do                                  |
+|-------------|------------------------------------------------------------------|------------------------------------------------------|
+| Library     | `getLogger(__name__)`, emit records, attach `NullHandler` in `__init__` | Set levels, add handlers, call `basicConfig`        |
+| Application | Call `dictConfig` or `basicConfig` once at startup; own the root logger | Configure individual library loggers unless needed  |
+
+Violating this split is one of the reliable ways to make a library hard to embed. Libraries that configure logging "helpfully" are the bane of every senior Python engineer's Monday morning.
+
+> **Note:** If you want to *allow* your library's users to easily bump its verbosity, document the logger name (e.g. "set `mylib` to `DEBUG` for verbose output"). Do not ship code that does this for them.

@@ -1,0 +1,46 @@
+---
+kind: section
+title: "time and timeit"
+order: 1
+moduleSlug: "33-profiling"
+---
+
+Start small. If the question you have is "of these two one-liners, which is faster?", you do not need a profiler — you need a microbenchmark. The stdlib `timeit` module is built for exactly this: it runs a snippet many times, averages the result, and tries to defend against the measurement traps that trip up naive timing.
+
+Here is the usual shape:
+
+```python
+import timeit
+
+elapsed = timeit.timeit(
+    stmt="x in s",
+    setup="s = set(range(1000)); x = 500",
+    number=100_000,
+)
+print(f"{elapsed / 100_000 * 1e9:.0f} ns per call")
+```
+
+The `setup` string runs once, `stmt` runs `number` times, and you get back the total seconds — divide by `number` to get per-call time. On a modern laptop a `set` lookup is tens of nanoseconds; a list lookup at the same size is tens of microseconds. You cannot measure that difference with `time.time()` and a stopwatch.
+
+Why can't you? Because `time.time()` has a resolution measured in microseconds, and it reports wall-clock time, which drifts. If you time a 50-nanosecond operation with `time.time()`, the jitter of the clock is several hundred times larger than the thing you're trying to measure. You'll get noise back, and you'll interpret the noise as signal. The fix is twofold: (a) time *many* iterations together so the per-call time is a small fraction of a measurable interval, and (b) use `time.perf_counter()` instead of `time.time()` — it's the highest-resolution monotonic clock Python exposes, typically nanosecond-grained.
+
+```python
+import time
+
+t0 = time.perf_counter()
+do_the_thing()
+elapsed = time.perf_counter() - t0
+```
+
+Use `perf_counter` for ad-hoc timing of anything that takes more than a millisecond or so. Use `timeit` when the thing you're timing is small enough that you need to amortize across many runs.
+
+> **Note:** `timeit` has a REPL-friendly version too: `python -m timeit -s "s=set(range(1000))" "500 in s"`. It autotunes `number` for you and prints a reasonable summary. The `-s` flag is the setup.
+
+A related trap: running a microbenchmark *once*. The first call into any function pays cache costs, import costs, JIT costs (if you're on PyPy), and warmup effects. `timeit.repeat(stmt, setup, number=N, repeat=5)` returns a list of five timings; conventionally you take the *minimum*, not the mean — the minimum reflects the run where the machine was least disturbed by other things, and noise only ever adds time, it never subtracts it.
+
+```python
+timings = timeit.repeat("x in s", setup="s=set(range(1000)); x=500", number=100_000, repeat=5)
+print(min(timings) / 100_000 * 1e9, "ns per call")
+```
+
+Finally, `timeit` tells you nothing about *why* one snippet is faster — only that it is. For that, you need an actual profiler, which is the next section.

@@ -1,0 +1,532 @@
+- id: q01
+  type: mcq
+  question: "What does `super()` refer to when called inside a method of class `X`?"
+  choices:
+    - "The immediate parent class of `X` — i.e. the first name listed in `X`'s parents."
+    - "The class that comes after `X` in `type(self).__mro__`, starting the search from `X`'s position."
+    - "An alias for `object`, the root of every Python class."
+    - "A proxy for `X` itself; `super().foo()` is equivalent to `self.foo()`."
+  answer: 1
+  explanation: "`super()` walks the MRO of the *instance's* class, not `X`'s parents. It starts the search at the class *after* `X` in that MRO. With single inheritance this happens to coincide with 'the parent class,' which is why many tutorials describe it that way — but with multiple inheritance the next class in the MRO can be a sibling mixin that `X` never mentions in its own declaration."
+  section: "4-super-cooperative"
+  sectionTitle: "super() and cooperative multiple inheritance"
+
+- id: q02
+  type: mcq
+  question: "Which statement about `Cls.__mro__` is correct?"
+  choices:
+    - "It lists only the direct parent classes of `Cls`."
+    - "It is a tuple of all classes Python will search, in order, when resolving an attribute on a `Cls` instance — ending at `object`."
+    - "It is a list of methods that `Cls` overrides from its parents."
+    - "It only exists on classes that use multiple inheritance."
+  answer: 1
+  explanation: "`__mro__` is the full linearized ancestor list: `Cls` itself, every direct and indirect ancestor, and `object` at the end. Attribute lookup walks this tuple left-to-right and returns the first match. Every class has an `__mro__`, including single-inheritance and `object` itself."
+  section: "3-mro-c3"
+  sectionTitle: "The MRO and C3 linearization"
+
+- id: q03
+  type: mcq
+  question: "A class inherits from `collections.abc.Sequence` and implements `__len__` and `__getitem__`. Which of the following are available WITHOUT the class defining them?"
+  choices:
+    - "Only `__iter__`."
+    - "`__iter__`, `__contains__`, `__reversed__`, `index`, and `count`."
+    - "Nothing — ABCs only declare requirements, they don't provide implementations."
+    - "`__setitem__`, `append`, and `pop`."
+  answer: 1
+  explanation: "`collections.abc.Sequence` is a mixin ABC: it *requires* `__len__` and `__getitem__`, and in exchange it *provides* `__iter__`, `__contains__`, `__reversed__`, `index`, and `count` — all implemented in terms of the two you had to supply. `__setitem__` / `append` / `pop` are mutable-sequence operations and come with `MutableSequence`, not `Sequence`."
+  section: "6-abcs"
+  sectionTitle: "Abstract Base Classes"
+
+- id: q04
+  type: mcq
+  question: "What is the main reason `@abstractmethod` is preferred over `raise NotImplementedError` in a base method?"
+  choices:
+    - "It is faster at runtime."
+    - "It fails at *instantiation* of a subclass that does not implement the method, rather than at first call — so bugs surface at the point of the mistake."
+    - "It makes the method private so subclasses can't override it accidentally."
+    - "It automatically provides a default implementation."
+  answer: 1
+  explanation: "`@abstractmethod` makes the class (and any subclass that doesn't supply the method) un-instantiable: `TypeError: Can't instantiate abstract class ... with abstract methods ...`. That means a missing implementation fails immediately when you try to create the object, not hours later when some call path finally hits the method. `NotImplementedError` defers the failure to call time."
+  section: "6-abcs"
+  sectionTitle: "Abstract Base Classes"
+
+- id: q05
+  type: mcq
+  question: "Given `class D(B, C):` and both `B` and `C` inherit from `A`, what does C3 linearization guarantee about `D.__mro__`?"
+  choices:
+    - "`A` appears exactly twice — once after `B`, once after `C`."
+    - "`A` is listed immediately after `D`, before `B` and `C`."
+    - "Local precedence is preserved (`B` before `C`, `A` after both) AND monotonicity holds (orderings from parent MROs are respected in `D`'s)."
+    - "The MRO is computed randomly at import time."
+  answer: 2
+  explanation: "C3 gives two guarantees: local precedence (the order you listed parents is preserved) and monotonicity (if X precedes Y in some parent's MRO, X precedes Y in every descendant's MRO). Each ancestor appears exactly once. If both guarantees cannot simultaneously hold, Python refuses to build the class and raises `TypeError`."
+  section: "3-mro-c3"
+  sectionTitle: "The MRO and C3 linearization"
+
+- id: q06
+  type: mcq
+  question: "You call `MyABC.register(tuple)`. Which of the following is TRUE after that call?"
+  choices:
+    - "`tuple` inherits every mixin method defined on `MyABC`."
+    - "`isinstance((), MyABC)` returns `True`, but `tuple` does NOT gain any methods from `MyABC` and `MyABC` is NOT in `tuple.__mro__`."
+    - "`tuple` becomes a real subclass of `MyABC`, equivalent to writing `class tuple(MyABC):`."
+    - "It raises `TypeError` because you cannot register built-in types."
+  answer: 1
+  explanation: "`register` creates a *virtual* subclass relationship. It affects `isinstance`/`issubclass` but does not touch `__mro__` or attribute lookup. The registered class gets zero methods from the ABC — register is purely a type-check declaration. To get mixin methods you have to actually inherit."
+  section: "7-isinstance-virtual"
+  sectionTitle: "isinstance and virtual subclasses"
+
+- id: q07
+  type: mcq
+  question: "In a cooperative multiple-inheritance chain, a mixin's `__init__` forgets to call `super().__init__(*args, **kwargs)`. What happens?"
+  choices:
+    - "Python automatically inserts the call at compile time."
+    - "Every class *after* the offending mixin in the MRO has its `__init__` silently skipped."
+    - "`TypeError` is raised immediately at class definition time."
+    - "Nothing — `super()` is only required for methods, not `__init__`."
+  answer: 1
+  explanation: "Cooperative multiple inheritance relies on every class in the chain calling `super()` to pass control to the next class in the MRO. One missing call terminates the chain early — every later class in the MRO is never entered, its invariants never established, and its attributes never set. The bug often manifests as `AttributeError` later, not at construction."
+  section: "4-super-cooperative"
+  sectionTitle: "super() and cooperative multiple inheritance"
+
+- id: q08
+  type: mcq
+  question: "Why do languages like Java and C# forbid multiple inheritance of classes while Python allows it?"
+  choices:
+    - "Java and C# are older languages and multiple inheritance hadn't been invented yet."
+    - "Python uses C3 linearization to produce a disciplined, unambiguous method-resolution order; Java and C# chose to sidestep the diamond problem entirely by banning it and offering interfaces instead."
+    - "Python is interpreted, so it can afford ambiguous lookups; compiled languages cannot."
+    - "Java and C# allow multiple inheritance; the question is wrong."
+  answer: 1
+  explanation: "The diamond problem (which parent's method wins when a class inherits a method via two paths) is the classical objection to multiple inheritance. Java and C# forbid it for classes and offer interfaces — which carry no state — as an alternative. Python allows it but uses C3 linearization to impose a consistent, predictable MRO, and refuses to build classes whose MRO can't be linearized consistently."
+  section: "2-multiple-inheritance"
+  sectionTitle: "Multiple inheritance"
+
+- id: q09
+  type: mcq
+  question: "You want to declare that an existing third-party class conforms to a protocol you defined, without modifying it. Which tool is best?"
+  choices:
+    - "Monkey-patch `__bases__` on the foreign class to add your protocol."
+    - "Use `MyProtocol.register(TheirClass)` — this creates a virtual subclass relationship so `isinstance` checks succeed."
+    - "Copy-paste the foreign class into your module and add your protocol as a base."
+    - "Rewrite the foreign class."
+  answer: 1
+  explanation: "`abc.ABC.register` exists exactly for this case: post-hoc declaration that an existing class counts as an instance of an ABC, for `isinstance`/`issubclass` purposes. No modification required. (For static type-checking purposes, `typing.Protocol` gives you structural typing without any registration at all — a related but distinct tool.)"
+  section: "7-isinstance-virtual"
+  sectionTitle: "isinstance and virtual subclasses"
+
+- id: q10
+  type: mcq
+  question: "In single inheritance, a subclass overrides `__init__` but does not call `super().__init__()`. What is the consequence?"
+  choices:
+    - "A `SyntaxError` at import time."
+    - "The parent's `__init__` is silently skipped — any state the parent normally initializes is never set on the instance."
+    - "Python automatically calls the parent's `__init__` before the subclass's runs."
+    - "The subclass becomes abstract and cannot be instantiated."
+  answer: 1
+  explanation: "Unlike Java/C++, Python does not implicitly chain constructors. If you override `__init__` and want the parent's initialization, you must call `super().__init__(...)` yourself. Forgetting to do so produces instances missing whatever attributes the parent's `__init__` normally set — usually manifesting as an `AttributeError` later when some method tries to read one of them."
+  section: "1-single-inheritance"
+  sectionTitle: "Single inheritance basics"
+
+- id: q11
+  type: predict-output
+  code: |
+    class A:
+        def greet(self):
+            return "A"
+
+    class B(A):
+        def greet(self):
+            return "B->" + super().greet()
+
+    class C(A):
+        def greet(self):
+            return "C->" + super().greet()
+
+    class D(B, C):
+        def greet(self):
+            return "D->" + super().greet()
+
+    print(D().greet())
+  accepted:
+    - "D->B->C->A"
+    - "D->B->C->A\n"
+  explanation: "`D.__mro__` is `(D, B, C, A, object)`. Each class's `super().greet()` walks to the next class in that MRO: `D` -> `B` -> `C` -> `A`. Note that `B`'s `super().greet()` does NOT go directly to `A`; it goes to `C`, even though `B` has no textual reference to `C`. The MRO decides, not the parent list."
+  section: "4-super-cooperative"
+  sectionTitle: "super() and cooperative multiple inheritance"
+
+- id: q12
+  type: predict-output
+  code: |
+    class A: pass
+    class B(A): pass
+    class C(A): pass
+    class D(B, C): pass
+
+    print([cls.__name__ for cls in D.__mro__])
+  accepted:
+    - "['D', 'B', 'C', 'A', 'object']"
+    - "['D', 'B', 'C', 'A', 'object']\n"
+  explanation: "C3 linearization starts at `D`, then takes the parents in declaration order (`B` before `C`) while pushing shared ancestors to the latest valid position. `A` appears once, after both `B` and `C`, so that `B`'s and `C`'s overrides get to run before `A`'s fallback. `object` is always last."
+  section: "3-mro-c3"
+  sectionTitle: "The MRO and C3 linearization"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Base:
+        def __init__(self, *args, **kwargs):
+            self.log = []
+            super().__init__(*args, **kwargs)
+
+    class Stamped(Base):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.log.append("stamped")
+
+    class Named(Base):
+        def __init__(self, name, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.log.append(f"named:{name}")
+
+    class Thing(Stamped, Named):
+        pass
+
+    t = Thing("x")
+    print(t.log)
+  accepted:
+    - "['named:x', 'stamped']"
+    - "['named:x', 'stamped']\n"
+  explanation: "MRO is `(Thing, Stamped, Named, Base, object)`. `Thing.__init__` is inherited from `Stamped`, so `Stamped.__init__` runs first — it calls `super().__init__` (which is `Named.__init__`) BEFORE appending `stamped`. `Named.__init__` appends `named:x` AFTER its own `super().__init__` returns. So `Named` finishes first with `['named:x']`, and `Stamped` then appends `stamped` to produce `['named:x', 'stamped']`."
+  section: "4-super-cooperative"
+  sectionTitle: "super() and cooperative multiple inheritance"
+
+- id: q14
+  type: predict-output
+  code: |
+    from collections.abc import Sequence
+
+    class Deck(Sequence):
+        def __init__(self):
+            self._cards = ["A", "K", "Q", "J"]
+        def __len__(self):
+            return len(self._cards)
+        def __getitem__(self, i):
+            return self._cards[i]
+
+    d = Deck()
+    print("Q" in d)
+    print(d.index("J"))
+    print(list(reversed(d)))
+  accepted:
+    - "True\n3\n['J', 'Q', 'K', 'A']"
+    - "True\n3\n['J', 'Q', 'K', 'A']\n"
+  explanation: "`Deck` defines only `__len__` and `__getitem__`, but inherits `__contains__`, `index`, and `__reversed__` from `collections.abc.Sequence` — all derived from the two required methods. `'Q' in d` uses `__contains__` (iterates and compares), `d.index('J')` returns index 3, and `reversed(d)` produces the list in reverse order."
+  section: "6-abcs"
+  sectionTitle: "Abstract Base Classes"
+
+- id: q15
+  type: predict-output
+  code: |
+    from abc import ABC, abstractmethod
+
+    class Shape(ABC):
+        @abstractmethod
+        def area(self): ...
+
+    class Square(Shape):
+        def __init__(self, side):
+            self.side = side
+        def area(self):
+            return self.side ** 2
+
+    try:
+        Shape()
+    except TypeError as e:
+        print("shape-fail")
+
+    print(Square(3).area())
+  accepted:
+    - "shape-fail\n9"
+    - "shape-fail\n9\n"
+  explanation: "Instantiating `Shape` directly raises `TypeError` because `area` is abstract and unimplemented — so the `except` block runs and prints `shape-fail`. `Square` overrides `area`, so instantiation succeeds and `area()` returns 9."
+  section: "6-abcs"
+  sectionTitle: "Abstract Base Classes"
+
+- id: q16
+  type: predict-output
+  code: |
+    from collections.abc import Sequence
+
+    class A:
+        pass
+
+    Sequence.register(A)
+    print(isinstance(A(), Sequence))
+    print(Sequence in A.__mro__)
+    print(hasattr(A(), "__iter__"))
+  accepted:
+    - "True\nFalse\nFalse"
+    - "True\nFalse\nFalse\n"
+  explanation: "`register` declares a virtual subclass relationship: `isinstance` returns `True`, but `Sequence` is NOT in `A.__mro__` and `A` does not inherit any methods from `Sequence`. Virtual subclasses get the type-check answer, not the mixin methods. To get `__iter__` and friends, `A` would have to *actually* inherit from `Sequence` (and supply `__len__` and `__getitem__`)."
+  section: "7-isinstance-virtual"
+  sectionTitle: "isinstance and virtual subclasses"
+
+- id: q17
+  type: predict-output
+  code: |
+    class A:
+        def __init__(self):
+            self.trail = ["A"]
+
+    class B(A):
+        def __init__(self):
+            super().__init__()
+            self.trail.append("B")
+
+    class C(A):
+        def __init__(self):
+            super().__init__()
+            self.trail.append("C")
+
+    class D(B, C):
+        def __init__(self):
+            super().__init__()
+            self.trail.append("D")
+
+    print(D().trail)
+  accepted:
+    - "['A', 'C', 'B', 'D']"
+    - "['A', 'C', 'B', 'D']\n"
+  explanation: "MRO is `(D, B, C, A, object)`. `D.__init__` calls `super().__init__()` (which is `B.__init__`) BEFORE appending `D`. `B.__init__` calls `super().__init__()` (which is `C.__init__`, per the MRO) before appending `B`. `C.__init__` calls `super().__init__()` (which is `A.__init__`) before appending `C`. `A.__init__` sets the trail to `['A']`. Unwinding: `C` appends giving `['A', 'C']`, then `B` giving `['A', 'C', 'B']`, then `D` giving `['A', 'C', 'B', 'D']`."
+  section: "4-super-cooperative"
+  sectionTitle: "super() and cooperative multiple inheritance"
+
+- id: q18
+  type: predict-output
+  code: |
+    try:
+        class X: pass
+        class Y: pass
+        class A(X, Y): pass
+        class B(Y, X): pass
+        class C(A, B): pass
+        print("ok")
+    except TypeError:
+        print("mro-fail")
+  accepted:
+    - "mro-fail"
+    - "mro-fail\n"
+  explanation: "`A` declares `X` before `Y`; `B` declares `Y` before `X`. A class inheriting from both `A` and `B` would have to honor both orderings simultaneously — which is impossible. Python refuses to build `C` and raises `TypeError: Cannot create a consistent method resolution order`. The error is a feature: silently picking one ordering would produce a class whose behavior depended on hidden implementation choices."
+  section: "3-mro-c3"
+  sectionTitle: "The MRO and C3 linearization"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Greeter` is supposed to print `'hello, Dana'` when constructed. Instead it prints `'hello, None'` because the subclass forgot to chain properly. Fix it."
+  starter: |
+    class Greeter:
+        def __init__(self, name):
+            self.name = name
+            print(f"hello, {self.name}")
+
+    class LoudGreeter(Greeter):
+        def __init__(self, name):
+            self.name = None      # placeholder
+            # BUG: parent __init__ never runs
+  tests: |
+    import io, sys
+    def test_loud_greeter_prints_hello():
+        buf = io.StringIO()
+        sys.stdout = buf
+        try:
+            LoudGreeter("Dana")
+        finally:
+            sys.stdout = sys.__stdout__
+        assert "hello, Dana" in buf.getvalue()
+  explanation: "`LoudGreeter.__init__` overrides the parent's `__init__` but never chains to it — so `Greeter.__init__` never runs, and the print never happens (and `self.name` is stuck at `None`). Fix: remove the placeholder and call `super().__init__(name)` so the parent's constructor sets `self.name` and does its print. Full fix: `def __init__(self, name): super().__init__(name)` (or drop the override entirely if the subclass adds nothing)."
+  section: "1-single-inheritance"
+  sectionTitle: "Single inheritance basics"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Logged` is a mixin that should see every `save()` call. It's not firing because the class chain is broken. Fix the two bugs."
+  starter: |
+    class Base:
+        def save(self):
+            self.saved = True
+
+    class Logged:
+        def __init__(self):
+            self.log = []
+
+        def save(self):
+            self.log.append("save")
+            # BUG 1: doesn't forward to the rest of the chain
+
+    class Doc(Logged, Base):
+        def __init__(self):
+            Logged.__init__(self)      # BUG 2: bypasses MRO
+  tests: |
+    def test_save_sets_saved_flag():
+        d = Doc()
+        d.save()
+        assert d.saved is True
+    def test_save_is_logged():
+        d = Doc()
+        d.save()
+        assert d.log == ["save"]
+  explanation: "Bug 1: `Logged.save` doesn't call `super().save()`, so `Base.save` never runs and `self.saved` is never set. Fix: add `super().save()` after appending to the log. Bug 2: `Doc.__init__` calls `Logged.__init__(self)` directly, which bypasses the MRO — if a future sibling mixin is inserted between `Logged` and `Base`, it gets silently skipped. Fix: use `super().__init__()`. Also make `Logged.__init__` cooperative by accepting `*args, **kwargs` and forwarding via `super().__init__(*args, **kwargs)`, so it behaves correctly no matter where it sits in the MRO."
+  section: "5-mixins"
+  sectionTitle: "Mixins"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Rectangle` is supposed to be a concrete subclass of the `Shape` ABC. Instantiating it should succeed. It currently fails with a `TypeError`. Fix `Rectangle`."
+  starter: |
+    from abc import ABC, abstractmethod
+
+    class Shape(ABC):
+        @abstractmethod
+        def area(self): ...
+        @abstractmethod
+        def perimeter(self): ...
+
+    class Rectangle(Shape):
+        def __init__(self, w, h):
+            self.w = w
+            self.h = h
+        def area(self):
+            return self.w * self.h
+        # BUG: missing perimeter
+  tests: |
+    def test_can_instantiate():
+        Rectangle(3, 4)
+    def test_area():
+        assert Rectangle(3, 4).area() == 12
+    def test_perimeter():
+        assert Rectangle(3, 4).perimeter() == 14
+  explanation: "`Shape` declares two abstract methods, `area` and `perimeter`. `Rectangle` only implements `area`, so `Rectangle` is still abstract — `Rectangle(3, 4)` raises `TypeError: Can't instantiate abstract class Rectangle with abstract method perimeter`. This is exactly the payoff of `@abstractmethod` over `raise NotImplementedError`: the failure happens at construction, right at the concrete-subclass site. Fix by adding `def perimeter(self): return 2 * (self.w + self.h)`."
+  section: "6-abcs"
+  sectionTitle: "Abstract Base Classes"
+
+- id: q22
+  type: fix-bug
+  prompt: "`TimestampedMixin` sets `created_at` in `__init__`, but `Document` never gets a `created_at` attribute. Fix the mixin so it composes correctly."
+  starter: |
+    import time
+
+    class TimestampedMixin:
+        def __init__(self, name):        # BUG: hard-codes a positional arg
+            self.created_at = time.time()
+            # BUG: doesn't call super().__init__
+
+    class Base:
+        def __init__(self, name):
+            self.name = name
+
+    class Document(TimestampedMixin, Base):
+        pass
+  tests: |
+    def test_created_at_is_set():
+        d = Document("draft")
+        assert hasattr(d, "created_at")
+    def test_name_is_set():
+        d = Document("draft")
+        assert d.name == "draft"
+  explanation: "Two cooperative-init bugs. First, `TimestampedMixin.__init__` takes a fixed positional `name` — this forces every class that mixes it in to pass `name`, which is exactly the opposite of a mixin's job. Fix: `def __init__(self, *args, **kwargs):` and let the chain handle specific names. Second, it doesn't call `super().__init__(...)`, so `Base.__init__` never runs and `self.name` is never set. Fix: add `super().__init__(*args, **kwargs)` after setting `created_at`. Now `Document('draft')` works, `name` is set by `Base`, `created_at` is set by the mixin, and neither class knows about the other."
+  section: "5-mixins"
+  sectionTitle: "Mixins"
+
+- id: q23
+  type: refactor
+  prompt: "Rewrite `Deck` to inherit from `collections.abc.Sequence` instead of manually implementing `__iter__`, `__contains__`, and `index`. All four methods (`__iter__`, `__contains__`, `index`, and the new inherited `__reversed__`) should continue to work. The constructor, `__len__`, and `__getitem__` stay. Remove everything the ABC can supply."
+  starter: |
+    class Deck:
+        def __init__(self, cards):
+            self._cards = list(cards)
+
+        def __len__(self):
+            return len(self._cards)
+
+        def __getitem__(self, i):
+            return self._cards[i]
+
+        # These are all derivable from __len__ + __getitem__.
+        # Remove them and let collections.abc.Sequence provide them.
+        def __iter__(self):
+            for c in self._cards:
+                yield c
+
+        def __contains__(self, x):
+            for c in self._cards:
+                if c == x:
+                    return True
+            return False
+
+        def index(self, x):
+            for i, c in enumerate(self._cards):
+                if c == x:
+                    return i
+            raise ValueError(x)
+  tests: |
+    def test_len():
+        assert len(Deck(["A", "K", "Q"])) == 3
+    def test_iter():
+        assert list(Deck(["A", "K", "Q"])) == ["A", "K", "Q"]
+    def test_contains():
+        assert "K" in Deck(["A", "K", "Q"])
+    def test_index():
+        assert Deck(["A", "K", "Q"]).index("Q") == 2
+    def test_reversed():
+        assert list(reversed(Deck(["A", "K", "Q"]))) == ["Q", "K", "A"]
+  explanation: "Inherit from `collections.abc.Sequence` and delete `__iter__`, `__contains__`, and `index` — the ABC provides all three in terms of `__len__` and `__getitem__`, and throws in `__reversed__` and `count` too. The refactored class: `from collections.abc import Sequence` then `class Deck(Sequence):` with only `__init__`, `__len__`, `__getitem__`. This is the central payoff of `collections.abc`: pay the price of listing the ABC as a base, collect every derivable protocol method for free. You also get `isinstance(d, Sequence) is True`, which generic code can check against."
+  section: "6-abcs"
+  sectionTitle: "Abstract Base Classes"
+
+- id: q24
+  type: refactor
+  prompt: "`Counter`, `Timestamped`, and `Named` are each useful on their own but were written without cooperative `super()` calls, so composing them in `Record(Counter, Timestamped, Named)` breaks — only `Counter.__init__` runs. Refactor all three so they cooperate via `super().__init__(*args, **kwargs)`, and `Record` instances end up with `count`, `stamped`, and `name` all set. Do NOT change `Record` itself."
+  starter: |
+    class Counter:
+        def __init__(self):
+            self.count = 0
+            # no super call
+
+        def bump(self):
+            self.count += 1
+
+    class Timestamped:
+        def __init__(self):
+            self.stamped = True
+            # no super call
+
+    class Named:
+        def __init__(self, name="anon"):
+            self.name = name
+            # no super call
+
+    class Record(Counter, Timestamped, Named):
+        pass
+  tests: |
+    def test_count_is_set():
+        assert Record().count == 0
+    def test_stamped_is_set():
+        assert Record().stamped is True
+    def test_name_defaults_to_anon():
+        assert Record().name == "anon"
+    def test_bump_works():
+        r = Record()
+        r.bump()
+        assert r.count == 1
+  explanation: "Every class in a cooperative chain needs `*args, **kwargs` on its `__init__` and a `super().__init__(*args, **kwargs)` call. After refactoring: `Counter.__init__(self, *args, **kwargs)` sets `self.count = 0` and calls `super().__init__(*args, **kwargs)`; `Timestamped.__init__` does the same for `stamped`; `Named.__init__(self, name='anon', *args, **kwargs)` pulls `name` off (giving it a default), sets `self.name`, and forwards the rest. Now `Record()` walks `Counter -> Timestamped -> Named -> object`, every class gets to set its attribute, and the chain terminates at `object.__init__` with no leftover args. The pattern: every cooperative `__init__` consumes what it owns, forwards the rest."
+  section: "4-super-cooperative"
+  sectionTitle: "super() and cooperative multiple inheritance"
+
+- id: q25
+  type: short-answer
+  question: "Explain the practical difference between inheriting from a `collections.abc` class (e.g. `class Deck(Sequence):`) and using `Sequence.register(Deck)`. When would you pick one over the other?"
+  reference: "Inheriting from `Sequence` makes `Deck` an actual subclass — `Sequence` appears in `Deck.__mro__`, and `Deck` inherits every mixin method the ABC provides (`__iter__`, `__contains__`, `__reversed__`, `index`, `count`). The trade-off is that you have to be able to modify the class declaration and supply the abstract methods (`__len__`, `__getitem__`), or instantiation fails. `register`, by contrast, is a post-hoc declaration: it only affects `isinstance`/`issubclass` checks. The registered class gets zero methods from the ABC and `Sequence` is not in its MRO. Pick inheritance when you're writing the class yourself and want the derivable mixin methods for free; pick `register` when you can't modify the target class (e.g. a built-in or a third-party class) and you only need `isinstance` checks to succeed."
+  explanation: "The answer should cover: (1) inheritance adds the class to `__mro__` AND provides mixin methods; (2) `register` is virtual — affects `isinstance` only, does not change `__mro__`, gives no methods; (3) the practical choice: inherit if you control the source and want the free methods, register if you can't modify the class and only need type-check conformance. Bonus points for mentioning `typing.Protocol` as the modern alternative that plays with static type checkers."
+  section: "7-isinstance-virtual"
+  sectionTitle: "isinstance and virtual subclasses"

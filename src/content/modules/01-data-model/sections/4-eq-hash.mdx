@@ -1,0 +1,107 @@
+---
+kind: section
+title: "Equality and hashing: __eq__ and __hash__"
+order: 4
+moduleSlug: "01-data-model"
+---
+
+By default, `x == y` compares object identity — the same thing `x is y` does. That's rarely what you want for value-like classes (vectors, cards, coordinates, money amounts). You override `__eq__` to compare by value:
+
+```python
+class Point:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Point):
+            return NotImplemented
+        return self.x == other.x and self.y == other.y
+```
+
+Return `NotImplemented` (not `False`!) when the other operand isn't comparable. That tells Python to try the reflected operation on the other object before giving up.
+
+Now the trap. Override `__eq__` and Python will **silently set `__hash__` to `None`**, making your objects unhashable:
+
+```python
+>>> p = Point(1, 2)
+>>> {p}
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'Point'
+```
+
+Why? Because of a load-bearing invariant of hash-based containers:
+
+> If `a == b`, then `hash(a) == hash(b)`.
+
+Sets and dicts use hashes to bucket objects. When you ask "is `x` in this set?", the set computes `hash(x)`, finds the bucket, then checks `==` against items in that bucket. If two equal objects hash to different buckets, the set will say they're not equal even when they are. The data structure quietly corrupts.
+
+So if you change what "equal" means, you must also update what "hash" means — or opt out of hashing entirely. Python's default behavior (auto-setting `__hash__ = None` when you override `__eq__`) is a safety net: better to refuse to hash than to hash wrong.
+
+To re-enable hashing, define `__hash__`:
+
+```python
+class Point:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Point):
+            return NotImplemented
+        return self.x == other.x and self.y == other.y
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+```
+
+The standard trick: hash a tuple of the same fields you compared. Tuples hash by combining their elements' hashes, so you get the invariant for free as long as the fields are themselves hashable.
+
+```python
+>>> p1 = Point(1, 2)
+>>> p2 = Point(1, 2)
+>>> p1 == p2
+True
+>>> hash(p1) == hash(p2)
+True
+>>> {p1, p2}
+{Point object at ...}  # one element, as expected
+```
+
+Now here's what the invariant-violation bug looks like. Imagine we'd written `__hash__` as `return id(self)` — each instance gets a different hash — while keeping value-based `__eq__`:
+
+```python
+    def __hash__(self) -> int:
+        return id(self)  # BROKEN
+```
+
+```python
+>>> p1 = Point(1, 2)
+>>> p2 = Point(1, 2)
+>>> s = {p1}
+>>> p2 in s
+False  # wrong! p1 == p2, so p2 should be "in" s
+```
+
+The set put `p1` in bucket `hash(p1) % N`. When we ask `p2 in s`, the set looks in bucket `hash(p2) % N` — a different bucket — and sees nothing. Invariant violated, behavior wrong.
+
+> **Warning:** This is also why **mutable objects should not be hashable**. If you could put a list in a set, then mutate the list, its hash would change, and the set would lose track of it — `x in s` might return `False` for an object literally stored in `s`. Python's built-in lists and dicts are intentionally unhashable for this reason. Follow suit: if your class is mutable, leave `__hash__` as `None`.
+
+<details>
+<summary>Click to expand: dataclasses do this for you</summary>
+
+`@dataclass(frozen=True)` generates `__init__`, `__repr__`, `__eq__`, *and* `__hash__` automatically, and picks the right hash based on the fields. It also refuses mutation. For value-like classes, it's almost always what you want:
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Point:
+    x: float
+    y: float
+```
+
+We'll use dataclasses heavily from Module 3 onward. For this module we wrote the methods by hand so you could see the protocol.
+
+</details>

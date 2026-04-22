@@ -1,0 +1,90 @@
+---
+kind: section
+title: "Streaming between sync and async"
+order: 5
+moduleSlug: "28-mixing-sync-async"
+---
+
+The previous section covered *request/response* bridging — one coroutine submitted, one result returned. Streaming is harder: a long-lived producer on one side of the boundary feeding values continuously to a consumer on the other. The solution, almost always, is an `asyncio.Queue` plus the right cross-thread scheduling primitive.
+
+### Sync thread to async loop: `call_soon_threadsafe`
+
+Say you have a sync callback (a C library's progress callback, a thread reading from a serial port) that wants to push items into an async pipeline:
+
+```python
+import asyncio
+import threading
+import time
+
+queue: asyncio.Queue = asyncio.Queue()
+
+def sensor_thread(loop):
+    # This runs on a plain OS thread, NOT on the event loop.
+    for i in range(5):
+        time.sleep(0.1)
+        # Wrong: queue.put_nowait(i) from another thread is unsafe.
+        # Right: schedule it via call_soon_threadsafe.
+        loop.call_soon_threadsafe(queue.put_nowait, i)
+    loop.call_soon_threadsafe(queue.put_nowait, None)   # sentinel
+
+async def consumer():
+    while True:
+        item = await queue.get()
+        if item is None:
+            break
+        print("got", item)
+
+async def main():
+    loop = asyncio.get_running_loop()
+    threading.Thread(target=sensor_thread, args=(loop,), daemon=True).start()
+    await consumer()
+
+asyncio.run(main())
+```
+
+`loop.call_soon_threadsafe(callback, *args)` schedules `callback(*args)` to run on the loop's thread at the next iteration. This is the **only** asyncio API you should call from another thread aside from `run_coroutine_threadsafe` — every other asyncio call (`queue.put_nowait`, `future.set_result`, `task.cancel`) assumes it is running on the loop's thread and may corrupt internal state if called from elsewhere.
+
+> **Note:** `asyncio.Queue` is not thread-safe. Its thread-safe cousin is `queue.Queue` from the `queue` module (no asyncio integration), or `janus.Queue` from a third-party package that provides both faces. If you only need one direction, `asyncio.Queue` + `call_soon_threadsafe` is the stdlib-only answer.
+
+### Async loop to sync thread: `run_coroutine_threadsafe`
+
+The reverse direction is more straightforward. If an async task has produced a value and a sync thread is blocked waiting for it, you bridge via `run_coroutine_threadsafe` — but usually you don't need the full await; you just need to wake the sync thread. A `queue.Queue` from the `queue` module is the right container:
+
+```python
+import asyncio
+import queue
+import threading
+
+q: queue.Queue = queue.Queue()
+
+async def producer():
+    for i in range(5):
+        await asyncio.sleep(0.1)
+        q.put(i)        # queue.Queue.put is thread-safe
+    q.put(None)
+
+def sync_consumer():
+    while True:
+        item = q.get()
+        if item is None:
+            break
+        print("got", item)
+
+async def main():
+    t = threading.Thread(target=sync_consumer)
+    t.start()
+    await producer()
+    t.join()
+
+asyncio.run(main())
+```
+
+Here we don't need `call_soon_threadsafe` because we're going *into* a sync thread with a sync primitive (`queue.Queue`). The async side does normal awaits; the sync side does normal blocking `.get()`.
+
+### The shape to remember
+
+- **Sync thread pushing into async world:** `loop.call_soon_threadsafe(async_queue.put_nowait, item)`.
+- **Async loop pushing into sync world:** put on a plain `queue.Queue`; let the sync thread block on `.get()`.
+- **Either side needs a coroutine's return value from the other:** `run_coroutine_threadsafe(coro, loop).result()`.
+
+> **Aside:** If you find yourself building a lot of these bridges, consider whether the architecture is drifting toward "two mini-programs duct-taped together." Sometimes that is the correct answer for gradual adoption (next section). Sometimes it is a sign you should push the boundary further — one side all-async or all-sync with a single bridge at the edge, not one per function.

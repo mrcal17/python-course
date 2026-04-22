@@ -1,0 +1,76 @@
+---
+kind: section
+title: "Exception groups (3.11+)"
+order: 5
+moduleSlug: "37-exceptions-depth"
+---
+
+Before Python 3.11, a `try` block could raise exactly one exception. A function that did three things and wanted to report all three failures had to pick one and swallow the rest, or fabricate a custom "multi-error" class that nobody else could handle. Python 3.11 introduced `ExceptionGroup` and the `except*` syntax to fix this. If you've seen `asyncio.TaskGroup` in the wild, you've already met exception groups — a `TaskGroup` with three failing tasks raises an `ExceptionGroup` containing all three.
+
+**Raising a group.** `ExceptionGroup` is a normal class. You construct it with a message and a list of exceptions:
+
+```python
+errors = []
+for item in items:
+    try:
+        process(item)
+    except Exception as e:
+        errors.append(e)
+
+if errors:
+    raise ExceptionGroup("pipeline had failures", errors)
+```
+
+When this raises, the caller sees all of the inner exceptions, each with its own traceback, wrapped inside one group. This is the right shape when N things were attempted and M of them failed and the caller needs to know about all M.
+
+**Catching with `except*`.** Regular `except` treats a group as a single object: `except ExceptionGroup as eg:` catches the whole thing and hands you the `eg.exceptions` tuple. That works but it's clumsy. The `except*` syntax is smarter — it matches against each member of the group independently, splitting the group into "matches" and "everything else":
+
+```python
+try:
+    run_pipeline()
+except* ValueError as eg:
+    for exc in eg.exceptions:
+        log.warning("value error: %s", exc)
+except* ConnectionError as eg:
+    reconnect_and_retry()
+```
+
+Each `except*` clause handles the subset of the group that matches its class. The unmatched exceptions re-raise as a smaller group. If the original group had two `ValueError`s and one `ConnectionError`, the first clause sees a group of the two `ValueError`s, and the second sees a group containing the `ConnectionError`. Either clause can be skipped if nothing matched.
+
+Both `except*` and the exception group machinery also handle *nested* groups — a group can contain groups, and `except*` recursively flattens the matches. You rarely construct nested groups yourself, but `TaskGroup` does when child tasks themselves use task groups.
+
+**Concurrent code raises groups naturally.** This is the primary motivation for the feature:
+
+```python
+async with asyncio.TaskGroup() as tg:
+    tg.create_task(job_a())
+    tg.create_task(job_b())
+    tg.create_task(job_c())
+# If job_a and job_c both raise, TaskGroup raises
+# ExceptionGroup("unhandled errors in a TaskGroup", [err_a, err_c])
+```
+
+Before `ExceptionGroup`, the old `asyncio.gather` with `return_exceptions=False` would raise only the first failure and cancel the rest — hiding the other errors. `TaskGroup` + `ExceptionGroup` surface every failure, and `except*` lets callers handle each class of failure in one place.
+
+**Partial failures in sequential code.** You don't need concurrency to find a use. Any "process a batch, collect errors" workflow benefits:
+
+```python
+def import_rows(rows):
+    successes, failures = [], []
+    for i, row in enumerate(rows):
+        try:
+            successes.append(import_one(row))
+        except Exception as e:
+            err = RowError(i, row)
+            err.__cause__ = e
+            failures.append(err)
+    if failures:
+        raise ExceptionGroup("some rows failed", failures)
+    return successes
+```
+
+The caller gets a clean signal: either the function returns a list of successes, or it raises an `ExceptionGroup` that contains every per-row failure. The caller decides whether to fail the whole batch or handle failures selectively with `except*`.
+
+> **Note:** There are two group classes. `BaseExceptionGroup` can hold any `BaseException` (including `KeyboardInterrupt`); `ExceptionGroup` is its subclass that's restricted to `Exception` instances. Which one Python hands you depends on what you put in — passing only `Exception` subclasses gives you an `ExceptionGroup`, which is itself an `Exception` and is catchable by `except Exception:`. Passing anything outside `Exception` gives you a `BaseExceptionGroup` that `except Exception:` will NOT catch — same as for `KeyboardInterrupt` itself. `except*` works with both.
+
+This module's capstone builds a batch pipeline that produces an `ExceptionGroup` on partial failure — that's where to cement this material.

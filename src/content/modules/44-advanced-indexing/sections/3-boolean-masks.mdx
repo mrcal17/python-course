@@ -1,0 +1,78 @@
+---
+kind: section
+title: "Boolean masks"
+order: 3
+moduleSlug: "44-advanced-indexing"
+---
+
+A boolean mask is a tensor of `bool` dtype the same shape as the tensor you're indexing (or a prefix of it). When you use it as an index, you get back a 1D tensor of the selected elements — flattened, in memory order.
+
+```python
+>>> x = torch.arange(10)
+>>> x[x > 5]
+tensor([6, 7, 8, 9])
+>>> x[(x > 2) & (x < 8)]
+tensor([3, 4, 5, 6, 7])
+```
+
+Two things to note. First, the elementwise boolean operators on tensors are `&`, `|`, `~` — **not** `and`, `or`, `not`. The Python keywords force the tensor through `__bool__`, which is only defined for 0-dim tensors and otherwise raises. Second, `&` binds tighter than `<`, so you almost always want parentheses around each comparison.
+
+```python
+>>> x[x > 2 & x < 8]        # BUG: parses as x[(x > (2 & x)) < 8]
+```
+
+This is a pure footgun. It *sometimes* runs (because `2 & x` is a legal bitwise-and on integer tensors) and produces nonsense.
+
+On higher-dimensional tensors, the mask doesn't have to match the full shape. If the mask's shape is a prefix of `x`'s shape, it selects along those leading axes and keeps the trailing axes intact:
+
+```python
+>>> x = torch.arange(12).reshape(4, 3)
+>>> mask = torch.tensor([True, False, True, False])   # shape (4,), matches x's leading dim
+>>> x[mask]
+tensor([[0, 1, 2],
+        [6, 7, 8]])
+```
+
+This is how you select whole rows by a condition. A common pattern: build a boolean mask over the batch dimension, then index to keep only the qualifying rows.
+
+Full-shape masks flatten:
+
+```python
+>>> mask = x > 5
+>>> mask
+tensor([[False, False, False],
+        [False, False, False],
+        [ True,  True,  True],
+        [ True,  True,  True]])
+>>> x[mask]                  # 1D, length = number of True entries
+tensor([ 6,  7,  8,  9, 10, 11])
+```
+
+The length of the output is whatever `mask.sum()` is — it's not known at graph-build time in general, which is why `torch.compile` and `torch.jit.trace` can't handle boolean indexing the same way they handle shape-static ops. For training code inside a compiled graph, prefer the shape-preserving alternative below.
+
+### `torch.where` — the non-flattening alternative
+
+When you don't want to collapse the shape, use `torch.where(mask, a, b)`. It broadcasts `mask`, `a`, and `b` together and picks each element from `a` where the mask is `True` and from `b` where it's `False`. The output shape matches the broadcast.
+
+```python
+>>> x = torch.arange(-3, 4)
+>>> torch.where(x >= 0, x, -x)              # absolute value
+tensor([3, 2, 1, 0, 1, 2, 3])
+>>> torch.where(x >= 0, x, torch.zeros_like(x))   # ReLU
+tensor([0, 0, 0, 0, 1, 2, 3])
+```
+
+The shape is preserved. This is the right tool when you're doing a conditional transformation inside a compiled graph or when you want to keep the tensor rectangular for downstream ops.
+
+There's also the single-argument form: `torch.where(mask)` returns a tuple of 1D index tensors (one per axis) pointing at the `True` positions. This is the "give me the coordinates" version, useful when you need the indices themselves.
+
+### Mask-fill and mask-select as named ops
+
+Two related ops that are worth knowing by name:
+
+- `x.masked_fill(mask, value)` — returns a copy of `x` with entries replaced by `value` wherever `mask` is `True`. Canonical use: causal/padding attention masks, where you fill with `-inf` before a softmax. Shape is preserved.
+- `torch.masked_select(x, mask)` — same as `x[mask]`, just more explicit. Returns a 1D tensor.
+
+We'll come back to `masked_select` in section 5.
+
+> **Note:** The output length of a boolean mask select is data-dependent, which means (a) you cannot know the output shape statically, (b) the op does not fuse cleanly with `torch.compile`, and (c) on GPU it triggers a CPU-GPU sync to get the count. In hot training loops, use multiplication by the mask (see section 6) or `torch.where` instead.

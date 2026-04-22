@@ -1,0 +1,62 @@
+---
+kind: section
+title: "The event loop"
+order: 2
+moduleSlug: "27-asyncio"
+---
+
+The event loop is the scheduler at the heart of `asyncio`. It keeps a list of tasks, picks a ready one, runs it until it hits an `await`, parks it on a waiting list keyed by whatever it's waiting for (an I/O event, a timer, another task), and moves on to the next ready one. When a waited-on thing becomes ready — a socket turns readable, a timer expires, a task completes — the loop moves the parked coroutine back to the runnable list. Rinse and repeat until there's nothing left to do.
+
+In practice, you do not manage the loop by hand. You call `asyncio.run`:
+
+```python
+import asyncio
+
+async def main():
+    print("hello")
+    await asyncio.sleep(0.1)
+    print("world")
+
+asyncio.run(main())
+```
+
+`asyncio.run(coro)` does, roughly:
+
+1. Creates a fresh event loop (`asyncio.new_event_loop()`).
+2. Runs `coro` to completion on that loop (`loop.run_until_complete(coro)`).
+3. Cancels any remaining tasks, runs their cleanup, and shuts down async generators.
+4. Closes the loop.
+
+Always pass a single top-level coroutine — typically named `main()` — and do *all* your work inside it. This is the idiom:
+
+```python
+async def main():
+    # everything async happens here
+    ...
+
+if __name__ == "__main__":
+    asyncio.run(main())
+```
+
+Why not manage the loop yourself? Because the lifecycle is finicky. There's exactly one running loop per thread. You mustn't call `asyncio.run` from inside another `asyncio.run` (it raises). You must make sure async generators get cleaned up, that pending tasks are cancelled with their exceptions consumed, that the loop is closed. `asyncio.run` handles all of that. The older `loop = asyncio.get_event_loop(); loop.run_until_complete(...)` pattern you see in tutorials is deprecated for top-level use.
+
+> **Warning:** Do not call `asyncio.run(something())` from inside a coroutine, and do not call it from a library function. `asyncio.run` is for the *program entry point* — the one spot that decides "I am now an async program." Libraries that want to *be callable from* async code should expose `async def` functions and let the caller decide how to run the loop.
+
+From inside a coroutine, if you need access to the running loop, use `asyncio.get_running_loop()`:
+
+```python
+async def schedule_callback():
+    loop = asyncio.get_running_loop()
+    loop.call_later(1.0, print, "fired")
+```
+
+This raises `RuntimeError` if no loop is running — which is exactly what you want. `get_event_loop()` is a deprecated fallback that would silently create a new loop if none existed; `get_running_loop()` forces you to be inside one.
+
+<details>
+<summary>Click to expand: what runs between awaits?</summary>
+
+When your coroutine hits `await asyncio.sleep(1.0)`, the loop registers a timer one second in the future and looks for something else to do. It polls its I/O selector for any sockets/files/pipes that have become ready, runs any callbacks scheduled with `call_soon` or `call_later` whose time has arrived, wakes any tasks whose awaited future just resolved, and runs them until their next `await`. A single tick of the loop might run dozens of tasks back-to-back if they're all short.
+
+The critical invariant is: the loop runs exactly one coroutine *step* at a time. No pre-emption, no parallelism. Everything between two `await` points in a coroutine is effectively atomic with respect to other coroutines on the same loop — which is why you rarely need locks in asyncio code, only at points where you genuinely `await` while holding some conceptual resource.
+
+</details>

@@ -1,0 +1,74 @@
+---
+kind: section
+title: "Shape debugging"
+order: 6
+moduleSlug: "48-autograd-gotchas"
+---
+
+Most autograd bugs — and most PyTorch bugs in general — are actually shape bugs. A `.mean()` you thought reduced over a batch dim reduced over a feature dim instead; a broadcast you thought would give you `(B, D)` quietly gave you `(B, 1, D)`; a linear layer is fed `(B, T, D)` when it expected `(B, D)` and you don't find out for three lines when something downstream explodes with a cryptic matmul error. Shape-debugging discipline is cheap and pays for itself every session.
+
+### The first-line debug trio
+
+Before you investigate anything else, print:
+
+```python
+print(x.shape, x.dtype, x.device)
+```
+
+Those three facts answer 90% of "why is this tensor weird" questions. Shape tells you if you broadcast or reduced in the wrong place; dtype tells you if autocast or a stray integer tensor is about to bite you; device tells you if you're about to try to add a CPU tensor to a CUDA tensor and get a `RuntimeError` (or worse, hit a slow cross-device path that silently works but tanks throughput).
+
+For autograd specifically, add two more:
+
+```python
+print(x.shape, x.dtype, x.device, x.requires_grad, x.grad_fn)
+```
+
+`requires_grad` and `grad_fn` tell you whether this tensor is a leaf, whether it's in the graph, and which operation produced it. If `grad_fn` is `None` where you expected a gradient path, you detached somewhere upstream and didn't notice.
+
+### Assertions at module boundaries
+
+Inside custom `nn.Module` code, shape assertions at the entrance and exit of `forward()` catch bugs at the source instead of three call-frames away:
+
+```python
+def forward(self, x: Tensor) -> Tensor:
+    assert x.shape[-1] == self.d_model, f"expected last dim {self.d_model}, got {x.shape}"
+    # ... computation ...
+    assert out.shape == (*x.shape[:-1], self.d_model), f"bad output shape {out.shape}"
+    return out
+```
+
+The value is twofold: when the shape is wrong, the error message points directly at the module that received bad input (instead of a downstream matmul exploding with `mat1 and mat2 shapes cannot be multiplied`), and the assertion *documents the contract* — a reader can see immediately what the module expects and produces.
+
+In production training code you can swap `assert` for `if not ...: raise ValueError(...)` (since `python -O` strips asserts), but for development the `assert` form is the cleanest.
+
+### `jaxtyping` and `torchtyping`
+
+If you want shape checks in the type annotations themselves, `jaxtyping` (the modern choice, works with PyTorch despite the name) lets you write:
+
+```python
+from jaxtyping import Float, Int
+from torch import Tensor
+
+def forward(
+    self,
+    x: Float[Tensor, "batch seq d_model"],
+    mask: Int[Tensor, "batch seq"],
+) -> Float[Tensor, "batch seq d_model"]:
+    ...
+```
+
+The string annotations are both documentation and (with a runtime checker like `beartype`) actual shape validation. `torchtyping` is the older equivalent and still works, but `jaxtyping` has more active development and friendlier syntax. These tools are especially valuable in research code where the shapes of intermediate tensors encode the model architecture.
+
+### Broadcasting error messages
+
+Learn to read the two common shape errors. They sound similar but point at different bugs.
+
+**Matmul mismatch** — `mat1 and mat2 shapes cannot be multiplied (4x3 and 5x2)`. This is saying the inner dimensions don't match: for `A @ B`, `A.shape[-1]` must equal `B.shape[-2]`. Fix is almost always a transpose or a reshape you forgot.
+
+**Broadcasting mismatch** — `The size of tensor a (3) must match the size of tensor b (4) at non-singleton dimension 1`. This is saying elementwise ops (`+`, `*`, `-`) need aligned shapes along each dim, and dim 1 has `3` on one side and `4` on the other, neither of which is 1. Fix is usually that you didn't unsqueeze a broadcast axis, or you got a batch dim in the wrong place.
+
+The cryptic one is the broadcast error with "non-singleton dimension" — it's telling you which axis is the problem (dim 1) and what the two sizes are, which together localize the bug exactly.
+
+### Shape as the first hypothesis
+
+When a training run blows up in a non-obvious way — loss goes to NaN, the model doesn't learn, a kernel OOMs on an input size that worked yesterday — the first hypothesis should be "a shape is wrong somewhere." Print shapes at module boundaries. Check that the batch dim is where you think it is. Verify that `.mean(dim=)` is reducing the axis you think. Autograd gotchas feel mysterious until you realize half of them are actually shape gotchas that happened to blow up inside an autograd op.

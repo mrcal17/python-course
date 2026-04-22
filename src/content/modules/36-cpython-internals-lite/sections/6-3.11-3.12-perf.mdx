@@ -1,0 +1,46 @@
+---
+kind: section
+title: "Recent perf improvements"
+order: 6
+moduleSlug: "36-cpython-internals-lite"
+---
+
+Python has a reputation for being slow. That reputation is partly earned — the language's design genuinely makes aggressive optimization hard — and partly a decade out of date. The 3.11, 3.12, and 3.13 releases have landed real, measurable wins, some of them large. It is worth knowing what changed, because "upgrade Python" is occasionally the easiest 10-25% speedup you will ever get.
+
+### 3.11: the specializing adaptive interpreter
+
+The headline feature of 3.11 (PEP 659) is sometimes called the **specializing adaptive interpreter**. The short version: the VM watches each opcode site as your program runs, notices what types actually show up there, and rewrites the opcode in place to a specialized form that's faster for that type.
+
+Concretely: `BINARY_OP` is a generic "add/subtract/multiply two things" opcode, and it has to check the types of both operands, look up the `__add__` or `__mul__` method, deal with `NotImplemented`, etc. If the first million times through a particular `BINARY_OP` site both operands were `int`, the interpreter swaps in a `BINARY_OP_ADD_INT` specialization that skips the generic dispatch and goes straight to the C integer-addition path. If a `str` ever shows up, the site "deoptimizes" back to the generic form.
+
+You don't write anything to enable this. It's per-call-site, not per-function, and it adapts during execution. The effect on real-world Python benchmarks (pyperformance) was roughly a 25% speedup between 3.10 and 3.11 — with no code changes.
+
+There are many more specializations than `BINARY_OP`: `LOAD_ATTR` specializes by type and attribute kind (instance dict, slot, class attribute), `CALL` specializes by callable type, `LOAD_GLOBAL` specializes after the first lookup. The VM is doing profile-guided micro-JIT-like work behind the scenes while looking like a regular bytecode interpreter.
+
+### 3.12: smaller wins, prep for bigger ones
+
+3.12 added more specializations and made the compiler emit smaller, better bytecode. The user-visible speedup over 3.11 was more modest — call it 5% on typical code — but the structural work was significant. In particular, 3.12 laid groundwork for the **per-interpreter GIL**, which we'll get to in a moment.
+
+3.12 also introduced a *much* better error message system (PEP 657 was in 3.11, extended in 3.12), cleaner generic syntax (PEP 695), and several CPython-internal refactors that make future work easier.
+
+### 3.13: the free-threaded build
+
+3.13 (October 2024) is the release where a lot of long-running work ships, including two big ones:
+
+**PEP 703 — optional free-threaded build**, also called "no-GIL Python." You can build CPython 3.13 with a compile-time flag (`--disable-gil`) that removes the global interpreter lock entirely, allowing genuine multi-core CPython threading. It is marked experimental in 3.13 and has a real single-threaded performance cost (~10-15%, because the fine-grained locking added to replace the GIL is not free), and not all C extensions work yet. But it is real, it is merged, and for CPU-bound multithreaded Python workloads the speedups are substantial.
+
+**PEP 744 — an experimental JIT.** 3.13 ships a copy-and-patch JIT compiler, also behind a build flag. It's not yet faster than the specializing interpreter in most cases, but the infrastructure is in place and it's the groundwork for further speedups in 3.14+.
+
+And **per-interpreter GIL (PEP 684)**, which actually landed in 3.12 but gets its public Python API in 3.13 — you can now create subinterpreters that each have their own GIL, from Python code, enabling true parallelism without the compile-time free-threaded build.
+
+### Why you should care
+
+Three reasons:
+
+1. **Staying on recent Python versions is the lowest-effort performance improvement available.** You do not have to rewrite anything. You update the version and, on most workloads, things get faster.
+2. **The ecosystem has been chasing alternatives** — Cython, Numba, PyPy, mypyc, Pyston, Cinder, various JIT experiments — for a decade because CPython was slow. Some of those projects remain useful. But a lot of the pressure to reach for them has eased: if a 25% speedup from 3.10 to 3.11 would get you to acceptable, you may not need a JIT or a rewrite.
+3. **The "GIL forever" narrative is out of date.** The GIL is not gone in standard 3.13, but both escape hatches (free-threaded build, per-interpreter GIL) exist now, and the direction is clear. Code you write today that cleanly separates state between threads or subinterpreters is positioned to get real parallelism as the tooling matures.
+
+### What's next
+
+That closes this module. What you now have: a working picture of how Python compiles to bytecode, how objects are laid out in memory, how memory is freed, and where recent performance work has gone. The capstone is next — a toy `StackMachine` that executes its own tiny bytecode, mirroring at small scale what CPython's `ceval.c` does at enormous scale.

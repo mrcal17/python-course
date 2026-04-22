@@ -1,0 +1,48 @@
+---
+kind: section
+title: "Transform as callable"
+order: 1
+moduleSlug: "47-pipelines-transforms"
+---
+
+A transform is the simplest possible thing: an object that takes a sample and returns a sample. In type-hint form,
+
+```python
+from typing import Callable, TypeVar
+
+Sample = TypeVar("Sample")
+Transform = Callable[[Sample], Sample]
+```
+
+That's it. Any callable that maps a sample to a sample is a transform. A bare function is a transform. A lambda is a transform. A `functools.partial` of a function is a transform. A class with `__call__` defined is a transform. A `torch.nn.Module` instance — which is a callable because `nn.Module.__call__` routes to `forward` — is a transform. The protocol does no bookkeeping: if you can call it on a sample and get a sample back, the pipeline will happily thread it through.
+
+The reason the "class with `__call__`" form shows up more than you'd think is that transforms often need *state* — a mean and standard deviation for normalization, a pre-built vocabulary for tokenization, a random generator for reproducibility. A function with closed-over config works but makes the state invisible to the rest of the system (you can't pickle a closure, you can't print a closure sensibly, you can't override a closure's parameter from a config file). A small class is the idiomatic answer:
+
+```python
+class Normalize:
+    def __init__(self, mean: float, std: float) -> None:
+        self.mean = mean
+        self.std = std
+
+    def __call__(self, sample: float) -> float:
+        return (sample - self.mean) / self.std
+
+    def __repr__(self) -> str:
+        return f"Normalize(mean={self.mean}, std={self.std})"
+```
+
+```python
+>>> norm = Normalize(mean=0.5, std=2.0)
+>>> norm(3.5)
+1.5
+>>> [norm]
+[Normalize(mean=0.5, std=2.0)]
+```
+
+Notice the `__repr__`. Pipelines tend to grow long, and when you print one to check what you configured, you want to see `Compose(Resize(224), Normalize(mean=0.5, std=2.0), ...)` — not `Compose(<function resize at 0x7f...>, <Normalize object at 0x7f...>)`. Every stateful transform you write should have a `__repr__` that shows its config. It costs three lines and saves you hours of debugging during experimentation.
+
+The `nn.Module` corner of this gets interesting when your transform is *learnable*. A learnable augmentation — say, a small image encoder that crops to salient regions — is a real thing in modern training. Implementing it as an `nn.Module` means its parameters register with the parent module (so `state_dict()` captures them), gradients flow through if the transform is differentiable, and you can `.to(device)` it along with the rest of your model. The call site is unchanged: `transform(sample)` is `transform.__call__(sample)` is `transform.forward(sample)`. Deterministic transforms stay as plain callables; `nn.Module` is the escape hatch for the learnable case.
+
+> **Note:** The modern API in torchvision is `torchvision.transforms.v2`. The original `torchvision.transforms` (the "v1" API) is still present for backwards compatibility but has several design flaws that v2 fixes — most importantly, v1 transforms are defined on PIL images, not tensors, which forces a PIL conversion in the middle of your pipeline. v2 transforms work natively on tensors, on `tv_tensors.Image`, `tv_tensors.Mask`, and `tv_tensors.BoundingBoxes` — which matters because a segmentation transform needs to apply the *same* random crop to both the image and the mask, and v2 threads that through automatically. If you're starting a new project, start on v2.
+
+The important takeaway for this section is that the protocol is deliberately unopinionated. There is no `Transform` base class you must inherit from. There is no registry. There is no `@transform` decorator that wraps your function. A transform is anything you can call, and the pipeline machinery we build in the next section will accept all of them without caring which concrete form you used.

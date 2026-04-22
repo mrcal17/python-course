@@ -1,0 +1,75 @@
+---
+kind: section
+title: "Picking einsum vs einops"
+order: 6
+moduleSlug: "45-einsum-einops"
+---
+
+The dividing line is simple once you've used both tools for a while.
+
+**`einsum` when it's math.** Any time you're combining two (or more) tensors along shared axes, or summing a single tensor along some axes — products, sums, contractions, matmuls, inner products, outer products, bilinear forms, attention scores, attention-weighted values. The indices describe an equation, and an index that appears in an input but not an output is summed over. That is a computation.
+
+**`einops` when it's geometry.** Any time you're just moving data around — reshaping, permuting, splitting axes, merging axes, pooling (which is reduce-along-axes), broadcasting (repeat). No new values are computed from old ones by multiplication; the tensor's layout changes and its numbers get copied, averaged, maxed, or replicated.
+
+You can feel the split by looking at the pattern strings. `"ij,jk->ik"` has a comma and the two sides share an index — that means "contract." `"b c h w -> b c (h w)"` has no comma and no sum — that means "reshape." einsum has comma+arrow+contraction, einops has arrow+renamed-axes.
+
+### Often you use both in the same block
+
+A full multi-head attention pass looks something like this:
+
+```python
+>>> import torch
+>>> from einops import rearrange
+>>> B, N, D, H = 4, 10, 512, 8
+>>> x = torch.randn(B, N, D)
+>>> # produced by some Linear layers elsewhere:
+>>> q_flat = torch.randn(B, N, D)
+>>> k_flat = torch.randn(B, N, D)
+>>> v_flat = torch.randn(B, N, D)
+
+>>> # Split each into heads: (B, N, H*D_head) -> (B, H, N, D_head)
+>>> q = rearrange(q_flat, "b n (h d) -> b h n d", h=H)
+>>> k = rearrange(k_flat, "b n (h d) -> b h n d", h=H)
+>>> v = rearrange(v_flat, "b n (h d) -> b h n d", h=H)
+
+>>> # Attention scores (math: contract over d)
+>>> scores = torch.einsum("bhqd,bhkd->bhqk", q, k) / (D // H) ** 0.5
+>>> probs = torch.softmax(scores, dim=-1)
+
+>>> # Weighted values (math: contract over k)
+>>> out = torch.einsum("bhqk,bhkd->bhqd", probs, v)
+
+>>> # Merge heads back: (B, H, N, D_head) -> (B, N, H*D_head)
+>>> out = rearrange(out, "b h n d -> b n (h d)")
+>>> out.shape
+torch.Size([4, 10, 512])
+```
+
+Every line is one of the two primitives, and every axis is named at every line. Compare to the classic implementation with `.view(...).transpose(...).contiguous()` chains before every matmul: same number of floating-point operations, maybe four times as many lines of shape juggling, and the axis names have to live in variable names and comments rather than in the code that operates on them.
+
+### One-line pipelines
+
+When the operation really is "geometry, then math, then geometry," you don't have to force it into three lines. You can inline:
+
+```python
+>>> q_heads = rearrange(torch.randn(4, 10, 512), "b n (h d) -> b h n d", h=8)
+>>> k_heads = rearrange(torch.randn(4, 10, 512), "b n (h d) -> b h n d", h=8)
+>>> scores = torch.einsum("bhqd,bhkd->bhqk", q_heads, k_heads)
+```
+
+Or for geometry-only pipelines, `rearrange` and `reduce` compose naturally — you can follow one with the other, and each step is a named transformation.
+
+### When to reach for the built-in op instead
+
+Neither tool is magic. There are places where the built-in PyTorch call is both shorter and clearer:
+
+- `x.sum()`, `x.mean()` over an entire tensor — no names needed, no need for a pattern string.
+- `a @ b` for a single matmul where the axis names don't add information.
+- `F.relu(x)`, `F.softmax(x, dim=-1)` — these aren't shape operations at all.
+- `torch.cat`, `torch.stack` — joining tensors along an axis. Einops has `pack`/`unpack` for these, but they're not as universally used and the built-ins are a reasonable default.
+
+The rule of thumb: **reach for einsum/einops when you find yourself writing a three-or-more-line chain of shape ops to set up a single matmul or reduction**. That's exactly the case they are designed to replace.
+
+### What's next
+
+Module 46 is **Datasets and DataLoaders**: the `torch.utils.data` abstractions you use to feed batched, shuffled, possibly-on-GPU tensors into a training loop. The einsum/einops fluency from this module shows up immediately when your custom dataset's `__getitem__` returns tensors with nontrivial shapes and your collate function has to stack them — the cleanest stacking code reads like a one-line `rearrange` at the end of a collate function.

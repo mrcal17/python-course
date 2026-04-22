@@ -1,0 +1,51 @@
+---
+kind: section
+title: "as_completed and wait"
+order: 3
+moduleSlug: "26-concurrent-futures"
+---
+
+`executor.map` is great when every task takes about the same time and you want results in input order. It's terrible when tasks finish in wildly different times — because `map` hands them back **in submission order**, the one slow task at position 0 blocks you from seeing the nine fast ones at positions 1..9 even after they're done.
+
+`concurrent.futures.as_completed(futures)` inverts the order. It takes an iterable of futures and yields each one **the moment it finishes**, regardless of when it was submitted. This is the idiomatic "submit all, process as they finish" pattern:
+
+```python
+from concurrent.futures import ThreadPoolExecutor, as_completed
+
+urls = [...]
+with ThreadPoolExecutor(max_workers=8) as executor:
+    future_to_url = {executor.submit(fetch, url): url for url in urls}
+    for future in as_completed(future_to_url):
+        url = future_to_url[future]
+        try:
+            data = future.result()
+        except Exception as e:
+            print(f"{url} failed: {e}")
+        else:
+            print(f"{url} -> {len(data)} bytes")
+```
+
+A few things to notice. We keep a dict mapping each future back to the input that produced it — `as_completed` gives you futures in finish order, not in the order of the list you passed, so you cannot rely on index alignment. The dict is how you recover "which URL did this result come from." We call `future.result()` inside `try`/`except` because exceptions raised inside a task surface at `.result()` time (section 5).
+
+`as_completed` accepts an optional `timeout` argument. If the timeout expires before all futures are done, it raises `concurrent.futures.TimeoutError` — the futures it already yielded are fine; the ones it hadn't reached yet keep running in the background, and you can still call `.result()` on them individually if you want.
+
+### `wait` — bulk status check
+
+`concurrent.futures.wait(futures, timeout=None, return_when=ALL_COMPLETED)` is the other bulk tool. It doesn't yield; it *blocks* until some condition is met, then returns a `(done, not_done)` named tuple partitioning the input:
+
+- `return_when=ALL_COMPLETED` (default) — wait until every future has finished.
+- `return_when=FIRST_COMPLETED` — return as soon as one future finishes. The others keep running.
+- `return_when=FIRST_EXCEPTION` — return as soon as one future finishes with an exception, or when all have finished (whichever comes first).
+
+```python
+from concurrent.futures import wait, FIRST_COMPLETED
+
+done, not_done = wait(futures, timeout=5, return_when=FIRST_COMPLETED)
+for f in done:
+    print(f.result())
+# not_done is still running; you can wait on them again, cancel them, etc.
+```
+
+`wait` does not raise on timeout — if the timeout expires, whatever is done goes in `done` and the rest go in `not_done`. That's the signature difference: `as_completed` is stream-oriented and raises on timeout; `wait` is snapshot-oriented and reports timeout via the partition.
+
+> **When to use which.** If you want to **process results as they come in**, use `as_completed`. If you want to **wait until N of them are ready** or just poll state, use `wait`. If you want **everything in input order**, use `map`. Same pool, three shapes of consumption.

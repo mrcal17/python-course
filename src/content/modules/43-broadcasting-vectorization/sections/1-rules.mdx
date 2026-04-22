@@ -1,0 +1,88 @@
+---
+kind: section
+title: "The broadcasting rules"
+order: 1
+moduleSlug: "43-broadcasting-vectorization"
+---
+
+Here are the rules, complete, in four lines:
+
+1. **Right-align** the two shapes. Pad the shorter one with `1`s on the left until both have the same number of dimensions.
+2. Walk each pair of dimensions from the right. They are **compatible** if they are equal, or if one of them is `1`.
+3. The output shape takes the **max** of each pair — a size-`1` axis gets stretched (conceptually, no memory is copied) to match the other.
+4. If any pair fails step 2 (neither equal nor containing a `1`), PyTorch raises `RuntimeError: The size of tensor a (X) must match the size of tensor b (Y) at non-singleton dimension D`.
+
+Four rules, one error mode. Let's put them to work.
+
+### Example 1: scalar plus 4D tensor
+
+```python
+>>> import torch
+>>> x = torch.randn(2, 3, 4, 5)       # shape (2, 3, 4, 5)
+>>> y = torch.tensor(7.0)             # shape ()
+>>> (x + y).shape
+torch.Size([2, 3, 4, 5])
+```
+
+A 0-d tensor has shape `()`. Right-align and pad: `(1, 1, 1, 1)` versus `(2, 3, 4, 5)`. Every pair is `(1, anything)`, so every pair is compatible. Output shape is `(2, 3, 4, 5)`. No loop, no copy — the scalar is broadcast across every element.
+
+### Example 2: per-channel bias on an image batch
+
+```python
+>>> x = torch.randn(8, 3, 32, 32)     # (B, C, H, W)
+>>> bias = torch.randn(3)             # (C,)
+>>> (x + bias.view(1, 3, 1, 1)).shape
+torch.Size([8, 3, 32, 32])
+```
+
+Here you have to reshape the bias to `(1, 3, 1, 1)` first. Why? Because right-aligning `(3,)` against `(8, 3, 32, 32)` gives `(1, 1, 1, 3)` — which tries to broadcast a 3-long axis against the *last* dimension (width), not the channel dimension. Broadcasting aligns on the right, always. If you want the 3 to land on the channel axis, you insert the size-1 placeholders yourself.
+
+### Example 3: column vector plus row vector → matrix
+
+The classic outer-style broadcast:
+
+```python
+>>> col = torch.arange(3).view(3, 1)  # shape (3, 1)
+>>> row = torch.arange(4).view(1, 4)  # shape (1, 4)
+>>> col + row
+tensor([[0, 1, 2, 3],
+        [1, 2, 3, 4],
+        [2, 3, 4, 5]])
+>>> (col + row).shape
+torch.Size([3, 4])
+```
+
+Right-align `(3, 1)` and `(1, 4)`. Column from the right: `1` vs `4` — one is 1, compatible, stretches to 4. Next column: `3` vs `1` — stretches to 3. Output shape `(3, 4)`. A 3x4 table of pairwise sums, no loop. This is the core trick behind pairwise distance matrices.
+
+### Example 4: broadcasting against a batched 3D tensor
+
+```python
+>>> x = torch.randn(4, 10, 6)         # (B, T, D)
+>>> d = torch.randn(6)                # (D,)
+>>> (x + d).shape
+torch.Size([4, 10, 6])
+```
+
+Right-align `(6,)` against `(4, 10, 6)` — pad left to `(1, 1, 6)`. Pairs from the right: `6` and `6` (equal), `1` and `10` (stretch), `1` and `4` (stretch). Output `(4, 10, 6)`. This is the shape of adding a per-feature constant to every token of every sequence — and it just works, because the last axis matched naturally.
+
+### Example 5: the one that fails
+
+```python
+>>> a = torch.randn(2, 3)             # (2, 3)
+>>> b = torch.randn(2)                # (2,)
+>>> a + b
+RuntimeError: The size of tensor a (3) must match the size of tensor b (2) at non-singleton dimension 1
+```
+
+Right-align `(2,)` against `(2, 3)` — pad to `(1, 2)`. Pairs from the right: `2` vs `3` — neither equal nor 1. Dead. The error message even names the offending axis (`dimension 1`). This is almost always a user bug, not a framework limitation: you probably meant `b` to be `(2, 1)` (a column, one value per row) or `(3,)` (one value per column). The fix is an explicit reshape: `a + b[:, None]` makes `b` a column vector and broadcasts correctly.
+
+### Reading the error
+
+When PyTorch throws a broadcasting error, read it mechanically:
+
+1. Write both shapes down, right-aligned.
+2. Pad the shorter with `1`s on the left.
+3. Find the first column (from the right) where neither number is `1` and they are not equal. That's the culprit — and the error message tells you exactly which axis.
+4. Decide whether the fix is a `view`/`reshape` to insert a size-1 axis, a `None`/`unsqueeze` to promote a vector, or a genuine shape bug upstream.
+
+Broadcasting is not guesswork. It is four mechanical rules applied from the right, and PyTorch tells you which axis broke. A few minutes with a notebook will make the rules feel automatic.

@@ -1,0 +1,83 @@
+---
+kind: section
+title: "Handlers and formatters"
+order: 3
+moduleSlug: "40-logging-observability"
+---
+
+A **handler** is "where does this log record go?" A **formatter** is "what does it look like when it gets there?" A single logger can have any number of handlers, and each handler can have exactly one formatter. Together they're the plumbing the logger sends records through.
+
+### Handlers
+
+The stdlib ships with a dozen or so. You will, in practice, use four:
+
+```python
+import logging
+from logging.handlers import RotatingFileHandler, SysLogHandler
+
+console = logging.StreamHandler()                          # to stderr by default
+file = logging.FileHandler("app.log")                      # to a file, append mode
+rotating = RotatingFileHandler("app.log",
+                               maxBytes=10_000_000,
+                               backupCount=5)              # rotates at 10MB, keeps 5
+syslog = SysLogHandler(address="/dev/log")                 # to local syslog
+```
+
+- `StreamHandler` writes to any file-like object. Default is `sys.stderr`.
+- `FileHandler` opens a file and appends forever. Fine for short-lived scripts; a liability in long-running services because log files grow without bound.
+- `RotatingFileHandler` (in `logging.handlers`, not the top-level `logging`) rolls the file over when it hits `maxBytes`, keeping `backupCount` old versions. There's also `TimedRotatingFileHandler` which rolls on a schedule.
+- `SysLogHandler` ships records to a syslog daemon (local or remote). Common on Unix servers in environments without a structured logging platform.
+
+You attach a handler to a logger with `logger.addHandler(h)`. A handler has its own level (`h.setLevel(logging.WARNING)`), so you can attach two handlers to the same logger with different thresholds:
+
+```python
+log = logging.getLogger()       # the root
+log.setLevel(logging.DEBUG)     # let everything through the logger
+
+console = logging.StreamHandler()
+console.setLevel(logging.INFO)  # console shows INFO and up
+
+file = logging.FileHandler("errors.log")
+file.setLevel(logging.WARNING)  # file captures WARNING and up
+
+log.addHandler(console)
+log.addHandler(file)
+```
+
+One logger, two destinations, two different filters. This is the shape of almost every real logging configuration.
+
+### Formatters
+
+A formatter controls the text of a record. The default format is ugly (`WARNING:root:something happened`), so you almost always replace it. The format string uses `%`-style interpolation with record attributes:
+
+```python
+fmt = logging.Formatter(
+    fmt="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S",
+)
+console.setFormatter(fmt)
+```
+
+That produces lines like:
+
+```
+2026-04-21T09:14:02 INFO     mypkg.db: connection established
+2026-04-21T09:14:05 WARNING  mypkg.db: retrying after timeout
+```
+
+Useful attributes you'll reach for: `asctime` (formatted timestamp), `levelname`, `name` (logger name), `message` (the log message itself), `filename`, `lineno`, `funcName`, `process`, `thread`. The full list is in the [LogRecord attributes](https://docs.python.org/3/library/logging.html#logrecord-attributes) table.
+
+### The big picture
+
+When you call `log.info("hi")`, here is what happens:
+
+1. The logger checks its own effective level. If `INFO` is below it, the record is dropped. Done.
+2. Otherwise, Python creates a `LogRecord`.
+3. The record is passed through the logger's filters. Survivors continue.
+4. Each handler on the logger is given the record. Each handler checks *its own* level — this is a second filter — and runs its own filters.
+5. Surviving handlers format the record with their formatter and emit it.
+6. If `logger.propagate` is `True` (the default), the record also walks up to the parent logger and the parent's handlers repeat steps 4–5.
+
+Two filtering stages, one tree. Almost every "why is this logging weird" question is answered by drawing this flowchart on a napkin.
+
+> **Note:** Adding the same handler multiple times is a classic cause of duplicate log lines. If your INFO messages start appearing twice, check whether you configured the root logger *and* a child logger, or called your setup function twice. The fix is usually `logger.handlers.clear()` at the top of your setup, or just not configuring child loggers when the root handles it.

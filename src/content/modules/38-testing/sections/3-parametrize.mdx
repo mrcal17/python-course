@@ -1,0 +1,78 @@
+---
+kind: section
+title: "Parametrize"
+order: 3
+moduleSlug: "38-testing"
+---
+
+You wrote `test_add_1_plus_2`, `test_add_2_plus_3`, `test_add_5_plus_0`. Three tests, the same three lines of code, the only difference being the inputs and expected output. That's the shape `@pytest.mark.parametrize` was designed for.
+
+```python
+import pytest
+
+@pytest.mark.parametrize("a, b, expected", [
+    (1, 2, 3),
+    (2, 3, 5),
+    (5, 0, 5),
+    (-1, 1, 0),
+    (100, 200, 300),
+])
+def test_add(a, b, expected):
+    assert add(a, b) == expected
+```
+
+Pytest runs `test_add` five times, once per row. Each invocation gets distinct `a`, `b`, `expected`. In `-v` mode you see five separate test lines — not one test — with IDs like `test_add[1-2-3]`, `test_add[2-3-5]`, etc. If one row fails, only that row is reported; the rest still run.
+
+The first argument is a *string of parameter names* (comma-separated if more than one), and the second is a *list of tuples* (or a list of single values, if there's only one parameter). The parameter names have to match the test function signature exactly.
+
+The auto-generated test IDs (`[1-2-3]`) are fine for small integers but get ugly fast — for dicts, objects, or long strings the ID becomes unreadable. Use `ids=` to name rows explicitly:
+
+```python
+@pytest.mark.parametrize("url, expected_host", [
+    ("https://example.com", "example.com"),
+    ("http://localhost:8080/path", "localhost"),
+    ("https://user:pass@api.example.com:443", "api.example.com"),
+], ids=["simple_https", "localhost_with_port", "auth_and_port"])
+def test_parse_host(url, expected_host):
+    assert parse_host(url) == expected_host
+```
+
+Now failures say `test_parse_host[auth_and_port]` instead of `test_parse_host[https://user:pass@api.example.com:443-api.example.com]`. The saved seconds add up every time the suite fails.
+
+**Stacking** parametrize decorators produces a Cartesian product:
+
+```python
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "ascii"])
+@pytest.mark.parametrize("text", ["hello", "héllo", ""])
+def test_roundtrip(text, encoding):
+    try:
+        assert text.encode(encoding).decode(encoding) == text
+    except UnicodeEncodeError:
+        pytest.skip(f"{text!r} not representable in {encoding}")
+```
+
+Three encodings × three texts = nine test cases, generated from two small lists. This is where parametrize scales: instead of writing a nested loop inside a single test (which would hide *which* combination failed behind a single `AssertionError`), you get nine independently-reported tests with distinct IDs.
+
+> **Note:** Parametrize and fixtures cooperate cleanly. A parametrized test can still accept fixtures — pytest resolves parameters first, then fixtures. And a parametrized fixture (from the previous section) is effectively parametrize applied at the fixture layer; every test that uses that fixture inherits its parameter matrix.
+
+When to parametrize and when not to: use it when the tests are *genuinely the same logic with different data*. If two cases require different assertions, different setup, or different failure modes, don't force them into one parametrized test just for brevity — you'll make failures harder to read. Two focused tests beat one smart parametrized test whenever the logic diverges.
+
+<details>
+<summary>Click to expand: `pytest.param` for per-row metadata</summary>
+
+You can attach IDs and marks to specific rows instead of doing it globally. `pytest.param(value, id=..., marks=...)` wraps a row:
+
+```python
+@pytest.mark.parametrize("value", [
+    1,
+    2,
+    pytest.param(3, marks=pytest.mark.skip(reason="known bug #123")),
+    pytest.param(4, id="four_special"),
+])
+def test_thing(value):
+    ...
+```
+
+This is how you skip, xfail, or name individual rows without restructuring the whole decorator. Common use: xfail a row that exposes a known bug so the suite stays green while the bug ticket stays open.
+
+</details>

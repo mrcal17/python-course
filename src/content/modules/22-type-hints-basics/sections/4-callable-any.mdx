@@ -1,0 +1,62 @@
+---
+kind: section
+title: "Callable and Any"
+order: 4
+moduleSlug: "22-type-hints-basics"
+---
+
+When you take a function as an argument — the `key` parameter of `sorted`, a `filter` predicate, an event handler, a retry-policy hook — you need to describe its signature. That's what `Callable` is for:
+
+```python
+from collections.abc import Callable
+
+def apply(fn: Callable[[int, int], int], a: int, b: int) -> int:
+    return fn(a, b)
+
+def sort_by(items: list[str], key: Callable[[str], int]) -> list[str]:
+    return sorted(items, key=key)
+```
+
+The shape is `Callable[[arg1_type, arg2_type, ...], return_type]`. The first element — the inner list — is the parameter types in order. The second element is the return type. `Callable[[int, int], int]` is "takes two ints, returns an int." `Callable[[str], int]` is "takes a str, returns an int." `Callable[[], None]` is "takes nothing, returns nothing" — the classic side-effect callback.
+
+When you don't care about the arguments at all, use `...`:
+
+```python
+def retry(fn: Callable[..., int], attempts: int) -> int:
+    for _ in range(attempts):
+        try:
+            return fn()
+        except Exception:
+            continue
+    raise RuntimeError("exhausted")
+```
+
+`Callable[..., int]` means "any callable that returns an int; I don't care what arguments it takes." This is more permissive — and less informative — than listing the arguments, but it's appropriate when the function genuinely works with callables of varying shapes.
+
+`Callable` lives in `collections.abc` (modern) or `typing` (older). Both work; prefer `collections.abc` for the same PEP 585 reason that `list[int]` beats `List[int]`.
+
+A note on lambda and local functions: both are just callables, and annotations on parameters of a lambda are not supported syntactically, but the *type* of a lambda is inferred from context. `sort_by(names, lambda s: len(s))` type-checks fine — the checker sees you're passing a `Callable[[str], int]` and verifies the lambda matches.
+
+### `Any` — the escape hatch
+
+`Any` (from `typing`) is a special type with one job: turn off the checker for that value. A variable annotated `Any` is compatible with every operation, and any value is compatible with `Any`. It's assignment-compatible in both directions — everything is `Any`, `Any` is everything.
+
+```python
+from typing import Any
+
+def parse_json(text: str) -> Any:
+    import json
+    return json.loads(text)
+```
+
+This is useful when you genuinely do not know — `json.loads` returns something that could be a dict, a list, a string, a number, a bool, or `None`, and without parsing the schema there's no way to be more specific. `Any` says "the checker should treat the return value as dynamically typed."
+
+The trap: `Any` is *viral*. If you take an `Any` and do anything with it — call a method, index into it, pass it to another function — the result is also `Any`. An `Any` in one place silently disables type checking for anything downstream that touches it. A codebase that returns `Any` everywhere gets essentially no value from its type checker.
+
+Reach for `Any` only when you genuinely cannot express the type, or as a temporary placeholder while you're working out a tricky API. The much better tools for "I don't know the type but I want *some* safety" are:
+
+- `object` — every value is compatible with `object`, but the checker will make you narrow it with `isinstance` before using it. Opposite of `Any`: it accepts anything, but restricts everything you do with it.
+- A union of the actual types — `int | str | None`, if those are really the only three cases.
+- A `TypedDict` or `Protocol` — if the value is a dict or an object with known structure, describe the shape precisely. We'll see `TypedDict` in section 6.
+
+> **Note:** When a type checker reports the inferred type of an expression, it will often say something like `Revealed type is "Any"`. If that surprises you, it almost always means you got back an `Any` from an untyped third-party library (or your own untyped function) and forgot to narrow it. Track it back upstream and either annotate the source or narrow explicitly — don't let the `Any` propagate.

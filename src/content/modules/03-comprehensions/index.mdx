@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Comprehensions and Generator Expressions"
+order: 3
+---
+
+Python's earliest functional tools were `map`, `filter`, and `reduce` — a direct import from Lisp. They're still there (well, two of them), but idiomatic Python moved on. The code you read today uses comprehensions and generator expressions: `[x * 2 for x in xs]` instead of `list(map(lambda x: x * 2, xs))`. There's nothing the old forms can do that the new forms can't, and the new forms read more like the English description of what's happening. That's not nothing — it's most of what readability *is*.
+
+The shift wasn't just about syntax. Comprehensions express three things in one line — an output expression, an iteration, and an optional filter — in the same order you'd say them out loud ("give me `x * 2` for each `x` in `xs` where `x` is positive"). They desugar to a for-loop with an `append`, but the compiler knows that and generates tighter bytecode than the hand-written version. You get a local scope (the loop variable doesn't leak), slightly faster execution, and a self-contained expression you can drop into an argument list, a return statement, or a nested structure. The `map`/`filter` versions don't compose any of that nearly as cleanly.
+
+The one genuinely new capability is the **generator expression**: `(x * 2 for x in xs)` — same surface syntax but with parentheses, which produces a lazy iterator instead of a materialized list. This is how you process a 10-gigabyte log file one line at a time without running out of memory, how you chain transformations without allocating intermediate lists, how you consume an infinite stream. When a list comprehension would require materializing every element just to hand it to `sum` or `max` or a `for` loop, a generator expression streams.
+
+> **Note:** The parens-versus-brackets distinction hides a real semantic difference. `[...]` allocates; `(...)` doesn't. For a ten-thousand-item computation it hardly matters; for a ten-million-item one it's the difference between a snappy pipeline and an OOM kill.
+
+This module covers the four comprehension flavors (list, dict, set, generator), the sweet spot where they beat plain loops, the **walrus operator** (`:=` from PEP 572) for sharing a computed value between a filter and an output expression, and — crucially — the point at which a comprehension stops being a clarity win and becomes obfuscation. A two-control-subexpression guideline works as a rule of thumb: one `for` plus one `if`, or two `for`s with no filter, is usually fine; more than that, break it apart. We'll close with a direct comparison against `map`/`filter`/`reduce` so you know when (rarely) the older form is still the cleaner choice.
+
+Use the table of contents below to work through each section.

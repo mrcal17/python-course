@@ -1,0 +1,31 @@
+---
+kind: section
+title: "When you actually need one"
+order: 4
+moduleSlug: "32-metaclasses"
+---
+
+The honest answer is: rarely. But there are a handful of situations where a metaclass is the right tool, and they share a common shape — you need to do something *before the class exists*, or you need the result of the class statement to be *something other than what the body declared*.
+
+**DSL-style class bodies.** The best-known example is `enum.Enum`. When you write:
+
+```python
+class Color(Enum):
+    RED = 1
+    GREEN = 2
+    BLUE = 3
+```
+
+...the finished `Color` class does not have three integer attributes. It has three `Color` instances — `Color.RED` is `Color(1)`, a real enum member. That transformation happens in `EnumType.__new__` (the metaclass that `Enum` uses): it walks the namespace, sees the `RED = 1` assignments, pops them out, builds a `Color` instance for each, and reattaches them. By the time the class exists, the integers are gone and the instances have taken their place. You could not write this with `__init_subclass__` alone because `__init_subclass__` runs *after* the class is built — the integer attributes would already be on the class, and replacing them in place would be messier than building the class correctly the first time.
+
+The same shape applies whenever a class body is meant to be *read* as a declaration, not executed as code. ORMs that let you write `class User(Model): name = CharField(max_length=100)` and want `User.name` to be a descriptor with knowledge of the model it belongs to. Form libraries, serializers, schema validators — anything where the source text of the class body is a little configuration language embedded in Python.
+
+**Capturing definition order before 3.7.** Before Python 3.7, class-body namespaces were plain `dict`s that didn't preserve insertion order, so if you needed to know *in what order* fields were declared — for a form layout, a database schema, an automatically generated `__init__` — you had to set `__prepare__` to return an `OrderedDict` and inspect it in `__new__`. Since 3.7, regular `dict` preserves insertion order, so this use case mostly disappeared. The pattern still appears in old libraries and in cases where you want to detect *reassignment* during body execution (a normal dict silently overwrites; a custom mapping can raise or record).
+
+**Class-creation-time validation.** If you want to enforce "every subclass of `Model` must declare a `table_name`, and the declared value must be a valid SQL identifier," you could check this in `__init_subclass__` — and since 3.6 that's almost always the better answer. The case where a metaclass still wins is when you need the check to apply to the first-level base too ("`Model` itself must be built correctly"), or when the validation produces a side effect on the namespace before the class is finalized. `__init_subclass__` can't run on the class it's defined on, only on its subclasses; a metaclass can.
+
+**Controlling instance creation across a hierarchy.** Singletons, instance caches, abstract-base guards that refuse instantiation, instance factories that return different types depending on arguments — all of these override `__call__` on the metaclass. You *can* achieve some of them with `__new__` on the class, but metaclass `__call__` gives you the hook *above* `__new__`, which is sometimes what you need (for example, to prevent `__init__` from running in singleton cases where you've returned a cached instance).
+
+**Enforcing whole-hierarchy invariants that predate `__init_subclass__`.** If you're writing or maintaining code that has to work on Python 3.5 or earlier, or you need to enforce something that fires on the defining class itself rather than its subclasses, a metaclass is often still the cleanest answer. If you have the luxury of 3.6+, `__init_subclass__` is almost always lighter — we'll get to that in the next section.
+
+The litmus test: **can you achieve this with a class decorator or `__init_subclass__`?** If yes, do that instead. If the answer requires reshaping the class *during* creation, or controlling what `Class(...)` does when called, or intercepting the class-body execution itself, a metaclass is probably the right tool.

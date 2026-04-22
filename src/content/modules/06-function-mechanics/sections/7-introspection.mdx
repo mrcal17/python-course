@@ -1,0 +1,95 @@
+---
+kind: section
+title: "Introspection with inspect"
+order: 7
+moduleSlug: "06-function-mechanics"
+---
+
+Everything the previous sections built — positional-only, keyword-only, defaults, annotations — is exposed at runtime through the `inspect` module. If you want to know what a function will accept, you don't have to parse its source: you ask `inspect.signature(fn)` and get a structured `Signature` object back.
+
+```python
+import inspect
+
+def send(to: str, subject: str, /, body: str, *attachments: bytes, cc: list[str] = None) -> None:
+    ...
+```
+
+```python
+>>> sig = inspect.signature(send)
+>>> sig
+<Signature (to: str, subject: str, /, body: str, *attachments: bytes, cc: list[str] = None) -> None>
+```
+
+The `Signature` object knows everything about the function's parameters. Iterate over its `parameters`:
+
+```python
+>>> for name, param in sig.parameters.items():
+...     print(name, "|", param.kind, "|", param.default, "|", param.annotation)
+to          | POSITIONAL_ONLY         | <missing>   | <class 'str'>
+subject     | POSITIONAL_ONLY         | <missing>   | <class 'str'>
+body        | POSITIONAL_OR_KEYWORD   | <missing>   | <class 'str'>
+attachments | VAR_POSITIONAL          | <missing>   | <class 'bytes'>
+cc          | KEYWORD_ONLY            | None        | list[str]
+```
+
+Five values, five different kinds. The `Parameter.kind` enum tells you exactly which zone each parameter lives in — the thing you'd otherwise have to work out by reading the signature by eye. The kinds are:
+
+- `POSITIONAL_ONLY` — before `/`
+- `POSITIONAL_OR_KEYWORD` — the default, between `/` and `*`
+- `VAR_POSITIONAL` — `*args`
+- `KEYWORD_ONLY` — after `*` or `*args`
+- `VAR_KEYWORD` — `**kwargs`
+
+`Parameter.default` is `Parameter.empty` if no default was supplied — check via `param.default is inspect.Parameter.empty`. `Parameter.annotation` is `Parameter.empty` if no annotation was supplied.
+
+**What this is for.** Two patterns keep showing up.
+
+**Validators and argument coercion.** You have a function someone wrote, and you want to check or massage its inputs before it's called — for example, a CLI tool that reads arguments from `sys.argv`, or a web handler that pulls them from query parameters:
+
+```python
+def call_with_strings(fn, raw_args: dict[str, str]):
+    sig = inspect.signature(fn)
+    kwargs = {}
+    for name, param in sig.parameters.items():
+        if name in raw_args:
+            annotation = param.annotation
+            if annotation is not inspect.Parameter.empty and callable(annotation):
+                kwargs[name] = annotation(raw_args[name])
+            else:
+                kwargs[name] = raw_args[name]
+        elif param.default is inspect.Parameter.empty:
+            raise TypeError(f"Missing required argument: {name}")
+    return fn(**kwargs)
+```
+
+This little function takes arbitrary `fn` and calls it with strings from a dict, coercing each to the annotated type (`int(...)`, `float(...)`, etc.) and erroring if a required argument is missing. That's the seed of every runtime-argument framework — `click`, `typer`, `pydantic`, FastAPI's path/query parameter binding. They all read the signature and convert inputs to match.
+
+**Plugin systems.** When you accept user-provided functions and need to adapt your call to what they declared, `inspect.signature` tells you what they're expecting. Maybe your callback is allowed to take `(event)` or `(event, context)` — you check the parameter count and pass accordingly:
+
+```python
+def dispatch(handler, event, context):
+    sig = inspect.signature(handler)
+    if len(sig.parameters) == 1:
+        handler(event)
+    else:
+        handler(event, context)
+```
+
+It lets the plugin author write the shortest signature they need, while your framework still passes the extra argument to whoever wants it.
+
+**`Signature.bind`.** The counterpart to introspection is simulation. `sig.bind(*args, **kwargs)` takes the arguments you'd have passed and returns a `BoundArguments` object, or raises `TypeError` if they don't fit the signature. You can then look at `bound.arguments` — an ordered dict of `{name: value}` — to see exactly what would go where. Useful for decorators that want to know "what did the caller *mean*" regardless of whether they passed positionally or by keyword:
+
+```python
+>>> sig = inspect.signature(send)
+>>> bound = sig.bind("a@b", "hi", body="...")
+>>> bound.arguments
+OrderedDict([('to', 'a@b'), ('subject', 'hi'), ('body', '...')])
+```
+
+`bound.apply_defaults()` fills in any defaults so you see the complete call. With those two methods you can log, audit, validate, or rewrite calls in a way that's independent of the caller's syntactic choices.
+
+> **Aside:** `inspect` has more to offer — `getsource`, `getmembers`, `isfunction`, `ismethod`, `isgeneratorfunction`, the whole introspection toolkit. `signature` is the one you'll reach for most, and it's the foundation every serious framework builds on.
+
+### What's next
+
+Module 7 is **Decorators**. With first-class functions and `*args, **kwargs` pass-through from this module in hand, decorators are no longer mysterious — they're just functions that take a function and return a function. We'll cover the shape, `functools.wraps`, decorators that take arguments, class decorators, stacking, and the common patterns: timing, caching, validation, registration. Everything you learned about function objects here will pay off immediately.

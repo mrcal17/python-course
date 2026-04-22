@@ -1,0 +1,91 @@
+---
+kind: section
+title: "Custom exceptions"
+order: 3
+moduleSlug: "37-exceptions-depth"
+---
+
+Defining your own exception class is easy enough that beginners sometimes do it reflexively and intermediates sometimes avoid it reflexively. Both habits are wrong. The rule is: **define a custom exception when callers might want to catch *your* kind of failure distinctly from built-in failures.**
+
+The smallest possible custom exception:
+
+```python
+class InvoiceError(Exception):
+    """Something went wrong while processing an invoice."""
+```
+
+That's the whole thing. `pass` is fine as the body; a docstring is a courtesy. You've now given your users a handle they can catch:
+
+```python
+try:
+    process(invoice)
+except InvoiceError:
+    send_to_queue_for_review(invoice)
+```
+
+Without the custom class, callers who wanted to handle "something wrong with the invoice" would have to choose between `except Exception:` (too broad — catches real bugs too) and a fragile string match on the message. Defining your own class lets them catch precisely.
+
+**Naming.** The convention, followed by the standard library and by essentially every Python codebase, is to suffix exception class names with `Error`: `FileNotFoundError`, `ValueError`, `JSONDecodeError`, `InvoiceError`. The base `Exception` class is itself named `Exception`, not `ExceptionError`, but every specific subclass ends in `Error`. Follow the convention.
+
+**Hierarchy.** For anything larger than a toy project, give your package a base exception and derive the specific ones from it:
+
+```python
+class InvoiceError(Exception):
+    """Base class for all invoice processing errors."""
+
+class InvoiceNotFoundError(InvoiceError):
+    """The invoice ID does not exist."""
+
+class InvoiceAlreadyPaidError(InvoiceError):
+    """Cannot modify: invoice is already paid."""
+
+class InvoiceValidationError(InvoiceError):
+    """Invoice data failed validation."""
+```
+
+Now callers can catch at whichever level is useful. A routing layer might catch `InvoiceError` and return HTTP 400. A specific code path that cares about the "already paid" case catches `InvoiceAlreadyPaidError`. Without the base class, the routing layer would have to list every specific type, and adding a new one would require updating every caller.
+
+**Carry context.** Exceptions can hold data. Use the constructor to capture whatever the caller might need to display, log, or branch on:
+
+```python
+class InvoiceValidationError(InvoiceError):
+    def __init__(self, invoice_id: str, field: str, reason: str) -> None:
+        super().__init__(f"invoice {invoice_id}: {field}: {reason}")
+        self.invoice_id = invoice_id
+        self.field = field
+        self.reason = reason
+```
+
+The `super().__init__` with a message gives it a useful `str()` for logs and tracebacks. The attributes give callers programmatic access:
+
+```python
+try:
+    validate(invoice)
+except InvoiceValidationError as e:
+    if e.field == "amount":
+        return fix_amount(invoice)
+    raise
+```
+
+Don't overdo this. If callers will never inspect the attributes, don't add them — keep it simple. But when you know callers will want to branch on *which* field was invalid or *which* ID failed, putting that on the exception is much better than parsing the message string.
+
+> **Note:** Avoid exception classes that only exist to be caught by one test. If your code's only use of the custom class is `self.assertRaises(MyError)` and you could have used `ValueError`, you're not adding value, just nouns. Add a custom class when there's a real caller who wants to distinguish your errors from everyone else's.
+
+<details>
+<summary>Click to expand: why a base class per package is a small investment that pays off</summary>
+
+Imagine you ship a library `invoicetools` with three specific exceptions but no common base. Over the next two years you add four more. Every consumer of your library who wanted to "log any invoicetools problem and continue" has written:
+
+```python
+except (InvoiceNotFoundError, InvoiceValidationError, InvoicePaymentError): ...
+```
+
+When you add `InvoiceArchivedError` in version 1.5, none of those catches get it — a new exception type leaks past their handlers and surfaces as an uncaught error. If you'd shipped a base `InvoiceError` in 1.0, every consumer could have written:
+
+```python
+except InvoiceError: ...
+```
+
+and their code would have silently, correctly absorbed the new subclass when they upgraded. This is the design-time cost of thirty seconds that returns months of backward compatibility later. Do it.
+
+</details>

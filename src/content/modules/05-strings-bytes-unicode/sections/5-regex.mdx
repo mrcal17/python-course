@@ -1,0 +1,104 @@
+---
+kind: section
+title: "Regular expressions"
+order: 5
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+Regular expressions are Python's `re` module, and there is a small set of habits that separate readable regex code from the unreadable kind.
+
+### Always use raw strings
+
+Both regex syntax and Python string syntax use backslash as their escape character. Without raw strings, every `\` in a pattern has to be doubled:
+
+```python
+>>> re.search("\\bword\\b", text)    # ugly
+>>> re.search(r"\bword\b", text)      # correct
+```
+
+The `r"..."` prefix turns off Python's backslash processing, so the regex engine sees the backslashes untouched. Make `r"..."` your default for regex patterns; switch to non-raw only when you have an explicit reason.
+
+### re.compile vs module-level calls
+
+The `re` module gives you two ways to call things: module-level functions (`re.search`, `re.match`, `re.sub`, ...) and compiled pattern objects (`pat = re.compile(...); pat.search(...)`).
+
+```python
+>>> re.search(r"\d+", "abc 123 def")
+<re.Match object; span=(4, 7), match='123'>
+
+>>> num = re.compile(r"\d+")
+>>> num.search("abc 123 def")
+<re.Match object; span=(4, 7), match='123'>
+```
+
+Under the hood the module-level functions use an LRU cache of recently compiled patterns, so for occasional use the performance difference is small. The *clarity* difference is the main reason to compile:
+
+- A named `num = re.compile(r"\d+")` at the top of a module documents what patterns the module cares about.
+- You can attach flags to the compiled pattern once, rather than passing them at every call site.
+- For patterns used in hot loops, compiling once and reusing is genuinely faster.
+
+### Named groups: `(?P<name>...)`
+
+Regex capture groups are referenced by number by default — group 1, group 2, and so on. That's brittle; insert a group in the middle of your pattern and every number downstream shifts. Named groups fix this:
+
+```python
+>>> m = re.match(r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})", "2026-04-21")
+>>> m.group("year")
+'2026'
+>>> m.groupdict()
+{'year': '2026', 'month': '04', 'day': '21'}
+```
+
+In replacement strings, refer to named groups with `\g<name>`:
+
+```python
+>>> re.sub(r"(?P<first>\w+) (?P<last>\w+)", r"\g<last>, \g<first>", "Ada Lovelace")
+'Lovelace, Ada'
+```
+
+The syntax `(?P<name>...)` is noisy but the payoff — self-documenting matches and stable references — is almost always worth it for anything more complex than two groups.
+
+### Lookahead and lookbehind
+
+Sometimes you want to assert that a pattern *appears* somewhere without consuming that text. That's what lookarounds are for:
+
+- `(?=...)` — positive lookahead: "followed by ..."
+- `(?!...)` — negative lookahead: "not followed by ..."
+- `(?<=...)` — positive lookbehind: "preceded by ..."
+- `(?<!...)` — negative lookbehind: "not preceded by ..."
+
+```python
+>>> # match a number that is followed by "px" but don't include "px" in the match
+>>> re.findall(r"\d+(?=px)", "10px 20em 30px")
+['10', '30']
+
+>>> # match "USD" only when preceded by a dollar amount
+>>> re.findall(r"(?<=\$\d )USD", "$5 USD and also USD")
+['USD']
+
+>>> # words not followed by punctuation
+>>> re.findall(r"\b\w+\b(?![,.])", "one, two three. four")
+['two', 'four']
+```
+
+Stdlib `re` requires lookbehind patterns to be fixed-width (Python 3.7+ relaxed this somewhat but the rule still bites on complex patterns). If you need variable-width lookbehind, the third-party `regex` module allows it.
+
+### re.VERBOSE: regexes you can read later
+
+A complex regex without commentary is write-only code. `re.VERBOSE` (alias `re.X`) lets you break the pattern across lines, indent, and add comments:
+
+```python
+>>> pattern = re.compile(r"""
+...     (?P<year>\d{4})     # 4-digit year
+...     -
+...     (?P<month>\d{2})    # 2-digit month
+...     -
+...     (?P<day>\d{2})      # 2-digit day
+... """, re.VERBOSE)
+>>> pattern.match("2026-04-21").groupdict()
+{'year': '2026', 'month': '04', 'day': '21'}
+```
+
+The trade-off: whitespace inside the pattern is now ignored by the regex engine, which is almost always what you want but occasionally surprising. If you need a literal space, escape it (`\ `) or put it in a character class (`[ ]`).
+
+> **Note:** Before reaching for a regex, ask if a `str` method would do. `s.startswith("http://")` is clearer and faster than `re.match(r"^http://", s)`. `s.split(",")` beats `re.split(r",", s)`. Regex earns its complexity when patterns are truly patterns — variable structure, optional parts, or alternation — not fixed substrings.

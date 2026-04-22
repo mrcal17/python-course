@@ -1,0 +1,68 @@
+---
+kind: section
+title: "index_select and masked_select"
+order: 5
+moduleSlug: "44-advanced-indexing"
+---
+
+Two more named ops that come up constantly: `torch.index_select` and `torch.masked_select`. Neither does anything you couldn't already do with the syntax from sections 2 and 3, but both have clearer semantics and often compose better with the rest of PyTorch.
+
+### `index_select`
+
+`torch.index_select(x, dim, index)` picks entries along a specific axis `dim`, where `index` is a 1D integer tensor. The output has the same rank as `x`, with the selected axis replaced by the length of `index`.
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> idx = torch.tensor([0, 2])
+>>> torch.index_select(x, dim=0, index=idx)      # select rows 0 and 2
+tensor([[ 0,  1,  2,  3],
+        [ 8,  9, 10, 11]])
+>>> torch.index_select(x, dim=1, index=idx)      # select cols 0 and 2
+tensor([[ 0,  2],
+        [ 4,  6],
+        [ 8, 10]])
+```
+
+That's exactly `x[idx]` (for `dim=0`) or `x[:, idx]` (for `dim=1`). The virtue of `index_select` is that `dim` is a named argument rather than a positional slice, which means you can write code that works at arbitrary rank:
+
+```python
+def take_along_axis(t, axis, idx):
+    return torch.index_select(t, dim=axis, index=idx)
+```
+
+Compare to the slicing version, which requires you to know `t.ndim` at write-time to put the `idx` in the right slot. `index_select` also gives you the duplicates-allowed version automatically: `idx = torch.tensor([0, 0, 1])` picks row 0 twice. Fancy indexing with `x[[0, 0, 1]]` does the same thing, but `index_select` makes it explicit that the axis is the only thing varying.
+
+The other thing worth knowing: `index_select` is limited to a **1D index**. If you have a 2D index and want to look up along one axis, that's a `gather`, not an `index_select`.
+
+### `masked_select`
+
+`torch.masked_select(x, mask)` is the same as `x[mask]`: returns a 1D tensor of the entries where `mask` is `True`, in memory order.
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> mask = x > 5
+>>> torch.masked_select(x, mask)
+tensor([ 6,  7,  8,  9, 10, 11])
+```
+
+Why use the named form at all? Two reasons. First, it's unambiguous — a reader doesn't have to ask "is this fancy indexing or is `mask` an integer tensor." Second, it's sometimes required in code paths that explicitly reject boolean advanced indexing (older JIT modes, certain export paths). Also, it composes more naturally with functions that take masks as arguments: `masked_select(x, make_mask(x))` reads better than `x[make_mask(x)]` in function-composition-heavy code.
+
+The shape behavior is identical to boolean indexing: always 1D, length equals the number of `True` entries, data-dependent.
+
+### Putting them side by side
+
+A quick recap of the selector ops we now have:
+
+| Syntax | Shape of output | View or copy? |
+|---|---|---|
+| `x[i]`, `x[i:j]`, `x[..., k]` | varies, predictable from slice | **view** |
+| `x[[i0, i1, i2]]` | shape of index tensor | copy |
+| `x[mask]` / `masked_select` | `(mask.sum(),)`, 1D | copy |
+| `torch.where(mask, a, b)` | broadcast of mask/a/b | copy |
+| `index_select(x, dim, idx)` | `x.shape` with `dim` replaced by `len(idx)` | copy |
+| `x.gather(dim, idx)` | `idx.shape` | copy |
+| `x.scatter_(dim, idx, src)` | mutates `x` in place | n/a |
+
+The "view vs copy" column matters because writing through a view mutates the original. Writing through a copy does nothing to the original — so `x[mask] = 0` works because it's a special assignment form that PyTorch intercepts, but `y = x[mask]; y[:] = 0` leaves `x` untouched.
+
+One last note on `index_select` that catches people: even though `x[idx]` and `torch.index_select(x, 0, idx)` are semantically equivalent, they can differ in autograd behavior on some versions of PyTorch when mixed with other ops in exotic ways (inplace interactions, for example). If you're doing anything subtle with gradients, `index_select` is the conservative choice.

@@ -1,0 +1,108 @@
+---
+kind: section
+title: "Vectorizing explicit loops"
+order: 6
+moduleSlug: "43-broadcasting-vectorization"
+---
+
+Vectorization is the discipline of spotting "loop over tensor indices" and turning it into "op over axes." The move is almost always the same: identify which axis the loop varies, make sure that axis has the right position in the shape (often by inserting size-1 axes), and then call one broadcast/reduce instead of the loop body. Three worked examples, from simplest to trickiest.
+
+### Example 1: a loop over the batch
+
+Here's a function that computes, for each sample in a batch, the mean squared error between a prediction and a target:
+
+```python
+def mse_slow(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    # pred, target: (B, D)
+    # returns: (B,)
+    out = torch.zeros(pred.shape[0])
+    for i in range(pred.shape[0]):
+        diff = pred[i] - target[i]
+        out[i] = (diff * diff).mean()
+    return out
+```
+
+The loop varies `i` — the batch axis. Every iteration does the same thing, just on a different slice. Vectorized:
+
+```python
+def mse_fast(pred: torch.Tensor, target: torch.Tensor) -> torch.Tensor:
+    return (pred - target).pow(2).mean(dim=-1)
+```
+
+The subtraction broadcasts — same shape on both sides, no broadcasting tricks needed. `.pow(2)` is elementwise. `.mean(dim=-1)` reduces the feature axis away, giving `(B,)`. One expression, and it runs as a single kernel on whatever device the tensors live on.
+
+The pattern is worth naming: **a loop over the batch is almost always a kernel waiting to happen.** PyTorch ops are already batched — they treat the leading axes as "don't-touch, iterate elementwise" for free. Writing the Python loop is almost always a mistake.
+
+### Example 2: nearest neighbor via pairwise distance
+
+Given a set of query points and a set of reference points, find for each query the index of the closest reference:
+
+```python
+def nearest_slow(queries: torch.Tensor, refs: torch.Tensor) -> torch.Tensor:
+    # queries: (Q, D), refs: (R, D)
+    # returns: (Q,) of int indices
+    out = torch.zeros(queries.shape[0], dtype=torch.long)
+    for i in range(queries.shape[0]):
+        best_d = float("inf")
+        best_j = 0
+        for j in range(refs.shape[0]):
+            d = ((queries[i] - refs[j]) ** 2).sum()
+            if d < best_d:
+                best_d = d
+                best_j = j
+        out[i] = best_j
+    return out
+```
+
+The natural vectorization is a two-step move: compute the `(Q, R)` distance matrix by broadcasting, then reduce along the reference axis with `argmin`:
+
+```python
+def nearest_fast(queries: torch.Tensor, refs: torch.Tensor) -> torch.Tensor:
+    # queries[:, None, :] is (Q, 1, D); refs[None, :, :] is (1, R, D)
+    diff = queries[:, None, :] - refs[None, :, :]        # (Q, R, D)
+    dists = diff.pow(2).sum(dim=-1)                      # (Q, R)
+    return dists.argmin(dim=-1)                          # (Q,)
+```
+
+Read it shape-first. The `[:, None, :]` and `[None, :, :]` inserts are how you tell PyTorch *which* axes to broadcast over: "compare every query against every reference, in parallel." The double loop over `i` and `j` becomes the `(Q, R)` shape of the intermediate; the `if d < best_d` tracking becomes `argmin(dim=-1)`.
+
+Note we skipped the `sqrt`. Square distance and Euclidean distance have the same argmin, and saving the sqrt is free performance. Small moves like this are the reward for thinking in shapes.
+
+### Example 3: attention scores via matmul
+
+Attention computes, for each query-key pair in a batch, the dot product between query and key vectors and scales by `sqrt(d_k)`. Double-loop version:
+
+```python
+def attn_scores_slow(q: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
+    # q, k: (B, T, D)
+    # returns: (B, T, T) — scores[b, i, j] = <q[b, i], k[b, j]> / sqrt(D)
+    B, T, D = q.shape
+    out = torch.zeros(B, T, T)
+    for i in range(T):
+        for j in range(T):
+            out[:, i, j] = (q[:, i, :] * k[:, j, :]).sum(dim=-1) / (D ** 0.5)
+    return out
+```
+
+The inner op — dot product across the feature axis — is a matmul. Once you see that, the outer double loop disappears:
+
+```python
+def attn_scores_fast(q: torch.Tensor, k: torch.Tensor) -> torch.Tensor:
+    # (B, T, D) @ (B, D, T) -> (B, T, T)
+    D = q.shape[-1]
+    return (q @ k.transpose(-2, -1)) / (D ** 0.5)
+```
+
+This is the standard "scaled dot-product" in every transformer. The batched matmul `@` treats the leading `B` axis as the batch and contracts the last axis of `q` against the second-to-last axis of `k`. The `transpose(-2, -1)` swaps the last two axes of `k` so the contraction lines up. The scale is a scalar divide.
+
+The loop-to-matmul move shows up constantly: whenever your inner loop body is "element-wise multiply two slices and sum," you have a matmul. Recognizing this one pattern cuts more Python loops out of model code than any other.
+
+### The general workflow
+
+1. **Name the axes.** Write down the shapes of your input tensors with named axes (batch, time, feature, channel, whatever).
+2. **Identify what each loop varies.** A loop over `i` in range `B` is varying the batch axis. A nested loop over `i, j` is varying a pair of axes.
+3. **Figure out the output shape.** If the inner expression produces a scalar and the loop is over one axis of size `N`, the output is shape `(N,)`. If the loops are nested, the output has one axis per loop.
+4. **Insert size-1 axes to align shapes.** Use `[:, None, :]`, `.unsqueeze(-1)`, etc., to get the inputs into shapes that broadcast against each other where you want them to.
+5. **Replace the loop body with the broadcast/reduce expression.** Check with small tensors that `fast(inputs)` matches `slow(inputs)` elementwise.
+
+The mental model stays the same regardless of the depth of nesting: axes replace loops. Five lines of tensor code replace twenty lines of Python that would have been fifty times slower and twice as error-prone.

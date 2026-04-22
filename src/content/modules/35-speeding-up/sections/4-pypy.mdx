@@ -1,0 +1,34 @@
+---
+kind: section
+title: "PyPy"
+order: 4
+moduleSlug: "35-speeding-up"
+---
+
+numba and Cython are per-function interventions: you pick a hot function and speed it up. PyPy is a whole-runtime swap. Instead of running your program on CPython, you run it on PyPy, a different Python implementation written (mostly) in Python itself and built around a tracing JIT.
+
+The experience is usually anticlimactic in a good way. You install PyPy, point it at your unmodified script, and if everything works, it runs faster. No decorators, no type annotations, no build step:
+
+```
+$ pypy3 my_program.py
+```
+
+That's the pitch. PyPy aims at drop-in compatibility with CPython 3.10 (as of the most recent releases — it tracks CPython with a one-or-two-version lag), so the vast majority of pure-Python code just runs. The tracing JIT watches execution, identifies hot loops, and emits specialized native code for them. For long-running pure-Python programs — a web server handling requests, a parser chewing through millions of records, a simulation with Python objects in the inner loop — 5x-10x speedups over CPython are common, sometimes more.
+
+**Where PyPy wins:**
+
+- **Pure-Python hot paths** — especially those that numba can't touch because they use custom objects, string manipulation, or general-purpose stdlib.
+- **Long-running processes** — the JIT needs time to identify and compile hot code. A program that runs for hours amortizes that warmup to nothing.
+- **Object-heavy Python code** — dictionary-heavy data pipelines, tree structures, interpreters written in Python. PyPy's garbage collector and object layout are different from CPython's and often faster for these workloads.
+
+**Where PyPy loses:**
+
+- **Short scripts.** JIT warmup is 1-2 seconds for non-trivial programs. A script that runs for 200ms on CPython might run for 1.5 seconds on PyPy — all warmup, the JIT never had time to pay off.
+- **C-extension-heavy code.** PyPy runs C extensions through a compatibility layer called `cpyext`, which emulates CPython's C API. This layer is significantly slower than CPython's native interface. Programs that spend most of their time inside NumPy, pandas, or lxml often run *slower* on PyPy. The compatibility is there; the speed isn't.
+- **Memory-constrained environments.** PyPy's working set is larger than CPython's. On a small VM this can matter.
+
+There's also an ecosystem cost. PyPy releases follow CPython with a lag, so the latest language features (pattern matching, `ExceptionGroup`, new typing features) arrive late. Not every C extension builds against `cpyext` out of the box, though the common ones do. If your stack is heavy on native extensions and CPython-only tooling, PyPy can be a hassle.
+
+So PyPy is a different sort of answer than numba or Cython. Those two speed up a specific function; PyPy speeds up your program, or doesn't. Before committing, run a real workload — not a microbenchmark — under both interpreters and compare. A 30-minute spike is enough to decide.
+
+> **Aside:** A reasonable rule of thumb: if your profiler shows the time is mostly spent in your own Python code across many functions, try PyPy. If the time is concentrated in one numeric function, use numba. If the time is in NumPy or another compiled library, neither will help — find a faster algorithm.

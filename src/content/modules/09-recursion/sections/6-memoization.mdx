@@ -1,0 +1,101 @@
+---
+kind: section
+title: "Memoization"
+order: 6
+moduleSlug: "09-recursion"
+---
+
+Some recursive functions do the same work over and over. The classic example is the naive Fibonacci:
+
+```python
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+```
+
+Innocent enough. Compute `fib(35)` and you wait a few seconds. Try `fib(50)` and wait forever. The reason is that `fib(n-1)` itself recomputes `fib(n-2)` from scratch, which recomputes `fib(n-3)` from scratch, which recomputes `fib(n-4)` from scratch — the number of calls is itself a Fibonacci number. `fib(50)` makes over 20 billion calls.
+
+**Memoization** is the fix: cache the result of each call keyed on its arguments, and return the cached result if you see the same arguments again. The call tree collapses from exponential to linear.
+
+### The one-line fix: `functools.cache`
+
+Python's standard library ships with a cache decorator:
+
+```python
+from functools import cache
+
+@cache
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+```
+
+That's it. `fib(100)` now returns instantly. The decorator intercepts each call, checks a dictionary keyed by the arguments, and returns the stored result if it's there. If not, it runs the function, stores the result, and returns it.
+
+`functools.cache` (new in Python 3.9) is an unbounded cache. Its older sibling `functools.lru_cache(maxsize=N)` is a *bounded* LRU cache — it evicts the least-recently-used entries once the cache exceeds `maxsize`. Use `lru_cache` when the argument space is huge and you don't want the cache to grow without limit; use `cache` when the argument space is small enough that caching everything is fine.
+
+```python
+from functools import lru_cache
+
+@lru_cache(maxsize=128)
+def expensive(x, y):
+    ...
+```
+
+### What memoization buys you
+
+For Fibonacci, the complexity goes from O(φⁿ) (exponential) to O(n) (linear): each argument from 0 to n is computed exactly once. The same collapse happens for other problems with *overlapping subproblems* — sub-problems that recur across different branches of the recursion. Memoization is the essence of top-down dynamic programming: you write the recursive definition, add `@cache`, and the runtime turns it into a DP.
+
+Not every recursion benefits. Merge sort has O(n log n) distinct sub-problems, all different — no overlap, nothing to cache. Tree traversal visits each node once. Memoization only helps when the *same* argument comes up more than once.
+
+Both decorators expose a `cache_info()` method (`fib.cache_info()` returns `CacheInfo(hits=..., misses=..., maxsize=..., currsize=...)`) that tells you how the cache is doing — useful for confirming memoization is actually helping.
+
+### When memoization is wrong
+
+Memoization is not free, and it is not always correct. There are three ways it can silently break your program.
+
+**1. Non-hashable arguments.** The cache is a dictionary; arguments are the keys. If any argument is unhashable — a list, a dict, a set — the call raises `TypeError`:
+
+```python
+@cache
+def sum_list(xs):
+    return sum(xs)
+
+>>> sum_list([1, 2, 3])
+TypeError: unhashable type: 'list'
+```
+
+Workarounds: convert to a tuple at the call site, use a hashable type (`tuple`, `frozenset`, `str`), or don't cache this function. There's no way to cache on something mutable without risking the hash-changes-after-insertion bug from Module 1.
+
+**2. Side-effecting functions.** A memoized function that prints, writes to a file, sends an email, or increments a counter will only do that on the *first* call with a given argument. Subsequent calls return the cached value without running the body:
+
+```python
+@cache
+def log_and_return(x):
+    print(f"computing {x}")
+    return x * 2
+
+>>> log_and_return(3)
+computing 3
+6
+>>> log_and_return(3)
+6   # "computing 3" not printed!
+```
+
+Memoization is only safe on **pure** functions — same input, same output, no side effects. If your function has side effects you care about, don't cache it.
+
+**3. Time-sensitive or I/O-backed results.** A function that fetches a resource, reads a file, or depends on the current time will return stale results from the cache:
+
+```python
+@cache
+def current_price(symbol):
+    return fetch_from_api(symbol)   # will return the first-seen price forever
+```
+
+The cache has no idea that the underlying world has changed. Either use a bounded-lifetime cache (not built into `functools` — you'd write one with a timestamp), or don't cache.
+
+> **Note:** A good heuristic: ask yourself "if I called this function 100 times with the same input, am I OK with Python only running it once?" If yes, it's safe to memoize. If no, don't.
+
+For completeness: Fibonacci can also be written as a plain loop (`a, b = 0, 1; for _ in range(n): a, b = b, a + b`) and that version is faster than even the memoized recursive one, because there's no function-call overhead. When the problem has an obvious iterative structure, use it. Memoization turns naive recursion into a viable algorithm, but it doesn't necessarily make it the *best* one.

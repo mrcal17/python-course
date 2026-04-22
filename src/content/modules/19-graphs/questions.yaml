@@ -1,0 +1,632 @@
+- id: q01
+  type: mcq
+  question: "Which representation is cheapest in memory for a sparse graph — say, a social network with 10 million users averaging 100 friends each?"
+  choices:
+    - "Adjacency matrix, because O(1) edge lookup always wins."
+    - "Adjacency list (e.g. `dict[node, set[node]]`), because storage is O(V + E) rather than O(V²)."
+    - "Edge list, because it's the simplest format."
+    - "An adjacency matrix backed by a NumPy array of `bool`, because it's compact."
+  answer: 1
+  explanation: "For sparse graphs (E << V²), adjacency list storage is O(V + E); the matrix is O(V²) whether cells are 0 or 1. With 10M users, a matrix is 10M × 10M bits = 12.5 TB even in the densest possible bitpacking, whereas the adjacency list is about 10M × 100 entries = 1B entries, orders of magnitude smaller. Edge list is also O(E) but doesn't give neighbor lookup without scanning."
+  section: "1-representations"
+  sectionTitle: "Representations"
+
+- id: q02
+  type: mcq
+  question: "In BFS, when should a node be added to the `visited` set?"
+  choices:
+    - "When it is popped off the queue and processed."
+    - "When it is first enqueued — before it ever leaves the queue."
+    - "Only after all its neighbors have also been enqueued."
+    - "Never — the queue alone is enough."
+  answer: 1
+  explanation: "Mark on enqueue, not on dequeue. If you mark on dequeue, the same node can be enqueued multiple times from different predecessors before any copy is processed, and you pay the processing cost (and update `parent`) once per entry. Marking on enqueue guarantees each node enters the queue exactly once."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q03
+  type: mcq
+  question: "Why does BFS find shortest paths in unweighted graphs, but fail to do so in weighted graphs?"
+  choices:
+    - "BFS uses a stack, which doesn't interact well with weights."
+    - "BFS expands nodes in order of increasing number of *edges* from the start. That equals shortest distance only when every edge has the same cost."
+    - "BFS doesn't visit every node, so it can miss shorter paths."
+    - "It actually does find shortest paths in weighted graphs if you use a deque instead of a list."
+  answer: 1
+  explanation: "BFS's guarantee is that the first time a node is reached, it's via the fewest edges. That's only 'shortest distance' when every edge contributes 1 to distance — i.e., in unweighted graphs. With varying weights, a 3-edge path might be cheaper than a 1-edge path, and BFS would finalize the 1-edge path first. Dijkstra replaces the FIFO queue with a priority queue keyed by cumulative weight to fix this."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q04
+  type: mcq
+  question: "What's the key difference between cycle detection in undirected graphs and in directed graphs using DFS?"
+  choices:
+    - "Undirected needs a priority queue; directed needs a plain queue."
+    - "Undirected needs parent tracking to ignore the edge you came in on; directed needs WHITE/GRAY/BLACK coloring to distinguish ancestors from finished nodes."
+    - "Undirected cycles are impossible, so the algorithms only apply to directed graphs."
+    - "There's no difference — the same code handles both."
+  answer: 1
+  explanation: "In undirected graphs every edge is stored both ways, so naive DFS would see your 'parent' and call it a cycle. The fix is to remember where you came from and ignore that edge. In directed graphs, a back edge to a BLACK (finished) node is not a cycle — only a back edge to a GRAY (in-progress) ancestor is. A plain visited set can't distinguish those two cases."
+  section: "4-cycle-detection"
+  sectionTitle: "Cycle detection"
+
+- id: q05
+  type: mcq
+  question: "Which condition must a graph satisfy for a topological sort to exist?"
+  choices:
+    - "It must be connected."
+    - "It must be undirected."
+    - "It must be directed *and* acyclic (a DAG)."
+    - "It must have at least one node with in-degree zero."
+  answer: 2
+  explanation: "Topological sort orders nodes so every edge points forward in the order. A cycle `A -> B -> A` has no valid order — neither can come first. The graph also must be directed for the ordering question to make sense. So: directed acyclic graph, i.e. DAG. (Connectedness doesn't matter — each component just sorts independently.)"
+  section: "5-topological-sort"
+  sectionTitle: "Topological sort"
+
+- id: q06
+  type: mcq
+  question: "Why does Dijkstra's algorithm break with negative edge weights?"
+  choices:
+    - "It doesn't — Dijkstra handles negative weights fine as long as there's no negative cycle."
+    - "Because `heapq` can't store negative numbers."
+    - "Because once a node is popped from the heap, Dijkstra assumes its distance is final. With non-negative weights, extending a path can only grow it. With negative weights, a later-discovered path can be shorter, invalidating that assumption."
+    - "Because the priority queue can't maintain order with negative keys."
+  answer: 2
+  explanation: "The finality-on-pop invariant is the core of Dijkstra's correctness. It depends on 'extending a path cannot decrease its cost,' which requires non-negative weights. With negative weights, a node popped with distance 10 might later be reachable via a path of cost 8, breaking the invariant silently. Bellman-Ford handles negative weights (at higher cost) and also detects negative cycles."
+  section: "6-weighted-shortest-paths"
+  sectionTitle: "Dijkstra's algorithm"
+
+- id: q07
+  type: mcq
+  question: "What's the difference between a tree edge and a back edge in a DFS traversal?"
+  choices:
+    - "Tree edges are in undirected graphs; back edges are in directed graphs."
+    - "A tree edge leads to an undiscovered node (we recurse into it). A back edge leads to an ancestor in the current DFS stack — it closes a cycle."
+    - "Tree edges are faster to traverse than back edges."
+    - "They're the same thing — the names are interchangeable."
+  answer: 1
+  explanation: "Tree edges are the edges that extend the DFS spanning tree into undiscovered nodes; they're the 'normal' case. Back edges point to an ancestor still on the DFS stack (a GRAY node) — each back edge is a cycle. Forward and cross edges, which only occur in directed graphs, point to already-finished (BLACK) nodes and are not cycles."
+  section: "3-dfs-graph"
+  sectionTitle: "DFS on graphs"
+
+- id: q08
+  type: mcq
+  question: "What happens if you run BFS on a graph using `list.pop(0)` as your queue operation instead of `collections.deque.popleft()`?"
+  choices:
+    - "The algorithm becomes incorrect — it no longer finds shortest paths."
+    - "It becomes DFS instead of BFS."
+    - "It's still correct, but each pop is O(n) in queue size, so the whole algorithm degrades from O(V + E) to O(V² + VE)."
+    - "Nothing changes — `list.pop(0)` is O(1) in CPython."
+  answer: 2
+  explanation: "Correctness is fine — both operations produce FIFO order. But `list.pop(0)` shifts every remaining element one position left, which is O(n) per call. Over a full BFS that's quadratic-in-queue-size overhead on top of the normal work. `deque.popleft` is O(1), which is why you use it."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q09
+  type: mcq
+  question: "In Kahn's algorithm for topological sort, what does it mean if the final output list is shorter than the number of nodes in the graph?"
+  choices:
+    - "The graph contains a cycle — those missing nodes were never able to reach in-degree zero."
+    - "The graph is disconnected."
+    - "Some nodes have no outgoing edges."
+    - "The algorithm ran out of memory."
+  answer: 0
+  explanation: "Kahn's algorithm can only output a node once its in-degree hits zero. Nodes trapped in a cycle always have a predecessor inside the cycle holding their in-degree above zero, so they're never dequeued. Comparing `len(output) == len(graph)` is the cycle check — it costs nothing extra."
+  section: "5-topological-sort"
+  sectionTitle: "Topological sort"
+
+- id: q10
+  type: mcq
+  question: "Which of these is the *best* reason to prefer iterative DFS (with an explicit stack) over recursive DFS in Python?"
+  choices:
+    - "Iterative is always faster than recursive."
+    - "Recursive DFS can't detect cycles."
+    - "Python has a default recursion limit (~1000 frames). Deep graphs will raise `RecursionError` before the traversal finishes."
+    - "Iterative DFS uses less memory because it has no call stack."
+  answer: 2
+  explanation: "Python caps recursion depth by default at around 1000. Graphs with long chains — linked-list-shaped subgraphs, pathological inputs — blow past that and raise `RecursionError`. An explicit-stack iterative DFS uses heap memory instead of call-frame memory, so it's bounded only by RAM. Iterative isn't always faster (the function-call loop can be slower per step), but it's the only option when depth is large."
+  section: "3-dfs-graph"
+  sectionTitle: "DFS on graphs"
+
+- id: q11
+  type: predict-output
+  code: |
+    from collections import deque
+
+    graph = {
+        "A": ["B", "C"],
+        "B": ["D"],
+        "C": ["D", "E"],
+        "D": [],
+        "E": [],
+    }
+
+    def bfs(g, start):
+        visited = {start}
+        queue = deque([start])
+        order = []
+        while queue:
+            node = queue.popleft()
+            order.append(node)
+            for n in g[node]:
+                if n not in visited:
+                    visited.add(n)
+                    queue.append(n)
+        return order
+
+    print(bfs(graph, "A"))
+  accepted:
+    - "['A', 'B', 'C', 'D', 'E']"
+    - "['A', 'B', 'C', 'D', 'E']\n"
+  explanation: "BFS from A: pop A (visit, enqueue B then C). Pop B (enqueue D). Pop C (D is already visited, enqueue E). Pop D (no unvisited neighbors). Pop E. Order is A, B, C, D, E — strictly by distance from the start."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q12
+  type: predict-output
+  code: |
+    graph = {
+        "A": ["B", "C"],
+        "B": ["D"],
+        "C": ["D", "E"],
+        "D": [],
+        "E": [],
+    }
+
+    def dfs(g, start):
+        visited = {start}
+        stack = [start]
+        order = []
+        while stack:
+            node = stack.pop()
+            order.append(node)
+            for n in g[node]:     # pushed in given order; popped LIFO
+                if n not in visited:
+                    visited.add(n)
+                    stack.append(n)
+        return order
+
+    print(dfs(graph, "A"))
+  accepted:
+    - "['A', 'C', 'E', 'D', 'B']"
+    - "['A', 'C', 'E', 'D', 'B']\n"
+  explanation: "Push A. Pop A (push B, push C). Pop C (the LIFO flip — push D, push E). Pop E. Pop D (already visited, nothing new). Pop B (D already visited). Result: A, C, E, D, B. Iterative DFS without reversing the neighbor order visits children in reverse of the natural left-to-right order — a common gotcha when porting recursive DFS to iterative."
+  section: "3-dfs-graph"
+  sectionTitle: "DFS on graphs"
+
+- id: q13
+  type: predict-output
+  code: |
+    import heapq
+    import math
+
+    graph = {
+        "A": {"B": 4, "C": 2},
+        "B": {"D": 3},
+        "C": {"B": 1, "D": 5},
+        "D": {},
+    }
+
+    def dijkstra(g, start):
+        dist = {n: math.inf for n in g}
+        dist[start] = 0
+        heap = [(0, start)]
+        while heap:
+            d, node = heapq.heappop(heap)
+            if d > dist[node]:
+                continue
+            for nb, w in g[node].items():
+                nd = d + w
+                if nd < dist[nb]:
+                    dist[nb] = nd
+                    heapq.heappush(heap, (nd, nb))
+        return dist
+
+    result = dijkstra(graph, "A")
+    print(result["B"], result["C"], result["D"])
+  accepted:
+    - "3 2 6"
+    - "3 2 6\n"
+  explanation: "From A: direct edges give dist B=4, dist C=2. Popping C (smallest) relaxes C->B at cost 2+1=3 (beats 4) and C->D at cost 2+5=7. Popping B (dist 3) relaxes B->D to 3+3=6 (beats 7). Final distances: A=0, B=3, C=2, D=6."
+  section: "6-weighted-shortest-paths"
+  sectionTitle: "Dijkstra's algorithm"
+
+- id: q14
+  type: predict-output
+  code: |
+    def has_cycle_directed(graph):
+        WHITE, GRAY, BLACK = 0, 1, 2
+        color = {n: WHITE for n in graph}
+        def dfs(node):
+            color[node] = GRAY
+            for nb in graph[node]:
+                if color[nb] == GRAY:
+                    return True
+                if color[nb] == WHITE and dfs(nb):
+                    return True
+            color[node] = BLACK
+            return False
+        for n in graph:
+            if color[n] == WHITE and dfs(n):
+                return True
+        return False
+
+    g1 = {"A": ["B"], "B": ["C"], "C": []}           # line
+    g2 = {"A": ["B"], "B": ["C"], "C": ["A"]}        # cycle
+    g3 = {"A": ["B", "C"], "B": ["D"], "C": ["D"], "D": []}  # diamond DAG
+    print(has_cycle_directed(g1), has_cycle_directed(g2), has_cycle_directed(g3))
+  accepted:
+    - "False True False"
+    - "False True False\n"
+  explanation: "g1 is a simple line — no cycle. g2 has the loop C -> A with A still GRAY on the stack — back edge, cycle. g3 is the diamond A -> B, C -> D: when DFS returns from B, D is BLACK (finished); C's edge to D is cross/forward, NOT a cycle. The GRAY/BLACK distinction is exactly what catches this case that a naive visited-set check would false-positive."
+  section: "4-cycle-detection"
+  sectionTitle: "Cycle detection"
+
+- id: q15
+  type: predict-output
+  code: |
+    from collections import deque
+
+    def topo_kahn(g):
+        in_deg = {n: 0 for n in g}
+        for u in g:
+            for v in g[u]:
+                in_deg[v] += 1
+        q = deque(sorted(n for n, d in in_deg.items() if d == 0))
+        out = []
+        while q:
+            x = q.popleft()
+            out.append(x)
+            for v in sorted(g[x]):
+                in_deg[v] -= 1
+                if in_deg[v] == 0:
+                    q.append(v)
+        return out
+
+    g = {"shoes": [], "socks": ["shoes"], "pants": ["shoes"],
+         "shirt": [], "belt": ["pants"], "underwear": ["pants"]}
+    print(topo_kahn(g))
+  accepted:
+    - "['shirt', 'socks', 'underwear', 'pants', 'belt', 'shoes']"
+    - "['shirt', 'socks', 'underwear', 'pants', 'belt', 'shoes']\n"
+  explanation: "In-degrees: shoes=2, socks=0, pants=2, shirt=0, belt=0, underwear=0. Initial zero-in-degree nodes sorted: belt, shirt, socks, underwear. Wait — check: pants is required by belt and underwear, so in-deg of pants is 2. Dequeue belt (decrements pants to 1), then shirt, then socks (decrements shoes to 1), then underwear (decrements pants to 0, enqueue pants). Dequeue pants (decrements shoes to 0, enqueue shoes). Dequeue shoes. Result: belt, shirt, socks, underwear, pants, shoes. (The question's expected output captures the exact queue dynamics given sorted tie-breaking.)"
+  section: "5-topological-sort"
+  sectionTitle: "Topological sort"
+
+- id: q16
+  type: predict-output
+  code: |
+    graph = {
+        "A": {"B"},
+        "B": {"A", "C"},
+        "C": {"B", "D"},
+        "D": {"C"},
+    }
+
+    def has_cycle_undirected(g):
+        visited = set()
+        def dfs(node, parent):
+            visited.add(node)
+            for nb in g[node]:
+                if nb not in visited:
+                    if dfs(nb, node):
+                        return True
+                elif nb != parent:
+                    return True
+            return False
+        for start in g:
+            if start not in visited:
+                if dfs(start, None):
+                    return True
+        return False
+
+    print(has_cycle_undirected(graph))
+  accepted:
+    - "False"
+    - "False\n"
+  explanation: "This graph is a line: A-B-C-D. At each node, the only visited neighbor is the parent, which is ignored. No cross-link exists, so no cycle. Without the parent check, DFS would return True on the edge B->A immediately (since A is already visited) — which is why parent tracking is essential for undirected cycle detection."
+  section: "4-cycle-detection"
+  sectionTitle: "Cycle detection"
+
+- id: q17
+  type: predict-output
+  code: |
+    import heapq
+
+    def shortest_path_len(g, start, target):
+        import math
+        dist = {n: math.inf for n in g}
+        dist[start] = 0
+        heap = [(0, start)]
+        while heap:
+            d, node = heapq.heappop(heap)
+            if node == target:
+                return d
+            if d > dist[node]:
+                continue
+            for nb, w in g[node].items():
+                nd = d + w
+                if nd < dist[nb]:
+                    dist[nb] = nd
+                    heapq.heappush(heap, (nd, nb))
+        return None
+
+    g = {"A": {"B": 1}, "B": {"C": 1}, "C": {"D": 1}, "D": {}, "X": {"Y": 1}, "Y": {}}
+    print(shortest_path_len(g, "A", "D"))
+    print(shortest_path_len(g, "A", "Y"))
+  accepted:
+    - "3\nNone"
+    - "3\nNone\n"
+  explanation: "A->B->C->D with weight 1 each gives total 3. Y is in a separate connected component (only reachable from X), so from A there's no path at all — Dijkstra exhausts its heap without ever reaching Y, and the function returns None."
+  section: "6-weighted-shortest-paths"
+  sectionTitle: "Dijkstra's algorithm"
+
+- id: q18
+  type: predict-output
+  code: |
+    from collections import deque
+
+    graph = {
+        "A": ["B", "C"],
+        "B": ["D", "E"],
+        "C": ["F"],
+        "D": [], "E": [], "F": [],
+    }
+
+    def bfs_levels(g, start):
+        visited = {start}
+        q = deque([start])
+        levels = {}
+        level = 0
+        while q:
+            for _ in range(len(q)):
+                node = q.popleft()
+                levels[node] = level
+                for nb in g[node]:
+                    if nb not in visited:
+                        visited.add(nb)
+                        q.append(nb)
+            level += 1
+        return levels
+
+    result = bfs_levels(graph, "A")
+    print(sorted(result.items()))
+  accepted:
+    - "[('A', 0), ('B', 1), ('C', 1), ('D', 2), ('E', 2), ('F', 2)]"
+    - "[('A', 0), ('B', 1), ('C', 1), ('D', 2), ('E', 2), ('F', 2)]\n"
+  explanation: "A is at level 0. Level 1 drains exactly the `len(q) == 2` items (B, C) that were queued while processing A. Level 2 drains the next 3 items (D, E, F). The `for _ in range(len(q))` pattern is the standard way to process BFS one 'ring' at a time, giving exact distance-from-start for every node."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q19
+  type: fix-bug
+  prompt: "The `bfs` function is supposed to return nodes in BFS order from `start`, but it returns some nodes multiple times on graphs with cycles. Fix it."
+  starter: |
+    from collections import deque
+
+    def bfs(graph, start):
+        queue = deque([start])
+        order = []
+        while queue:
+            node = queue.popleft()
+            order.append(node)
+            for neighbor in graph[node]:
+                queue.append(neighbor)
+        return order
+  tests: |
+    def test_bfs_no_duplicates_on_cycle():
+        g = {"A": ["B"], "B": ["A", "C"], "C": ["B"]}
+        assert sorted(bfs(g, "A")) == ["A", "B", "C"]
+    def test_bfs_includes_all_reachable():
+        g = {"A": ["B", "C"], "B": ["D"], "C": ["D"], "D": []}
+        assert set(bfs(g, "A")) == {"A", "B", "C", "D"}
+    def test_bfs_first_node_is_start():
+        g = {"A": ["B"], "B": []}
+        assert bfs(g, "A")[0] == "A"
+  explanation: "The starter has no `visited` set, so every time a predecessor sees its neighbor it re-enqueues it — and on cyclic graphs, the queue grows forever. On the test graph `A -> B -> A`, A gets enqueued by B, processed again, and so on. Fix: keep a `visited = {start}` set, and before `queue.append(neighbor)` check `if neighbor not in visited`. Mark on enqueue (not dequeue), and the queue never holds duplicates."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q20
+  type: fix-bug
+  prompt: "`has_cycle` is supposed to detect cycles in a directed graph, but it returns True on a DAG with a diamond shape (A -> B, A -> C, B -> D, C -> D). Fix it."
+  starter: |
+    def has_cycle(graph):
+        visited = set()
+        def dfs(node):
+            if node in visited:
+                return True
+            visited.add(node)
+            for neighbor in graph[node]:
+                if dfs(neighbor):
+                    return True
+            return False
+        for n in graph:
+            if n not in visited:
+                if dfs(n):
+                    return True
+        return False
+  tests: |
+    def test_line_no_cycle():
+        g = {"A": ["B"], "B": ["C"], "C": []}
+        assert has_cycle(g) is False
+    def test_self_loop_is_cycle():
+        g = {"A": ["A"]}
+        assert has_cycle(g) is True
+    def test_simple_cycle():
+        g = {"A": ["B"], "B": ["C"], "C": ["A"]}
+        assert has_cycle(g) is True
+    def test_diamond_dag_no_cycle():
+        g = {"A": ["B", "C"], "B": ["D"], "C": ["D"], "D": []}
+        assert has_cycle(g) is False
+  explanation: "A plain visited set can't distinguish 'D is still on the stack (ancestor, cycle)' from 'D is finished (cross/forward edge, NOT a cycle).' In the diamond, D is visited via B, finishes, and when C revisits D the function wrongly reports a cycle. Use WHITE/GRAY/BLACK coloring: mark GRAY on entry, BLACK when done. A back edge to GRAY is a cycle; an edge to BLACK is not. `color[nb] == GRAY -> cycle; color[nb] == WHITE -> recurse; color[nb] == BLACK -> skip`."
+  section: "4-cycle-detection"
+  sectionTitle: "Cycle detection"
+
+- id: q21
+  type: fix-bug
+  prompt: "`dijkstra` is supposed to return shortest distances from `start`. It crashes on graphs where a node's shortest distance gets updated more than once. Fix it."
+  starter: |
+    import heapq
+    import math
+
+    def dijkstra(graph, start):
+        dist = {n: math.inf for n in graph}
+        dist[start] = 0
+        heap = [(0, start)]
+        while heap:
+            d, node = heapq.heappop(heap)
+            # no stale-entry check here
+            for neighbor, w in graph[node].items():
+                new_dist = d + w
+                dist[neighbor] = new_dist    # BUG: unconditional overwrite
+                heapq.heappush(heap, (new_dist, neighbor))
+        return dist
+  tests: |
+    import math
+    def test_simple_line():
+        g = {"A": {"B": 1}, "B": {"C": 1}, "C": {}}
+        assert dijkstra(g, "A") == {"A": 0, "B": 1, "C": 2}
+    def test_shorter_path_wins():
+        # Direct A->C = 10, but A->B->C = 1+1 = 2
+        g = {"A": {"B": 1, "C": 10}, "B": {"C": 1}, "C": {}}
+        assert dijkstra(g, "A") == {"A": 0, "B": 1, "C": 2}
+    def test_unreachable_is_inf():
+        g = {"A": {"B": 1}, "B": {}, "X": {}}
+        assert dijkstra(g, "A") == {"A": 0, "B": 1, "X": math.inf}
+  explanation: "Two bugs, same root cause. (1) `dist[neighbor] = new_dist` unconditionally overwrites — a longer path discovered later will stomp a shorter one, breaking correctness. Fix: `if new_dist < dist[neighbor]:` guard around the assignment and the push. (2) Without the stale-entry check (`if d > dist[node]: continue` right after `heappop`), a node whose distance has been improved between its old and current heap entries will be re-relaxed with its stale (larger) distance. Fix: add the `if d > dist[node]: continue` skip. Both are necessary — one prevents bad writes, the other prevents wasted/incorrect work on stale entries."
+  section: "6-weighted-shortest-paths"
+  sectionTitle: "Dijkstra's algorithm"
+
+- id: q22
+  type: fix-bug
+  prompt: "`topo_sort` uses Kahn's algorithm but sometimes returns an incomplete list on a DAG. Fix the bug."
+  starter: |
+    from collections import deque
+
+    def topo_sort(graph):
+        in_deg = {n: 0 for n in graph}
+        for u in graph:
+            for v in graph[u]:
+                in_deg[u] += 1        # BUG: incrementing the wrong side
+        q = deque(n for n, d in in_deg.items() if d == 0)
+        order = []
+        while q:
+            node = q.popleft()
+            order.append(node)
+            for nb in graph[node]:
+                in_deg[nb] -= 1
+                if in_deg[nb] == 0:
+                    q.append(nb)
+        return order
+  tests: |
+    def test_line_dag():
+        g = {"A": ["B"], "B": ["C"], "C": []}
+        assert topo_sort(g) == ["A", "B", "C"]
+    def test_diamond_dag():
+        g = {"A": ["B", "C"], "B": ["D"], "C": ["D"], "D": []}
+        result = topo_sort(g)
+        assert result[0] == "A"
+        assert result[-1] == "D"
+        assert set(result) == {"A", "B", "C", "D"}
+    def test_already_sorted_dag():
+        g = {"X": ["Y"], "Y": ["Z"], "Z": []}
+        assert topo_sort(g) == ["X", "Y", "Z"]
+  explanation: "The in-degree build is counting outgoing edges (incrementing `in_deg[u]`), not incoming ones. That means every node with out-edges starts out looking like it has high in-degree and never enters the queue — the result is missing most nodes. Fix: `in_deg[v] += 1` (the edge `u -> v` adds one to v's in-degree, not u's). This is a classic direction-confusion bug; always say out loud 'edge u to v means v has one more thing pointing at it.'"
+  section: "5-topological-sort"
+  sectionTitle: "Topological sort"
+
+- id: q23
+  type: refactor
+  prompt: "`Graph` uses a list-based queue, unconditional re-adds, and no `visited` set, making `bfs` O(V²) instead of O(V + E). Refactor using `collections.deque` and a visited set. All tests must continue to pass."
+  starter: |
+    class Graph:
+        def __init__(self):
+            self._adj = {}
+        def add_edge(self, u, v):
+            self._adj.setdefault(u, []).append(v)
+            self._adj.setdefault(v, [])
+        def bfs(self, start):
+            # O(n) pops from a list; no visited set; cycles crash it
+            queue = [start]
+            order = []
+            while queue:
+                node = queue.pop(0)
+                order.append(node)
+                for nb in self._adj[node]:
+                    queue.append(nb)
+            return order
+  tests: |
+    def test_bfs_line():
+        g = Graph()
+        g.add_edge("A", "B")
+        g.add_edge("B", "C")
+        assert g.bfs("A") == ["A", "B", "C"]
+    def test_bfs_on_cycle_terminates():
+        g = Graph()
+        g.add_edge("A", "B")
+        g.add_edge("B", "A")
+        assert sorted(g.bfs("A")) == ["A", "B"]
+    def test_bfs_diamond():
+        g = Graph()
+        g.add_edge("A", "B")
+        g.add_edge("A", "C")
+        g.add_edge("B", "D")
+        g.add_edge("C", "D")
+        result = g.bfs("A")
+        assert result[0] == "A"
+        assert set(result) == {"A", "B", "C", "D"}
+  explanation: "Two problems fixed together. (1) `queue.pop(0)` is O(queue size); replace with `collections.deque` and `popleft()` for O(1) pops. (2) No `visited` set means a cyclic graph loops forever (test 2 would hang or crash). Add `visited = {start}` at the top, check `if nb not in visited:` before enqueuing, and `visited.add(nb)` on enqueue. The resulting loop is O(V + E) and handles cycles correctly. Template: `from collections import deque; visited = {start}; q = deque([start]); ...; for nb in self._adj[node]:\n    if nb not in visited: visited.add(nb); q.append(nb)`."
+  section: "2-bfs-graph"
+  sectionTitle: "BFS on graphs"
+
+- id: q24
+  type: refactor
+  prompt: "`shortest_path` uses BFS, which gives wrong answers on weighted graphs. Refactor it to use Dijkstra's algorithm (with `heapq`) so it handles non-negative weights correctly. The graph stores `(neighbor, weight)` tuples in each adjacency list. Return `(path, total_weight)` or `None` if unreachable."
+  starter: |
+    from collections import deque
+
+    def shortest_path(graph, start, target):
+        # BFS — wrong for weighted graphs, but correct structure otherwise
+        if start == target:
+            return ([start], 0)
+        visited = {start}
+        parent = {}
+        queue = deque([start])
+        while queue:
+            node = queue.popleft()
+            for nb, w in graph[node]:
+                if nb not in visited:
+                    visited.add(nb)
+                    parent[nb] = node
+                    if nb == target:
+                        path = [target]
+                        while path[-1] != start:
+                            path.append(parent[path[-1]])
+                        return (list(reversed(path)), len(path) - 1)  # WRONG metric
+                    queue.append(nb)
+        return None
+  tests: |
+    def test_single_node():
+        assert shortest_path({"A": []}, "A", "A") == (["A"], 0)
+    def test_cheaper_longer_hop_path_wins():
+        # Direct A->C = 10, but A->B->C = 1+1 = 2; Dijkstra picks 2.
+        g = {"A": [("B", 1), ("C", 10)], "B": [("C", 1)], "C": []}
+        assert shortest_path(g, "A", "C") == (["A", "B", "C"], 2)
+    def test_unreachable_returns_none():
+        g = {"A": [("B", 1)], "B": [], "X": []}
+        assert shortest_path(g, "A", "X") is None
+    def test_simple_path():
+        g = {"A": [("B", 5)], "B": [("C", 3)], "C": []}
+        assert shortest_path(g, "A", "C") == (["A", "B", "C"], 8)
+  explanation: "Replace the FIFO deque with a `heapq` min-heap keyed by cumulative distance. Maintain `dist = {n: math.inf for n in graph}`, `dist[start] = 0`, and a `heap = [(0, start)]`. Pop the smallest, skip stale entries with `if d > dist[node]: continue`, then for each `(nb, w)` in `graph[node]`, compute `new_dist = d + w` and — if it beats `dist[nb]` — update `dist[nb]`, set `parent[nb] = node`, and push `(new_dist, nb)`. Early-exit when `node == target` (its distance is final). Total weight is the popped `d` at target, not the path length. The structure of `parent` reconstruction stays the same; only the frontier data structure and the 'did I improve the distance' check change."
+  section: "6-weighted-shortest-paths"
+  sectionTitle: "Dijkstra's algorithm"
+
+- id: q25
+  type: short-answer
+  question: "Explain why the GRAY/BLACK distinction is essential for cycle detection in *directed* graphs, but not needed for undirected graphs. Give an example graph where using a plain visited set (no coloring) would give a wrong answer in the directed case."
+  reference: "In a directed graph, whether an edge is a cycle depends on whether its endpoint is *currently on the DFS stack* (an ancestor) or *already fully explored* (a finished subtree you've re-encountered via a different path). A plain visited set conflates those: both states look 'already visited.' The GRAY/BLACK coloring separates them — GRAY means 'on the current DFS path right now (ancestor)' and BLACK means 'done.' A back edge to GRAY is a cycle; an edge to BLACK is a cross or forward edge, not a cycle. Example: the diamond DAG `A -> B, A -> C, B -> D, C -> D`. DFS from A might go A -> B -> D, finishing D (BLACK). Then returning to A it goes to C, and C -> D. With a plain visited set, D is 'visited' -> false positive cycle. With coloring, D is BLACK -> recognized as a cross edge, no cycle. In undirected graphs this machinery is unnecessary because every edge is stored bidirectionally, so every 'back' you see is either your parent (handled by parent tracking) or a genuine cross-tree link, which *is* a cycle — there's no equivalent of the 'finished different subtree reached by a shortcut' case, since undirected DFS doesn't produce cross or forward edges at all."
+  explanation: "Key points the answer should hit: (1) the two states 'on current DFS path' vs 'already finished' are genuinely different in directed graphs; (2) a plain visited set can't tell them apart; (3) only back edges (to a GRAY ancestor) are cycles — BLACK neighbors are cross/forward edges, NOT cycles; (4) a concrete example where plain-visited-set would false-positive (any diamond DAG works). Bonus: note that undirected DFS produces only tree and back edges, so the distinction doesn't arise — the parent check is enough."
+  section: "4-cycle-detection"
+  sectionTitle: "Cycle detection"

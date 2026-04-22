@@ -1,0 +1,92 @@
+---
+kind: section
+title: "ndarray memory layout"
+order: 1
+moduleSlug: "34-numpy-mental-model"
+---
+
+The `ndarray` is not a "list of lists." It is one flat block of memory, plus a small amount of metadata that describes how to interpret that block as a multi-dimensional array. Once you see it that way, half the confusing behaviors in NumPy — reshape without copy, strided slicing, C-vs-F-contiguous, broadcasting's zero-copy magic — stop being confusing.
+
+The metadata has three pieces: **shape**, **strides**, and **dtype**.
+
+```python
+>>> import numpy as np
+>>> a = np.arange(12).reshape(3, 4)
+>>> a
+array([[ 0,  1,  2,  3],
+       [ 4,  5,  6,  7],
+       [ 8,  9, 10, 11]])
+>>> a.shape
+(3, 4)
+>>> a.dtype
+dtype('int64')
+>>> a.itemsize
+8
+>>> a.strides
+(32, 8)
+>>> a.nbytes
+96
+```
+
+The buffer underneath `a` is 96 bytes: 12 `int64` values, each 8 bytes wide. The `shape` `(3, 4)` says "interpret this as 3 rows of 4." The `strides` `(32, 8)` say "to move one step along axis 0, jump 32 bytes; to move one step along axis 1, jump 8 bytes." Which makes sense: along axis 1 you move by one `int64` (8 bytes), and along axis 0 you move by a whole row of four `int64`s (32 bytes).
+
+That formula is the entire indexing logic for contiguous arrays: the byte offset of element `a[i, j]` is `i * stride[0] + j * stride[1]`, starting from the buffer's base. For a 3D array add another term. For an N-D array, N terms.
+
+### C-contiguous vs F-contiguous
+
+The layout above, where the **last** axis varies fastest in memory, is called **C-contiguous** (row-major, like C arrays). Walking across a row is a unit stride. Walking down a column jumps a whole row at a time.
+
+The alternative is **F-contiguous** (column-major, like Fortran and MATLAB), where the **first** axis varies fastest:
+
+```python
+>>> b = np.arange(12).reshape(3, 4, order="F")
+>>> b.strides
+(8, 24)
+>>> b.flags["C_CONTIGUOUS"], b.flags["F_CONTIGUOUS"]
+(False, True)
+```
+
+Here walking down a column is the unit stride. Same data, same shape — different memory layout. It matters for performance: iterating along the unit-stride axis is cache-friendly; iterating across the other axis thrashes the cache. It matters for interop: some libraries (LAPACK, BLAS) expect F-order; arrays you hand them may need to be copied.
+
+> **Note:** NumPy defaults to C-contiguous. You will rarely choose F-order deliberately unless you're wrapping a Fortran library or a linear-algebra routine that expects it. But you should recognize it when you see it in `.strides` and `.flags`.
+
+### Why strides matter even when you don't touch them
+
+A **view** is a new `ndarray` object that points at the same buffer with different metadata. Slicing, transposing, and reshaping a contiguous array usually produce views — not copies — by manipulating shape and strides.
+
+```python
+>>> a = np.arange(12).reshape(3, 4)
+>>> t = a.T
+>>> t.shape, t.strides
+((4, 3), (8, 32))
+>>> t.flags["C_CONTIGUOUS"]
+False
+>>> t.base is a
+True
+```
+
+Transposing a (3, 4) C-contiguous array yields a (4, 3) view with swapped strides — the buffer is untouched. `t.base is a` confirms `t` is a view into `a`. No bytes were copied. The indexing formula handles the rest.
+
+This is the key intuition: **shape and strides are lenses onto a flat buffer**. Reshape, transpose, slice — they usually just change the lens. The data stays put. That's where NumPy's speed and its view-vs-copy pitfalls both come from.
+
+<details>
+<summary>Click to expand: how to check whether an operation copied</summary>
+
+Two quick ways: `x.base` is the array `x` is a view of (or `None` for a fresh buffer), and `np.shares_memory(a, b)` checks whether two arrays touch any of the same bytes.
+
+```python
+>>> s = a[1:]
+>>> s.base is a
+True
+>>> np.shares_memory(a, s)
+True
+>>> c = a.copy()
+>>> c.base is None
+True
+>>> np.shares_memory(a, c)
+False
+```
+
+When you can't predict whether an operation copies, these two checks will tell you.
+
+</details>

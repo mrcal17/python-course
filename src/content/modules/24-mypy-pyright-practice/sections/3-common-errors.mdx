@@ -1,0 +1,82 @@
+---
+kind: section
+title: "Reading common errors"
+order: 3
+moduleSlug: "24-mypy-pyright-practice"
+---
+
+Type checker output is terse by design, and learning to read it quickly is the difference between "this tool is useful" and "this tool is yelling at me again." The four errors below cover most of what you'll see in real work.
+
+### `Incompatible types in assignment`
+
+```python
+count: int = 0
+count = "ten"     # error: Incompatible types in assignment
+                  # (expression has type "str", variable has type "int")
+```
+
+The variable was declared with one type and you just tried to put something else in it. Pyright phrases the same thing as `Expression of type "str" is not assignable to declarable type "int"`.
+
+Typical fixes, in decreasing order of "you probably meant this":
+
+- You made a mistake. Convert: `count = int("ten")` or pick the right value.
+- The variable really holds both shapes. Widen the declaration: `count: int | str = 0`.
+- The value is genuinely the declared type but the checker can't see it (happens when the right-hand side is the result of a complex expression or an external call). Use `typing.cast` to narrow — see section 4.
+
+A sneaky variant: assigning through a `list[int]` parameter from inside a function. The list was declared `list[int]` in the signature, but you did `lst.append("x")` somewhere. The error will blame the `append`, not the declaration.
+
+### `Argument X has incompatible type`
+
+```python
+def send(port: int) -> None: ...
+send("8080")      # error: Argument 1 to "send" has incompatible type
+                  # "str"; expected "int"
+```
+
+You're passing a value of type A to a parameter declared type B. Pyright says `Argument of type "str" is not assignable to parameter "port" of type "int"`.
+
+Fixes:
+
+- Convert at the call site: `send(int("8080"))`.
+- If a string is legitimate for some callers and int for others, the function signature should be `port: int | str` and the function body should branch.
+- If you're passing a subclass and the checker doesn't see it as compatible, the parameter type is probably too narrow — use a supertype or a `Protocol`.
+
+### `No overload variant matches`
+
+```python
+import json
+obj = json.loads(b"{}", cls=MyEncoder)   # error: No overload variant of
+                                          # "loads" matches argument types
+                                          # "bytes", "type[MyEncoder]"
+```
+
+This one shows up when a function uses `@overload` (see section 5) and your call matches none of the declared shapes. The checker then prints *every* overload it considered and points out which arguments didn't fit. The fix is usually to look at the overload list and realize you're mixing arguments from different modes — in this made-up example, `cls=` is for `json.dumps`'s encoder, not `json.loads`.
+
+When you see this error on a standard-library call, the typeshed stub for that function has overloads and your arguments don't match. Read the stub (or the docs) rather than guessing. Pyright produces a similar cascade with `reportCallIssue` / `reportArgumentType` codes.
+
+### `Returning Any from function declared to return T`
+
+```python
+import json
+
+def get_count() -> int:
+    return json.loads(resp.text)["count"]   # warn: Returning Any from
+                                              # function declared to return "int"
+```
+
+`json.loads` returns `Any` — by design, because JSON can be anything — and indexing into it stays `Any`. Your function is declared `-> int` but is actually returning `Any`, which the checker flags under `warn_return_any` (on by default in `--strict`). The annotation is a promise the function doesn't keep.
+
+The right fix depends on how much you trust the input:
+
+- If the data contract is firm, assert and cast:
+
+  ```python
+  value = json.loads(resp.text)["count"]
+  assert isinstance(value, int)
+  return value
+  ```
+
+- If you've already validated the shape upstream, `typing.cast(int, value)` tells the checker to trust you.
+- If you haven't validated it at all, you almost certainly have a bug waiting — use a parsing library (`pydantic`, `msgspec`, `typing.TypedDict` with a validator) that gives you typed output.
+
+> **The pattern behind all four:** the checker is complaining that the *shape* you wrote doesn't match the *shape* the types imply. Either fix the shape, widen the types so both shapes are legal, or narrow the types so the checker can see the actual shape. It's almost never the right move to silence the error without doing one of those three things.

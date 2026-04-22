@@ -1,0 +1,47 @@
+---
+kind: section
+title: "list vs tuple vs array.array"
+order: 6
+moduleSlug: "02-sequences-deep"
+---
+
+These three types overlap in what they can represent but differ sharply in how they store and what they optimize for. Picking the right one is a matter of matching the container's properties to the access pattern and data you actually have.
+
+**Mutability.** `list` is mutable: you can append, pop, insert, reassign slots, slice-assign. `tuple` is immutable: once built, the sequence of references never changes. `array.array` is mutable, like `list`. Mutability matters both for safety (sharing a reference to an immutable object can't cause action-at-a-distance) and for hashability (only immutable sequences of hashable items are themselves hashable, so only `tuple` is usable as a dict key out of the three).
+
+**Element type.** `list` and `tuple` are container sequences — they hold pointers to arbitrary Python objects, mixed freely. `array.array` is a flat sequence with a declared C type code: `'i'` for signed int, `'I'` for unsigned int, `'d'` for double, `'f'` for float, `'b'`/`'B'` for signed/unsigned byte, and so on. Every element has the same C-level width and representation; mixing types is not allowed.
+
+```python
+>>> from array import array
+>>> a = array('d', [1.0, 2.5, 3.5])
+>>> a
+array('d', [1.0, 2.5, 3.5])
+>>> a.append(4.0)
+>>> a[0] = 99.0
+>>> a
+array('d', [99.0, 2.5, 3.5, 4.0])
+>>> a.append("hello")
+Traceback (most recent call last):
+  ...
+TypeError: must be real number, not str
+```
+
+**Memory layout.** This is where the flat-vs-container distinction becomes concrete. A `list` of a million doubles stores: the list's own object header; an internal array of a million `PyObject*` pointers (8 bytes each on 64-bit CPython); a million `float` objects (each at least 24 bytes of header plus the 8-byte payload). Total: roughly 40 MB, scattered across the heap, and each element access follows a pointer.
+
+An `array('d', ...)` of a million doubles stores: the array's object header; and 8 million bytes of contiguous `double` payload. Total: roughly 8 MB, all in one buffer, cache-friendly and fast to iterate. The factor is typically 4-6x for numeric data, plus a real speedup from cache locality.
+
+A `tuple` of a million doubles sits in between: like a list, it's a container, so it holds pointers to `float` objects. But the tuple's own storage is one contiguous block sized at creation (no amortized-growth overhead), and its immutability allows some small optimizations. Roughly `list`-like on memory for the same contents.
+
+**Speed.** For indexing and iteration, all three are O(1) per slot — you're doing an offset-and-dereference either way. `list` has amortized-O(1) append; `array.array` also has amortized-O(1) append. `tuple` is immutable, so append doesn't apply; you'd build a new tuple by concatenation, which is O(n).
+
+Where `array.array` really wins over `list` isn't in per-operation speed on Python-level access — the indexing still goes through Python's protocol machinery — but in memory footprint, cache behavior, and especially serialization. `array.fromfile`, `array.tofile`, and the `.tobytes()` / `.frombytes()` methods let you read and write a numeric array as raw bytes, which is orders of magnitude faster than converting every element to a Python `int` or `float` first. Same for `memoryview` sharing: you can hand an `array` to a C extension without copy.
+
+**When to reach for `array.array`.** Dense homogeneous numeric data, large enough that the memory savings matter, and you don't need full NumPy (broadcasting, vectorized math, linear algebra). Think: audio samples, a packed color buffer, a large histogram, numerical input from a file you'll process element by element. For serious numerics, skip to NumPy; for "I just want a compact numeric list," `array.array` is the stdlib-only answer.
+
+**When to prefer `tuple`.** When the sequence shouldn't change after construction, or you need it hashable (dict key, set member), or you want to document "this is a fixed collection." The performance difference versus `list` for small sequences is negligible; the semantic difference is the point.
+
+**When to prefer `list`.** Everything else, which is most of the time. Heterogeneous contents, need to append or pop, need slice assignment, don't care about hashing — just use a list.
+
+> **Aside:** A micro-benchmark people often cite: iterating a `tuple` is marginally faster than iterating a `list` of the same contents because the tuple's length is fixed and the iterator can take a shortcut. It's real, but the margin is usually a few percent and not a reason to choose between them. Choose on semantics (mutability, fixed-ness) first.
+
+The three-way choice is another instance of the same theme: all of them implement the sequence protocol, so the code that *uses* them — slicing, unpacking, iteration — is identical. The choice is entirely about the properties of the container itself.

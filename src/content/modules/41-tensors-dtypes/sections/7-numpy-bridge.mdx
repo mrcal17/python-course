@@ -1,0 +1,109 @@
+---
+kind: section
+title: "The NumPy bridge"
+order: 7
+moduleSlug: "41-tensors-dtypes"
+---
+
+Your tensor lives on some device, maybe with a grad graph attached; the rest of the scientific Python ecosystem wants a plain NumPy array. Matplotlib, pandas, scikit-learn, SciPy, most data-analysis tooling — none of them speak tensor. So you need to translate, and you'll do it thousands of times.
+
+There are two directions, and each has one thing you need to know.
+
+### Tensor to NumPy: `.numpy()`
+
+```python
+>>> import torch
+>>> x = torch.tensor([1.0, 2.0, 3.0])
+>>> arr = x.numpy()
+>>> arr
+array([1., 2., 3.], dtype=float32)
+>>> x[0] = 99
+>>> arr
+array([99.,  2.,  3.], dtype=float32)
+```
+
+`tensor.numpy()` does **not** copy. It hands NumPy a view of the same buffer. Mutate the tensor, the NumPy array sees it; mutate the array, the tensor sees it. Zero-copy is the fast path, which is what you want — but it only works under two conditions:
+
+1. **The tensor must be on CPU.** NumPy arrays live in host RAM; a CUDA tensor's buffer lives on a GPU. Calling `.numpy()` on a CUDA tensor raises.
+2. **The tensor must not require grad.** A grad-requiring tensor is part of an autograd graph. Exposing its buffer to NumPy would let you mutate it behind autograd's back, which would silently invalidate backward. Calling `.numpy()` on such a tensor raises.
+
+Both conditions produce clear error messages:
+
+```python
+>>> t = torch.randn(3).cuda()
+>>> t.numpy()
+TypeError: can't convert cuda:0 device type tensor to numpy. Use
+Tensor.cpu() to copy the tensor to host memory first.
+
+>>> t = torch.randn(3, requires_grad=True)
+>>> t.numpy()
+RuntimeError: Can't call numpy() on Tensor that requires grad. Use
+tensor.detach().numpy() instead.
+```
+
+### The safe idiom
+
+Because you often have a tensor that is neither on CPU nor detached, there is a canonical incantation that handles all cases:
+
+```python
+arr = x.detach().cpu().numpy()
+```
+
+Read it as three steps:
+
+1. `.detach()` — break out of the autograd graph, producing a grad-free view of the same data.
+2. `.cpu()` — if the tensor is already on CPU this is a no-op; otherwise it copies to host RAM.
+3. `.numpy()` — zero-copy bridge to a NumPy array.
+
+This is the line you will type more often than any other in PyTorch. Memorize it. A variant for when you only care about scalars:
+
+```python
+>>> loss = torch.tensor(0.342, requires_grad=True)
+>>> loss.item()           # pulls out a Python float
+0.342
+```
+
+`.item()` works on any 0-dimensional tensor (or a 1-element tensor) and returns a plain Python number. It handles device and grad for you and skips NumPy entirely. Use it for logging scalar metrics.
+
+### NumPy to tensor: `torch.from_numpy`
+
+Going the other way, the rule is the same — `from_numpy` shares memory:
+
+```python
+>>> import numpy as np
+>>> arr = np.array([1, 2, 3])
+>>> t = torch.from_numpy(arr)
+>>> t
+tensor([1, 2, 3])
+>>> arr[0] = 99
+>>> t
+tensor([99,  2,  3])
+```
+
+It only works when the NumPy array's dtype has a PyTorch equivalent (most numeric dtypes do) and when the array is C-contiguous. Non-contiguous arrays get a clear error telling you to `np.ascontiguousarray(arr)` first.
+
+Again, this is zero-copy and fast, but it means that anything that reallocates `arr`'s buffer on the NumPy side (which happens invisibly in many NumPy ops) will silently disconnect your tensor. And any in-place op you do on the tensor will mutate the NumPy caller's data. When in doubt, `torch.tensor(arr)` copies.
+
+### The common pattern in a training loop
+
+Training code uses all of this constantly. A typical end-of-epoch block:
+
+```python
+model.eval()
+with torch.no_grad():
+    losses = []
+    for x, y in val_loader:
+        x, y = x.to(device), y.to(device)
+        loss = criterion(model(x), y)
+        losses.append(loss.item())       # .item() handles scalar
+    mean_loss = np.mean(losses)          # now in NumPy land
+```
+
+And logging a tensor to tensorboard, or plotting a batch of predictions with matplotlib:
+
+```python
+writer.add_histogram("pred", pred.detach().cpu().numpy(), step)
+plt.imshow(image.detach().cpu().numpy())
+```
+
+The `.detach().cpu().numpy()` triplet is so common that some codebases define a helper (`def to_numpy(t): return t.detach().cpu().numpy()`) and use it everywhere. You'll develop your own reflexes for when you need which pieces; until then, the full triplet is always safe.

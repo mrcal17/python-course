@@ -1,0 +1,72 @@
+---
+kind: section
+title: "Median maintenance"
+order: 5
+moduleSlug: "20-heaps-priority-queues"
+---
+
+Here's a classic interview problem that has a beautiful heap-based solution: items arrive one at a time in a stream; after each arrival, report the *median* of all items seen so far. Memory is tight — you cannot store a sorted list of everything. What's the efficient algorithm?
+
+The trick is to keep the stream split into two halves, with each half stored in a heap of opposite orientation:
+
+- A **max-heap** containing the lower half of the data. Its root is the *largest of the small items*.
+- A **min-heap** containing the upper half of the data. Its root is the *smallest of the large items*.
+
+If we maintain the invariant that the two heaps stay balanced in size (differing by at most 1) and that every element in the lower heap is `<=` every element in the upper heap, then the median is trivial to read:
+
+- If the heaps are equal size, the median is the average of the two roots.
+- If one heap has one more element, the median is that heap's root.
+
+No sorting, no scanning. Every insertion does O(log n) work. Every median query is O(1). The total memory is exactly `n` — you can't beat that if you need access to the full median history.
+
+```python
+import heapq
+
+class RunningMedian:
+    def __init__(self):
+        self.lower: list = []   # max-heap (we negate on the way in)
+        self.upper: list = []   # min-heap (no negation)
+
+    def add(self, x: float) -> None:
+        # 1. Route the new item to the correct half.
+        if not self.lower or x <= -self.lower[0]:
+            heapq.heappush(self.lower, -x)
+        else:
+            heapq.heappush(self.upper, x)
+
+        # 2. Rebalance so sizes differ by at most 1.
+        if len(self.lower) > len(self.upper) + 1:
+            heapq.heappush(self.upper, -heapq.heappop(self.lower))
+        elif len(self.upper) > len(self.lower):
+            heapq.heappush(self.lower, -heapq.heappop(self.upper))
+
+    def median(self) -> float:
+        if len(self.lower) > len(self.upper):
+            return -self.lower[0]
+        return (-self.lower[0] + self.upper[0]) / 2
+```
+
+Two things to note. First, Python's `heapq` is a min-heap only, so the max-heap is simulated by negating values on push and negating again on pop/peek. That's why `self.lower[0]` is read as `-self.lower[0]` — we stored `-x`, so the stored root is `-max_of_lower`, and negating it gives the true max. Second, the *routing step* (step 1) decides which heap the new item goes into based on its relationship to the current lower-heap max; then the *rebalance step* (step 2) fixes any size imbalance by moving the root of the larger heap to the other heap.
+
+Walk through it with the stream `[5, 2, 8, 3, 1]`:
+
+```text
+add 5:   lower=[-5],        upper=[],         median=5
+add 2:   lower=[-2],        upper=[5],        median=(2+5)/2 = 3.5
+add 8:   lower=[-5, -2],    upper=[8],        median=5
+add 3:   lower=[-3, -2],    upper=[5, 8],     median=(3+5)/2 = 4.0
+add 1:   lower=[-3, -2, -1], upper=[5, 8],    median=3
+```
+
+The lower heap holds `{1, 2, 3}` (stored negated), the upper holds `{5, 8}`, and the median pops out as the lower-heap max when lower has one more element than upper.
+
+> **Why two heaps, not a sorted list?** A `SortedList` from `sortedcontainers` would let you find the median in O(log n) by indexing the middle, and insertion is also O(log n). Speed is comparable for moderate n, but two heaps win on constant factors and on purity — no third-party dependency, simpler code, and the invariant is easy to reason about. A `SortedList` wins if you *also* need arbitrary quantiles (25th percentile, 90th percentile), since you can index any position.
+
+<details>
+<summary>Click to expand: what if insertion comes in batches?</summary>
+
+If all items arrive up-front and you only need the median of a fixed list, this two-heap machinery is overkill — use `statistics.median` (internal sort) or `heapq.nsmallest(n//2+1, data)[-1]` for the true median. The two-heap structure shines when items arrive one at a time and you need the running median after each arrival, or when the stream is too long to store.
+
+For *windowed* running median (median of the last K items, not the full stream), you'd need a different structure, because you now have to *remove* items as they fall out of the window. That's the "decrease-key is hard" problem from the last section dialed up; either use a `SortedList` (O(log K) insert/remove) or a paired multiset / order-statistic tree.
+
+</details>

@@ -1,0 +1,101 @@
+---
+kind: section
+title: "Reflected and in-place operators"
+order: 2
+moduleSlug: "15-operator-overloading"
+---
+
+Our `Vector` in the previous section handles `v + v`. What about `3 + v`?
+
+```python
+>>> v = Vector(1, 2)
+>>> v + 3         # Vector.__add__ is called — we return NotImplemented — TypeError
+>>> 3 + v         # int.__add__ is called — int doesn't know about Vector — TypeError
+```
+
+Neither works yet. The second case is especially interesting: Python calls `int.__add__(v)` first, and `int` obviously has no idea what a `Vector` is, so it returns `NotImplemented`. Python then tries the **reflected** operation on the right operand: `v.__radd__(3)`. If we define it, we win.
+
+```python
+class Vector:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __add__(self, other):
+        if isinstance(other, Vector):
+            return Vector(self.x + other.x, self.y + other.y)
+        if isinstance(other, (int, float)):
+            return Vector(self.x + other, self.y + other)
+        return NotImplemented
+
+    def __radd__(self, other):
+        # 3 + v  ->  int.__add__(v) returns NotImplemented
+        #       ->  v.__radd__(3) is called
+        return self.__add__(other)
+```
+
+Now `3 + v` works: `int.__add__` returns `NotImplemented`, Python tries `Vector.__radd__(3)`, which forwards to `__add__`, which handles the scalar case.
+
+`__radd__` exists for every binary operator: `__rsub__`, `__rmul__`, `__rtruediv__`, and so on. You implement them only when the *other* type might not know about yours. For homogeneous operations like `Vector + Vector`, `__radd__` is never reached because `__add__` handles it on the first try. You reach for `__radd__` exactly when you want `scalar OP my_type` to work.
+
+> **Note:** For commutative operators (`+`, `*`), forwarding `__radd__` to `__add__` is almost always correct. For non-commutative ones (`-`, `/`), you must be careful: `__rsub__(self, other)` means "we are computing `other - self`," so your body needs `other - self.value`, not `self.value - other`.
+
+### In-place operators
+
+Now consider `v += 3`. By default, that desugars to `v = v + 3`: Python calls `__add__`, gets a new `Vector` back, and rebinds the name `v` to it. The original `v` is untouched; the `+=` is actually creating a brand-new object.
+
+For immutable types (int, tuple, str) that's exactly what you want. For mutable types with large state (numpy arrays, lists), you usually want `+=` to mutate in place and avoid the allocation. That's what `__iadd__` is for:
+
+```python
+class Vector:
+    # ... __init__, __add__, __radd__ ...
+
+    def __iadd__(self, other):
+        if isinstance(other, Vector):
+            self.x += other.x
+            self.y += other.y
+            return self          # must return self (or a new object)
+        if isinstance(other, (int, float)):
+            self.x += other
+            self.y += other
+            return self
+        return NotImplemented
+```
+
+Two subtleties.
+
+**You must return something.** `__iadd__` is used as `v = v.__iadd__(other)`. If you return `None` (by forgetting the return), Python will rebind `v` to `None` — a classic bug. Return `self` for the mutating case.
+
+**If you return a new object, the name is just rebound.** This is fine and is actually what immutable types do:
+
+```python
+class FrozenBag:
+    def __init__(self, items):
+        self._items = tuple(items)
+
+    def __iadd__(self, other):
+        return FrozenBag(self._items + other._items)   # new object, no mutation
+```
+
+For immutable types, you normally *don't* define `__iadd__` at all — Python falls back to `__add__` and rebinds automatically. The only reason to define `__iadd__` is to mutate in place (performance) or to signal "this type supports `+=` but not `+`," which is rare.
+
+> **Warning:** A subtle bug: if `__iadd__` is defined and returns `NotImplemented`, Python falls back to `__add__` and rebinds. If you forget the fallback check, `v += some_weird_thing` might call `__iadd__`, mutate half-way, and *then* return `NotImplemented` — leaving `v` in a broken state. Either validate the type before any mutation, or stick to returning a fresh object from `__iadd__`.
+
+<details>
+<summary>Click to expand: full dispatch order for a + b</summary>
+
+When Python evaluates `a + b`, the actual dispatch is (slightly simplified):
+
+1. If `type(b)` is a proper subclass of `type(a)`, try `b.__radd__(a)` first. (This lets subclasses override.)
+2. Otherwise, try `a.__add__(b)`. If it returns `NotImplemented`, continue.
+3. Try `b.__radd__(a)`. If it also returns `NotImplemented`, continue.
+4. Raise `TypeError: unsupported operand type(s) for +`.
+
+For `a += b`, the order becomes:
+
+1. Try `a.__iadd__(b)`. If it returns `NotImplemented`, continue.
+2. Fall back to the `a + b` dispatch above, then rebind `a`.
+
+This means `__iadd__` is strictly optional: omitting it just means `+=` falls back to `+`. You never *need* `__iadd__` unless you want in-place mutation.
+
+</details>

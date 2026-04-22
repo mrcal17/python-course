@@ -1,0 +1,76 @@
+---
+kind: section
+title: "Mixins"
+order: 5
+moduleSlug: "14-inheritance-mro"
+---
+
+A **mixin** is a class designed to contribute one capability to whatever it gets mixed into. It is not useful on its own — you don't instantiate `SerializableMixin` directly — but dropped alongside other parents in a class declaration, it layers its one feature into the result. Most real-world Python multiple inheritance is actually this: one "main" base class plus a handful of mixins.
+
+```python
+import json
+
+class SerializableMixin:
+    def to_json(self) -> str:
+        return json.dumps(self.__dict__)
+
+class TimestampedMixin:
+    def __init__(self, *args, **kwargs) -> None:
+        import time
+        self.created_at = time.time()
+        self.updated_at = self.created_at
+        super().__init__(*args, **kwargs)
+
+    def touch(self) -> None:
+        import time
+        self.updated_at = time.time()
+
+class User(TimestampedMixin, SerializableMixin):
+    def __init__(self, name: str) -> None:
+        self.name = name
+        super().__init__()
+```
+
+`User` is now timestamped, serializable, and its own thing, all at once. Crucially, `SerializableMixin` didn't need to know about `TimestampedMixin` and vice versa — each mixin does its own job, and `super().__init__` in `TimestampedMixin` forwards cooperatively so `SerializableMixin` (which inherits `__init__` from `object` implicitly) still works.
+
+**What makes a class a good mixin.**
+
+1. **Single responsibility.** A mixin adds one capability. `SerializableMixin` serializes. `TimestampedMixin` timestamps. `LoggableMixin` logs. If you find yourself writing `SerializableTimestampedLoggableMixin`, you've fused three mixins that should stay separate.
+2. **No constructor of its own, or a cooperative one.** If the mixin needs to initialize state, its `__init__` accepts `*args, **kwargs` and forwards via `super().__init__`. Mixins that demand specific constructor arguments create friction at every composition site.
+3. **No state collision.** Pick attribute names unlikely to clash (`_handlers`, `_log_buffer`, `created_at`). Colliding on `self.x` with a sibling mixin is a silent bug.
+4. **Declare requirements explicitly.** If your mixin needs `self.save()` to exist on the concrete class, mark it with `@abstractmethod` (see Section 6) so an instantiation missing it fails loudly, rather than producing `AttributeError` later at call time.
+
+**The "mixin needs a method from the real class" problem.** A common pattern:
+
+```python
+class AutoSaveMixin:
+    def touch(self) -> None:
+        # works on Document, but not on anything without a save()
+        super().touch()
+        self.save()      # what if save() doesn't exist?
+```
+
+If you just write this and hope, instantiating `AutoSaveMixin` alongside a class that doesn't define `save()` produces a runtime `AttributeError` the first time `touch` is called. The better pattern is to **declare the contract**:
+
+```python
+from abc import ABC, abstractmethod
+
+class AutoSaveMixin(ABC):
+    @abstractmethod
+    def save(self) -> None: ...
+
+    def touch(self) -> None:
+        super().touch()
+        self.save()
+```
+
+Now any class that inherits `AutoSaveMixin` but doesn't implement `save` raises `TypeError: Can't instantiate abstract class ...` at the point of instantiation, with a message naming the missing method. The bug surfaces where the mistake was made, not at the first `touch()` call three files away.
+
+**Common mixin anti-patterns.**
+
+- **Deep mixin trees.** A class with seven mixins in its parent list is harder to reason about than a composed object with seven attributes. Mixins are a tool, not a goal. If composition via has-a fits better, use it.
+- **Order-sensitive mixins that don't document their order.** If `LoggableMixin` only works when it's listed *before* `EventEmitterMixin` (because it wraps `emit`), that's a real constraint — note it in the docstring.
+- **Mixins that shadow attributes.** `TimestampedMixin` setting `self.updated_at` is fine. `TimestampedMixin` setting `self.name` is not — that's a name the user class probably wants.
+- **Diamond mixins that don't cooperate.** Two mixins inheriting from the same base, neither calling `super()`, produce a silent skip via the MRO. Use cooperative `super()` in every mixin as a default habit.
+
+> **Note:** Python's standard library uses mixins extensively. `socketserver.ThreadingMixIn` / `socketserver.ForkingMixIn` turn a `TCPServer` into a threaded or forking one just by appearing first in the parents list. `collections.abc.Sequence` is effectively a mixin — inheriting it adds the derivable methods for free, as Section 6 shows. When you read a class header like `class Foo(ThreadingMixIn, HTTPServer):`, you're looking at the Python idiom for "I want an HTTP server, threaded."

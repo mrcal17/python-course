@@ -1,0 +1,524 @@
+- id: q01
+  type: mcq
+  question: "What is the purpose of a `TypeVar` in a function signature?"
+  choices:
+    - "To restrict the function to only accept types declared in a stub file."
+    - "To link multiple positions in the signature to the same unknown type, so the type checker can infer a consistent type from the call site."
+    - "To make the function callable only on types that inherit from a base class."
+    - "To enable runtime type checking — Python will raise `TypeError` if the types disagree."
+  answer: 1
+  explanation: "A `TypeVar` is a placeholder for 'the same type, throughout this signature.' Declaring `T = TypeVar('T')` and using it in both a parameter and the return annotation tells the checker that the return type equals the parameter's type. No runtime check happens — `TypeVar` is a static-analysis hint only."
+  section: "1-typevar-basics"
+  sectionTitle: "TypeVar and generic functions"
+
+- id: q02
+  type: mcq
+  question: "In PEP 695 syntax, how do you declare a generic function that takes and returns the same type `T`?"
+  choices:
+    - "`def first(xs: list[T]) -> T:` with a module-level `T = TypeVar('T')`."
+    - "`def first<T>(xs: list[T]) -> T:`."
+    - "`def first[T](xs: list[T]) -> T:`."
+    - "`def first(xs: list[T]) -> T: type T`."
+  answer: 2
+  explanation: "PEP 695 (Python 3.12+) introduces the inline `[T]` form: type parameters live in square brackets right after the function or class name, scoped to that definition. No `TypeVar` import needed. The old `TypeVar` spelling still works and is what you see in pre-3.12 code."
+  section: "2-pep-695-syntax"
+  sectionTitle: "PEP 695 syntax (3.12+)"
+
+- id: q03
+  type: mcq
+  question: "Which statement about `list[Dog]` and `list[Animal]` (where `Dog` is a subclass of `Animal`) is correct?"
+  choices:
+    - "`list[Dog]` is a subtype of `list[Animal]` — you can pass a list of dogs wherever a list of animals is expected."
+    - "`list[Animal]` is a subtype of `list[Dog]` — more-general lists substitute for more-specific ones."
+    - "Neither is a subtype of the other — lists are invariant in their element type."
+    - "They are the same type — Python erases type parameters at runtime."
+  answer: 2
+  explanation: "Lists are invariant because they are mutable: giving someone a `list[Animal]` lets them append a `Cat`, which would be illegal if the list were actually a `list[Dog]`. Invariance blocks that. Immutable containers (like `tuple`) can be covariant safely; mutable ones can't."
+  section: "4-variance"
+  sectionTitle: "Variance"
+
+- id: q04
+  type: mcq
+  question: "What does a `typing.Protocol` let you express that a regular abstract base class does not?"
+  choices:
+    - "Runtime enforcement of method signatures."
+    - "Structural typing — any class with the right methods satisfies the protocol, without inheriting from it or registering."
+    - "Generic type parameters on methods."
+    - "Multiple inheritance without a metaclass."
+  answer: 1
+  explanation: "Protocols give you structural (duck-typed) subtyping that the type checker understands. A class matches a Protocol if it has the right methods and attributes, period — no inheritance or `.register()` required. ABCs are nominal: you must inherit or explicitly register."
+  section: "5-protocols"
+  sectionTitle: "Protocols"
+
+- id: q05
+  type: mcq
+  question: "You want `isinstance(x, SupportsClose)` to actually work at runtime, where `SupportsClose` is a Protocol with a `close` method. What do you need?"
+  choices:
+    - "Nothing — `isinstance` works on any Protocol by default."
+    - "Decorate the Protocol class with `@runtime_checkable`."
+    - "Inherit from `typing.Any` alongside Protocol."
+    - "Call `SupportsClose.register(type(x))` first."
+  answer: 1
+  explanation: "By default, Protocols are a purely static concept and `isinstance(x, SomeProtocol)` raises `TypeError`. Decorating with `@runtime_checkable` turns on runtime checking — `isinstance` then verifies the presence (not the signature) of each declared method."
+  section: "5-protocols"
+  sectionTitle: "Protocols"
+
+- id: q06
+  type: mcq
+  question: "Why is `Callable[[Animal], None]` considered a subtype of `Callable[[Dog], None]` (i.e. function arguments are contravariant)?"
+  choices:
+    - "Because any function that accepts an `Animal` will also accept a `Dog` — dogs are animals, so it can handle them too."
+    - "Because `Animal` is a superclass, which always means more permissive returns."
+    - "Because Python erases argument types at runtime."
+    - "Because `None` is the bottom type."
+  answer: 0
+  explanation: "Contravariance in argument position: a consumer that handles *any* `Animal` will trivially handle a `Dog`, so it's safe to substitute the more-permissive function wherever a dog-handler is required. The direction flips relative to simple intuition, which is why this is a common stumbling block."
+  section: "4-variance"
+  sectionTitle: "Variance"
+
+- id: q07
+  type: mcq
+  question: "What's the difference between `TypeVar('T', bound=Number)` and `TypeVar('T', int, float)`?"
+  choices:
+    - "They are aliases — both mean the same thing."
+    - "`bound=Number` means 'any subtype of Number'; `(int, float)` means 'exactly one of int or float' (a constrained TypeVar)."
+    - "`bound=` is runtime-enforced; constraints are static-only."
+    - "`bound=` works with Protocols; constraints require classes."
+  answer: 1
+  explanation: "A `bound` is an open-world upper limit: the TypeVar may be bound to the specified class or any of its subclasses. A constrained TypeVar (`TypeVar('T', A, B)`) is closed-world: the TypeVar must resolve to *exactly* one of the listed types — not a subclass, not a union. `AnyStr = TypeVar('AnyStr', bytes, str)` is the canonical constrained example."
+  section: "1-typevar-basics"
+  sectionTitle: "TypeVar and generic functions"
+
+- id: q08
+  type: mcq
+  question: "What does `Self` (from `typing`) refer to in a method signature?"
+  choices:
+    - "The module where the class is defined."
+    - "The type of `self` at the call site — i.e. the concrete class of the instance, which may be a subclass."
+    - "A special generic parameter equivalent to `T`."
+    - "The parent class of the current class."
+  answer: 1
+  explanation: "`Self` (Python 3.11+) is a special form meaning 'the class of the current instance.' In a method on `Stack`, `-> Self` means the return type is `Stack` — but in a subclass `IntStack(Stack)`, the same method is typed as returning `IntStack`. This is exactly what you want for `.copy()` and fluent builders where hard-coding the class name would lose subclass information."
+  section: "6-paramspec-self"
+  sectionTitle: "ParamSpec and Self"
+
+- id: q09
+  type: mcq
+  question: "You are writing a decorator that wraps a function without changing its signature. Which typing tool lets you preserve the wrapped function's parameter list in the type system?"
+  choices:
+    - "`TypeVar`."
+    - "`Callable[..., Any]`."
+    - "`ParamSpec`."
+    - "`Generic`."
+  answer: 2
+  explanation: "`ParamSpec` captures the *parameter list* of a callable as a type-level variable. Declaring `P = ParamSpec('P')` and typing the decorator as `Callable[P, R] -> Callable[P, R]` tells the checker 'whatever parameters the input had, the output has exactly those.' `TypeVar` only captures a single type, not a whole parameter list."
+  section: "6-paramspec-self"
+  sectionTitle: "ParamSpec and Self"
+
+- id: q10
+  type: mcq
+  question: "In PEP 695 syntax, what is the correct way to write a generic type alias for 'a list of T, or None'?"
+  choices:
+    - "`MaybeList = list[T] | None` (with module-level `T = TypeVar('T')`)."
+    - "`type MaybeList[T] = list[T] | None`."
+    - "`alias MaybeList[T] = list[T] | None`."
+    - "`class MaybeList[T](list[T] | None): pass`."
+  answer: 1
+  explanation: "The `type` statement (Python 3.12+) creates a lazy type alias; the `[T]` parameter list makes the alias itself generic. Referencing `MaybeList[int]` expands to `list[int] | None`. The right-hand side is evaluated lazily, which helps with forward references."
+  section: "2-pep-695-syntax"
+  sectionTitle: "PEP 695 syntax (3.12+)"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Stack[T]:
+        def __init__(self):
+            self._items = []
+        def push(self, x):
+            self._items.append(x)
+        def pop(self):
+            return self._items.pop()
+
+    s = Stack[int]()
+    s.push(1)
+    s.push(2)
+    print(s.pop())
+    print(type(s).__name__)
+    print(isinstance(s, Stack))
+  accepted:
+    - "2\nStack\nTrue"
+    - "2\nStack\nTrue\n"
+  explanation: "`Stack[int]()` creates an ordinary `Stack` instance at runtime — the `[int]` is a static-only annotation and does not change the class. So `type(s).__name__` is `'Stack'`, not `'Stack[int]'`, and `isinstance(s, Stack)` is `True`. The LIFO behavior gives `2` from `.pop()`."
+  section: "3-generic-classes"
+  sectionTitle: "Generic classes"
+
+- id: q12
+  type: predict-output
+  code: |
+    from typing import Protocol, runtime_checkable
+
+    @runtime_checkable
+    class SupportsLen(Protocol):
+        def __len__(self) -> int: ...
+
+    class Bag:
+        def __len__(self):
+            return 3
+
+    class NoLen:
+        pass
+
+    print(isinstance(Bag(), SupportsLen))
+    print(isinstance(NoLen(), SupportsLen))
+    print(isinstance([1, 2, 3], SupportsLen))
+    print(isinstance(42, SupportsLen))
+  accepted:
+    - "True\nFalse\nTrue\nFalse"
+    - "True\nFalse\nTrue\nFalse\n"
+  explanation: "With `@runtime_checkable`, `isinstance` against a Protocol checks for method *presence*. `Bag` has `__len__` and matches; `NoLen` does not. `list` has `__len__` (structural match — no inheritance from `SupportsLen` needed); `int` does not. This is structural typing made executable."
+  section: "5-protocols"
+  sectionTitle: "Protocols"
+
+- id: q13
+  type: predict-output
+  code: |
+    def first[T](xs: list[T]) -> T:
+        return xs[0]
+
+    print(first([10, 20, 30]))
+    print(first(["a", "b"]))
+    print(first.__name__)
+  accepted:
+    - "10\na\nfirst"
+    - "10\na\nfirst\n"
+  explanation: "PEP 695 syntax is valid Python 3.12+ at runtime — the `[T]` does not affect execution, it's just type-checker metadata. The function runs normally: returns the first element of each list. `first.__name__` is `'first'` as usual."
+  section: "2-pep-695-syntax"
+  sectionTitle: "PEP 695 syntax (3.12+)"
+
+- id: q14
+  type: predict-output
+  code: |
+    type MaybeList[T] = list[T] | None
+
+    print(MaybeList[int])
+    print(type(MaybeList).__name__)
+    print(MaybeList.__value__)
+  accepted:
+    - "MaybeList[int]\nTypeAliasType\nlist[T] | None"
+    - "MaybeList[int]\nTypeAliasType\nlist[T] | None\n"
+  explanation: "The PEP 695 `type` statement creates a `TypeAliasType` object (type `TypeAliasType`). Subscripting it with `[int]` yields a `MaybeList[int]` generic alias (the subscript is recorded but the RHS is not eagerly substituted — that's what laziness means here). `MaybeList.__value__` returns the stored RHS, `list[T] | None`, evaluated on demand."
+  section: "2-pep-695-syntax"
+  sectionTitle: "PEP 695 syntax (3.12+)"
+
+- id: q15
+  type: predict-output
+  code: |
+    class Pair[K, V]:
+        def __init__(self, k, v):
+            self.k, self.v = k, v
+        def swap(self):
+            return Pair(self.v, self.k)
+        def __repr__(self):
+            return f"Pair({self.k!r}, {self.v!r})"
+
+    p = Pair[str, int]("age", 30)
+    print(p)
+    print(p.swap())
+    print(type(p) is type(p.swap()))
+  accepted:
+    - "Pair('age', 30)\nPair(30, 'age')\nTrue"
+    - "Pair('age', 30)\nPair(30, 'age')\nTrue\n"
+  explanation: "Two-parameter generic classes work the same way as single-parameter ones — `Pair[str, int]` records the parametrization for the checker, but at runtime `p` is just a `Pair`. `swap` builds a new `Pair`, and since the class is the same, `type(p) is type(p.swap())` is `True`. The checker would note the parameters flip (`Pair[int, str]` for the swapped result), but that's static."
+  section: "3-generic-classes"
+  sectionTitle: "Generic classes"
+
+- id: q16
+  type: predict-output
+  code: |
+    from typing import Self
+
+    class Builder:
+        def __init__(self):
+            self.parts = []
+        def add(self, x) -> Self:
+            self.parts.append(x)
+            return self
+
+    b = Builder()
+    result = b.add(1).add(2).add(3)
+    print(result is b)
+    print(result.parts)
+  accepted:
+    - "True\n[1, 2, 3]"
+    - "True\n[1, 2, 3]\n"
+  explanation: "`Self` tells the type checker that `add` returns the same-class instance. At runtime, `return self` returns the actual instance, so `result is b` is `True`. The chained calls each append to the same underlying list. This is the classic fluent-builder pattern — `Self` is what keeps chained method calls correctly typed in subclasses."
+  section: "6-paramspec-self"
+  sectionTitle: "ParamSpec and Self"
+
+- id: q17
+  type: predict-output
+  code: |
+    from typing import Protocol
+
+    class HasArea(Protocol):
+        def area(self) -> float: ...
+
+    class Square:
+        def __init__(self, side):
+            self.side = side
+        def area(self):
+            return self.side ** 2
+
+    class Circle:
+        def __init__(self, r):
+            self.r = r
+        def area(self):
+            return 3.14 * self.r ** 2
+
+    def total(shapes):
+        return sum(s.area() for s in shapes)
+
+    print(total([Square(2), Circle(1), Square(3)]))
+  accepted:
+    - "16.14"
+    - "16.14\n"
+  explanation: "Even though `Square` and `Circle` don't inherit from `HasArea`, they satisfy the protocol structurally — both have an `area()` method. The function body only uses what the protocol guarantees. Areas: 4 + 3.14 + 9 = 16.14. Protocols make structural dispatch like this statically type-safe."
+  section: "5-protocols"
+  sectionTitle: "Protocols"
+
+- id: q18
+  type: predict-output
+  code: |
+    class Container[T]:
+        def __init__(self):
+            self._items: list[T] = []
+
+    c = Container[int]()
+    c._items.append(1)
+    c._items.append("hello")
+    c._items.append(2.5)
+    print(c._items)
+    print(len(c._items))
+  accepted:
+    - "[1, 'hello', 2.5]\n3"
+    - "[1, 'hello', 2.5]\n3\n"
+  explanation: "Python's type parameters are not enforced at runtime. `Container[int]()` is really just a `Container`, and `c._items` is a plain list that accepts anything you push in. A type checker would flag the `str` and `float` appends, but the interpreter runs them. This is the flip side of optional typing: you get flexibility, at the cost of having to actually run the checker to catch violations."
+  section: "3-generic-classes"
+  sectionTitle: "Generic classes"
+
+- id: q19
+  type: fix-bug
+  prompt: "`find_longest` is supposed to return the longest of the given items using a protocol-based `__len__` check, but it crashes with `TypeError: isinstance() argument 2 cannot be a parameterized generic`. Fix it without changing the Protocol definition."
+  starter: |
+    from typing import Protocol
+
+    class SupportsLen(Protocol):
+        def __len__(self) -> int: ...
+
+    def find_longest(items):
+        for item in items:
+            if not isinstance(item, SupportsLen):
+                raise TypeError(f"{item!r} has no length")
+        return max(items, key=len)
+  tests: |
+    def test_longest_among_strings():
+        assert find_longest(["hi", "there", "hello"]) == "there"
+    def test_longest_among_lists():
+        assert find_longest([[1], [1, 2, 3], [1, 2]]) == [1, 2, 3]
+    def test_rejects_item_without_len():
+        import pytest
+        with pytest.raises(TypeError):
+            find_longest(["hi", 42, "there"])
+  explanation: "By default, Protocols are static-only — calling `isinstance(x, SomeProtocol)` raises `TypeError` because the protocol is not registered for runtime checking. The fix is to decorate `SupportsLen` with `@runtime_checkable` from `typing`. Import it alongside `Protocol`: `from typing import Protocol, runtime_checkable`, then add `@runtime_checkable` on the line above the class. After the decorator, `isinstance(item, SupportsLen)` becomes a shape check (does it have `__len__`) and the tests pass."
+  section: "5-protocols"
+  sectionTitle: "Protocols"
+
+- id: q20
+  type: fix-bug
+  prompt: "The `first_and_last` function is supposed to return the first and last elements of a list as a tuple, preserving type. The old pre-3.12 syntax has a bug — `U` is used but never declared. Fix the declaration so types propagate correctly."
+  starter: |
+    from typing import TypeVar
+
+    T = TypeVar("T")
+
+    def first_and_last(xs: list[T]) -> tuple[T, U]:
+        return xs[0], xs[-1]
+  tests: |
+    def test_strings():
+        assert first_and_last(["a", "b", "c"]) == ("a", "c")
+    def test_ints():
+        assert first_and_last([10, 20, 30]) == (10, 30)
+    def test_single_element():
+        assert first_and_last([42]) == (42, 42)
+  explanation: "The bug is simpler than it looks: `U` was never declared, and isn't even needed — both returned values have type `T` (the element type of `xs`). The fix is to change the return annotation to `tuple[T, T]`. At runtime this works regardless (Python doesn't check annotations), but the code won't type-check until the annotation matches reality. An even cleaner fix is to use PEP 695 syntax: `def first_and_last[T](xs: list[T]) -> tuple[T, T]:` — no module-level TypeVar needed."
+  section: "1-typevar-basics"
+  sectionTitle: "TypeVar and generic functions"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Counter` should support fluent chaining like `Counter().add(1).add(2).total == 3` and subclass chaining like `DebugCounter().add(5).debug()`. The current `.add` builds and returns a new `Counter` instead of returning `self`, which breaks chaining with subclass-only methods like `debug`. Fix `.add` so it mutates in place and returns `self`, and use `Self` (from `typing`) as the return type so subclass chaining is type-safe."
+  starter: |
+    class Counter:
+        def __init__(self):
+            self.total = 0
+
+        def add(self, n: int) -> "Counter":
+            # BUG: builds a fresh Counter, losing subclass identity
+            new = Counter()
+            new.total = self.total + n
+            return new
+
+    class DebugCounter(Counter):
+        def debug(self):
+            return f"total={self.total}"
+  tests: |
+    def test_counter_chaining():
+        c = Counter()
+        result = c.add(1).add(2)
+        assert result.total == 3
+    def test_subclass_chaining_keeps_subclass():
+        d = DebugCounter()
+        # .add must return a DebugCounter, so .debug resolves
+        result = d.add(5).add(10).debug()
+        assert result == "total=15"
+    def test_add_returns_same_instance():
+        c = Counter()
+        assert c.add(1) is c
+  explanation: "Two fixes in one. Runtime fix: replace the `new = Counter(); new.total = self.total + n; return new` body with in-place mutation plus `return self`: `self.total += n; return self`. This keeps the subclass identity and makes `DebugCounter().add(5)` still a `DebugCounter`, so `.debug()` resolves. Static-typing fix: change the annotation from `-> 'Counter'` to `-> Self` (after `from typing import Self`). `Self` means 'the class of the current instance,' which is exactly what the fluent builder needs. Together, these fix the failing tests and make the chain type-check across subclasses."
+  section: "6-paramspec-self"
+  sectionTitle: "ParamSpec and Self"
+
+- id: q22
+  type: fix-bug
+  prompt: "`log_calls` is a decorator that should preserve the wrapped function's return value and accept any arguments. The tests fail — find the bug. Also upgrade the typing to use `ParamSpec` so the wrapped signature is preserved."
+  starter: |
+    from typing import Callable, Any
+    from functools import wraps
+
+    def log_calls(fn: Callable[..., Any]) -> Callable[..., Any]:
+        call_log = []
+        @wraps(fn)
+        def wrapper(*args, **kwargs):
+            call_log.append((args, kwargs))
+            fn(*args, **kwargs)   # calls the function but does not return its result
+        wrapper.call_log = call_log
+        return wrapper
+  tests: |
+    def test_returns_wrapped_result():
+        @log_calls
+        def add(a, b):
+            return a + b
+        assert add(2, 3) == 5
+    def test_records_arguments():
+        @log_calls
+        def greet(name, excited=False):
+            return f"hi {name}"
+        greet("sam", excited=True)
+        assert greet.call_log == [(("sam",), {"excited": True})]
+    def test_preserves_name():
+        @log_calls
+        def original(x):
+            return x
+        assert original.__name__ == "original"
+  explanation: "The runtime bug is on the line `fn(*args, **kwargs)` inside `wrapper` — it's called but the result is thrown away. Change it to `return fn(*args, **kwargs)` and the first test passes. Separately, upgrade the typing by introducing a `ParamSpec`: with PEP 695, `def log_calls[**P, R](fn: Callable[P, R]) -> Callable[P, R]:` and annotate the wrapper as `def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:`. Or with the older form, `P = ParamSpec('P')`, `R = TypeVar('R')`, same `Callable[P, R]` in and out. This preserves the wrapped function's signature through the decoration — without it the type checker widens everything to `Any`."
+  section: "6-paramspec-self"
+  sectionTitle: "ParamSpec and Self"
+
+- id: q23
+  type: refactor
+  prompt: "`Box`, `Cache`, and `first` are written in the old pre-3.12 typing style with a shared module-level `T` and `K, V`. Rewrite each using PEP 695 inline type parameters. Remove the `typing.TypeVar` and `typing.Generic` imports entirely. All tests must continue to pass."
+  starter: |
+    from typing import TypeVar, Generic
+
+    T = TypeVar("T")
+    K = TypeVar("K")
+    V = TypeVar("V")
+
+    class Box(Generic[T]):
+        def __init__(self, value: T) -> None:
+            self.value = value
+        def get(self) -> T:
+            return self.value
+
+    class Cache(Generic[K, V]):
+        def __init__(self) -> None:
+            self._data: dict[K, V] = {}
+        def put(self, key: K, value: V) -> None:
+            self._data[key] = value
+        def get(self, key: K) -> V:
+            return self._data[key]
+
+    def first(xs: list[T]) -> T:
+        return xs[0]
+  tests: |
+    def test_box_get():
+        assert Box(42).get() == 42
+    def test_box_holds_string():
+        assert Box("hi").get() == "hi"
+    def test_cache_roundtrip():
+        c = Cache()
+        c.put("a", 1)
+        c.put("b", 2)
+        assert c.get("a") == 1
+        assert c.get("b") == 2
+    def test_first_int():
+        assert first([10, 20, 30]) == 10
+    def test_first_str():
+        assert first(["x", "y"]) == "x"
+  explanation: "Drop the `from typing import TypeVar, Generic` line and the three module-level TypeVar declarations. Rewrite: `class Box[T]:`, `class Cache[K, V]:`, and `def first[T](xs: list[T]) -> T:`. The bodies stay identical — only the declarations change. This is the standard PEP 695 migration: less boilerplate, scoped type parameters, no imports. Note that `Generic[T]` is no longer needed in the base-class list when using inline `[T]` syntax."
+  section: "2-pep-695-syntax"
+  sectionTitle: "PEP 695 syntax (3.12+)"
+
+- id: q24
+  type: refactor
+  prompt: "`LargestHolder` uses `Any` for its item type and does its own manual comparison tracking. Refactor it to be generic with a bound on `Comparable` (a Protocol with `__lt__`), using PEP 695 syntax. Remove the `Any` import."
+  starter: |
+    from typing import Any, Protocol
+
+    class Comparable(Protocol):
+        def __lt__(self, other) -> bool: ...
+
+    class LargestHolder:
+        def __init__(self) -> None:
+            self._best: Any = None
+            self._has: bool = False
+
+        def offer(self, x: Any) -> None:
+            if not self._has or self._best < x:
+                self._best = x
+                self._has = True
+
+        def get(self) -> Any:
+            if not self._has:
+                raise ValueError("empty")
+            return self._best
+  tests: |
+    def test_largest_of_ints():
+        h = LargestHolder()
+        for x in [3, 1, 7, 2, 5]:
+            h.offer(x)
+        assert h.get() == 7
+    def test_largest_of_strings():
+        h = LargestHolder()
+        for s in ["banana", "apple", "cherry"]:
+            h.offer(s)
+        assert h.get() == "cherry"
+    def test_empty_raises():
+        import pytest
+        with pytest.raises(ValueError):
+            LargestHolder().get()
+    def test_single_offer():
+        h = LargestHolder()
+        h.offer(42)
+        assert h.get() == 42
+  explanation: "Add `[T: Comparable]` to the class header to introduce a bounded type parameter. Change `self._best: Any = None` to `self._best: T | None = None` (or keep `None` sentinel and use `T | None`), and annotate `offer(self, x: T)` and `get(self) -> T`. Drop the `from typing import Any` import — it's unused after the refactor. The body doesn't need to change; the `__lt__` check in `self._best < x` is what justifies the `Comparable` bound. This turns a dynamically-typed container into a generic one without adding any runtime overhead."
+  section: "4-variance"
+  sectionTitle: "Variance"
+
+- id: q25
+  type: short-answer
+  question: "Explain why `list` is invariant in its element type but `Iterable` is covariant. Give a concrete example of code that would be unsound if lists were covariant."
+  reference: "Lists are mutable — you can both read from and write to them. Covariance would say 'a `list[Dog]` is a `list[Animal]`,' which means a function receiving a `list[Animal]` could legally call `.append(Cat())`. If the underlying list is really a `list[Dog]`, you now have a cat where a dog is expected, and pulling an element back out breaks any code that assumed it would be a dog. So lists are invariant: `list[Dog]` and `list[Animal]` have no subtyping relationship. Concrete unsound example: `def add_cat(animals: list[Animal]) -> None: animals.append(Cat())` called with a `list[Dog]` argument would add a `Cat` to the dog list; any later `dog.bark()` call would fail. Iterable, by contrast, only lets you read — you can pull values out, but not push them in. Pulling a `Dog` out where an `Animal` is expected is always safe (every dog *is* an animal), so `Iterable[Dog]` can be treated as `Iterable[Animal]` (covariance) without breaking anything. The general rule: mutable containers are invariant, read-only producers are covariant, write-only consumers are contravariant."
+  explanation: "Key points the answer should hit: (1) the read/write distinction drives variance — write access forces invariance, read-only allows covariance; (2) a concrete code sketch showing that if `list[Dog]` were accepted as `list[Animal]`, an `.append(Cat())` call inside would insert a cat into the dog list; (3) Iterable has no write operation, so the 'add a cat' attack doesn't exist and covariance is safe. A complete answer should connect this to the general rule (producers covariant, consumers contravariant, both invariant)."
+  section: "4-variance"
+  sectionTitle: "Variance"

@@ -1,0 +1,103 @@
+---
+kind: section
+title: "nonlocal and global"
+order: 3
+moduleSlug: "07-closures-scope"
+---
+
+Assignment makes a name local. That's a safe default — most of the time, inner functions should not be reaching out to mutate their parents' variables. But sometimes you genuinely do want to write to an enclosing-function scope or to the module scope. Python gives you two keywords for that: `nonlocal` and `global`.
+
+## `nonlocal` — rebind a name in an enclosing function
+
+`nonlocal x` tells Python: "when I write to `x` in this function, don't create a local — rebind the `x` in the nearest enclosing function that has one."
+
+```python
+def make_counter():
+    count = 0
+
+    def bump():
+        nonlocal count
+        count += 1
+        return count
+
+    return bump
+
+counter = make_counter()
+counter()  # 1
+counter()  # 2
+counter()  # 3
+```
+
+Without `nonlocal count`, the `count += 1` line would raise `UnboundLocalError` — because assignment makes `count` local to `bump`, and the local `count` hasn't been bound yet. With `nonlocal count`, Python skips local-creation and binds to the `count` in `make_counter`'s frame. Every call to `bump` mutates that same shared binding.
+
+`nonlocal` is specifically about function-enclosed scopes. It can't reach past the innermost enclosing function to a grandparent if the parent doesn't have a matching name — it looks at exactly the function-level enclosing frames, inside out, and binds to the first match. It cannot fall through to module scope; that's what `global` is for.
+
+```python
+def outer():
+    # no 'count' here
+    def middle():
+        count = 0
+        def inner():
+            nonlocal count  # binds to middle's count
+            count += 1
+        inner()
+        return count
+    return middle()
+```
+
+If no enclosing function has `count`, `nonlocal count` raises `SyntaxError` at compile time. The compiler refuses to let you declare `nonlocal` against a name that isn't there.
+
+## `global` — rebind a name at module scope
+
+`global x` tells Python: "writes to `x` in this function should go to the module's top-level scope."
+
+```python
+total = 0
+
+def add_to_total(n):
+    global total
+    total += n
+
+add_to_total(5)
+add_to_total(3)
+print(total)  # 8
+```
+
+Without `global total`, the `+=` would flip `total` to a local and crash. With it, the function writes through to the module-level name.
+
+## Which one, when?
+
+Use `nonlocal` whenever an inner function needs to update state owned by its enclosing function. That's the whole mechanism behind closures-as-state-containers — counters, accumulators, memoization caches — and it's how we'll build the module capstone.
+
+Use `global` reluctantly. Module-level mutable state is the same category of problem as global variables in any language: it's invisible at the call site, hard to test, and tends to produce functions whose behavior depends on history. If you find yourself writing `global`, ask whether the state wants to be:
+
+- Passed in as an argument (usually yes).
+- Held in a class instance (clear ownership).
+- Held in a closure via `nonlocal` (private, scoped to one factory call).
+
+All three are almost always better than module-level mutable state. Reading a module-level constant doesn't need `global` — you only need the keyword to *write*. And if you're only reading, you probably want a constant (uppercase name, no mutation), not a variable.
+
+> **Note:** There is no `nonlocal` in class bodies, and no way to reach *into* a class body's scope from a method. Scoping keywords target function and module scopes only.
+
+<details>
+<summary>Click to expand: a common confusion</summary>
+
+People sometimes try `nonlocal` for reaching into module scope and `global` for reaching into an enclosing function. Neither works. The rules are strict:
+
+- `nonlocal` = nearest enclosing **function** scope.
+- `global` = **module** scope.
+
+If an inner function needs to write to both — say, a counter in its parent *and* a flag at module level — you can list each on its own line:
+
+```python
+def outer():
+    state = {}
+    def inner():
+        nonlocal state
+        global feature_flag
+        ...
+```
+
+But as soon as you're writing code like this, step back: the scoping is telling you the function has too many owners.
+
+</details>

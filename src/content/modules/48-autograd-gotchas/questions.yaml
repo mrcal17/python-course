@@ -1,0 +1,559 @@
+- id: q01
+  type: mcq
+  question: "Why does `losses.append(loss)` inside a training loop leak memory, while `losses.append(loss.item())` does not?"
+  choices:
+    - "`loss.item()` runs on CPU and `loss` runs on GPU, so GPU memory fills up."
+    - "`loss` is a tensor whose `grad_fn` keeps the forward graph alive; storing it pins the graph from each step, and memory grows linearly with steps. `loss.item()` returns a Python float that holds no reference to any graph."
+    - "Python lists can't hold tensors efficiently; they use more memory than floats."
+    - "`loss.item()` synchronizes the CUDA stream which triggers garbage collection, while `loss` does not."
+  answer: 1
+  explanation: "A zero-dimensional tensor produced by the forward pass carries a `grad_fn` pointing back to the entire backward graph for that step. Keeping a reference to the tensor in a list prevents the graph from being garbage-collected, so every training step's graph accumulates. `.item()` extracts the scalar as a Python float that holds no tensor references at all."
+  section: "1-graph-retention"
+  sectionTitle: "Graph retention"
+
+- id: q02
+  type: mcq
+  question: "Which statement about `x.detach()` is correct?"
+  choices:
+    - "It allocates a new copy of `x`'s data and returns a tensor with `requires_grad=False`."
+    - "It returns a tensor that shares storage with `x` but is not part of the autograd graph; the returned tensor has `requires_grad=False` and `grad_fn is None`."
+    - "It sets `x.requires_grad = False` in place and returns `x`."
+    - "It is equivalent to `torch.no_grad()` but only affects a single tensor."
+  answer: 1
+  explanation: "`detach()` is a view: same underlying bytes, new tensor object outside the graph. `x` itself is unchanged (its `requires_grad` is whatever it was). Because storage is shared, in-place mutations on the detached tensor are visible through `x` and can invalidate autograd bookkeeping — use `.detach().clone()` if you need an independent standalone tensor."
+  section: "2-detach"
+  sectionTitle: "detach"
+
+- id: q03
+  type: mcq
+  question: "You need a standalone tensor for a target network: same values as the live weights, independent storage, and not in the graph. Which expression produces it?"
+  choices:
+    - "`weights.detach()`"
+    - "`weights.clone()`"
+    - "`weights.detach().clone()`"
+    - "`weights.data`"
+  answer: 2
+  explanation: "`detach()` alone shares storage with the original; `clone()` alone copies but stays in the graph. The combination `detach().clone()` gives you independent storage (from `.clone()`) that is not part of the autograd graph (from `.detach()`). `.data` works but is the legacy form that bypasses autograd's version counter — prefer `detach()`."
+  section: "3-clone"
+  sectionTitle: "clone"
+
+- id: q04
+  type: mcq
+  question: "Inside a `with torch.no_grad():` block, you do `y = x * 2` where `x.requires_grad is True`. What is true of `y`?"
+  choices:
+    - "`y.requires_grad is True` and `y.grad_fn` points to a `MulBackward0` node."
+    - "`y.requires_grad is False` and `y.grad_fn is None` — the context suppressed graph construction."
+    - "The multiplication raises `RuntimeError` because autograd is disabled."
+    - "`y` inherits `x.requires_grad` so it is `True`, but `y.grad_fn` is `None`."
+  answer: 1
+  explanation: "`torch.no_grad()` makes the result of ops come out with `requires_grad=False` and no `grad_fn`, regardless of whether the inputs required grad. The context affects the *operation's output*, not the inputs — `x.requires_grad` is still `True` after the block. This is why `no_grad()` is the right tool for validation loops and for manual parameter updates outside an optimizer."
+  section: "4-no-grad-context"
+  sectionTitle: "no_grad and inference_mode"
+
+- id: q05
+  type: mcq
+  question: "What is the main practical difference between `torch.no_grad()` and `torch.inference_mode()`?"
+  choices:
+    - "`inference_mode()` is a decorator only; `no_grad()` is a context manager only."
+    - "`inference_mode()` is stricter and slightly faster, but tensors created inside it cannot later be used in an autograd-tracked computation — doing so raises `RuntimeError`. `no_grad()` imposes no such restriction."
+    - "`inference_mode()` requires CUDA; `no_grad()` works on CPU too."
+    - "They are aliases — `inference_mode` is just the modern name."
+  answer: 1
+  explanation: "`inference_mode()` produces *inference tensors* that skip extra autograd bookkeeping (including version counter tracking), which is what makes it faster. The cost is that those tensors can't be fed into a graph afterward. For pure serving/evaluation with no downstream training, prefer `inference_mode()`. For validation inside a training loop, stick with `no_grad()`."
+  section: "4-no-grad-context"
+  sectionTitle: "no_grad and inference_mode"
+
+- id: q06
+  type: mcq
+  question: "A tensor `y` was created by `y = x * 2` where `x.requires_grad is True`. You call `y.requires_grad_(True)`. What happens?"
+  choices:
+    - "Nothing — it's already `True` because `x` required grad."
+    - "It raises `RuntimeError: you can only change requires_grad flags of leaf variables.`"
+    - "It silently makes `y` a leaf tensor."
+    - "It detaches `y` from the graph."
+  answer: 1
+  explanation: "`requires_grad_()` is only valid on leaves. `y` is a non-leaf (it has a `grad_fn`), so autograd refuses. The fix is to create a fresh leaf with `y.detach().clone().requires_grad_(True)` — that detaches from the graph, makes an independent copy, and flips the flag on the copy, which is a leaf because you just made it."
+  section: "5-leaf-tensor-pitfalls"
+  sectionTitle: "Leaf tensor pitfalls"
+
+- id: q07
+  type: mcq
+  question: "Which of these correctly creates a leaf tensor on CUDA with `requires_grad=True`?"
+  choices:
+    - "`w = torch.randn(3).cuda().requires_grad_(True)`"
+    - "`w = torch.randn(3, requires_grad=True).cuda()`"
+    - "`w = torch.randn(3, device='cuda', requires_grad=True)`"
+    - "`w = torch.cuda.randn(3, requires_grad=True)`"
+  answer: 2
+  explanation: "`.cuda()` is an operation, so its output is a non-leaf. Option A fails because `requires_grad_(True)` rejects non-leaves. Option B creates a leaf on CPU, but `.cuda()` produces a non-leaf view that has `requires_grad=True` only because it was propagated, and the original CPU tensor is the actual leaf — a confusing state. Option C creates the tensor directly on CUDA with the flag set, which is the clean pattern. Option D is not a real API."
+  section: "5-leaf-tensor-pitfalls"
+  sectionTitle: "Leaf tensor pitfalls"
+
+- id: q08
+  type: mcq
+  question: "After `loss.backward()`, `x.grad` is `None` even though `x.requires_grad is True`. What is the most likely cause?"
+  choices:
+    - "You forgot `optimizer.zero_grad()`."
+    - "`x` is a non-leaf tensor (produced by an op), so autograd did not accumulate gradients for it. Call `x.retain_grad()` before backward, or use a leaf tensor."
+    - "`.backward()` returns the gradients; you must assign the return value."
+    - "You need to pass `create_graph=True` to `.backward()`."
+  answer: 1
+  explanation: "Autograd accumulates `.grad` only on leaf tensors with `requires_grad=True`. Non-leaf intermediates have a `grad_fn` but no `.grad`; their gradient is computed transiently during the backward pass and discarded. Use `x.retain_grad()` before `backward()` if you really need `.grad` on an intermediate, but this costs memory and is rarely what you want — usually the fix is to identify which *leaf* you're actually trying to inspect."
+  section: "5-leaf-tensor-pitfalls"
+  sectionTitle: "Leaf tensor pitfalls"
+
+- id: q09
+  type: mcq
+  question: "Your training loop OOMs after 400 steps on a GPU that held one step fine. The loss is not being stored, but memory climbs linearly with step. Which of these is the most likely culprit to investigate first?"
+  choices:
+    - "The learning rate is too high."
+    - "A tensor that crosses step boundaries (e.g. an RNN hidden state) is carrying its `grad_fn` across steps — it needs `.detach()` between steps."
+    - "The DataLoader has too many workers."
+    - "CUDA kernel caching is leaking."
+  answer: 1
+  explanation: "Memory growth linear in step count almost always means a graph is accumulating. After ruling out `losses.append(loss)` (and other stored-tensor bugs), the next place to check is any tensor that flows from one step into the next — hidden states, attention caches, EMA accumulators built incorrectly. Each one needs `x = x.detach()` to break the chain. `retain_graph=True` in the wrong place is the third thing to check."
+  section: "7-memory-pitfalls"
+  sectionTitle: "Memory pitfalls"
+
+- id: q10
+  type: mcq
+  question: "Why is `retain_graph=True` in `loss.backward(retain_graph=True)` described in this module as 'almost always a bug'?"
+  choices:
+    - "It is slower than the default."
+    - "It keeps the entire forward graph alive after `backward()` so memory does not free, and developers usually reach for it to silence an error whose real fix is to detach a recurrence or restructure the loss — not to retain graphs across calls."
+    - "It only works on CPU."
+    - "It disables gradient computation entirely."
+  answer: 1
+  explanation: "The default `backward()` frees intermediate buffers as it walks, which is what makes single-shot training memory-bounded. `retain_graph=True` disables that freeing so you can call `backward()` on the same graph again — legitimate for Hessian-vector products and some meta-learning, but rare. When it appears in ordinary training code, the usual root cause is a missed `.detach()` on a recurrence or an accumulated loss that should have been a single `backward()` at the end of accumulation."
+  section: "7-memory-pitfalls"
+  sectionTitle: "Memory pitfalls"
+
+- id: q11
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    y = x * 2
+    z = y.detach()
+    print(x.requires_grad, x.is_leaf)
+    print(y.requires_grad, y.is_leaf)
+    print(z.requires_grad, z.is_leaf)
+    print(z.grad_fn is None)
+  accepted:
+    - "True True\nTrue False\nFalse True\nTrue"
+    - "True True\nTrue False\nFalse True\nTrue\n"
+  explanation: "`x` is a user-created tensor with `requires_grad=True`: leaf, tracks grad. `y = x * 2` is a non-leaf (produced by op) that inherits `requires_grad=True` for propagation. `z = y.detach()` is a fresh tensor outside the graph: `requires_grad=False`, no `grad_fn`. A detached tensor is always treated as a leaf because autograd has no `grad_fn` linking it to anything upstream."
+  section: "2-detach"
+  sectionTitle: "detach"
+
+- id: q12
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([2.0], requires_grad=True)
+    with torch.no_grad():
+        y = x * 3
+    z = x * 3
+    print(y.requires_grad, y.grad_fn is None)
+    print(z.requires_grad, z.grad_fn is None)
+  accepted:
+    - "False True\nTrue False"
+    - "False True\nTrue False\n"
+  explanation: "Inside `torch.no_grad()`, graph construction is suppressed for the operation's output: `y` comes out `requires_grad=False` with no `grad_fn`. Outside the block, autograd behaves normally: `z` is a non-leaf with `requires_grad=True` and a `MulBackward0` `grad_fn`. The flag on the input `x` is unchanged by the context; only the *output* of ops inside the block is affected."
+  section: "4-no-grad-context"
+  sectionTitle: "no_grad and inference_mode"
+
+- id: q13
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    y = (x ** 2).sum()
+    y.backward()
+    print(x.grad.tolist())
+    try:
+        y.backward()
+    except RuntimeError as e:
+        print("RuntimeError")
+  accepted:
+    - "[2.0, 4.0, 6.0]\nRuntimeError"
+    - "[2.0, 4.0, 6.0]\nRuntimeError\n"
+  explanation: "The gradient of `sum(x**2)` w.r.t. `x` is `2*x`, so `x.grad` is `[2, 4, 6]`. The first `backward()` frees the graph's intermediate buffers by default, so the second call raises `RuntimeError: Trying to backward through the graph a second time`. To backward twice through the same graph you would pass `retain_graph=True` to the first call — but in nearly every real use case, the right fix is to not backward twice."
+  section: "7-memory-pitfalls"
+  sectionTitle: "Memory pitfalls"
+
+- id: q14
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    y = x * 2
+    z = y.detach()
+    z[0] = 999.0
+    print(y.tolist())
+    print(z.data_ptr() == y.data_ptr())
+  accepted:
+    - "[999.0, 4.0, 6.0]\nTrue"
+    - "[999.0, 4.0, 6.0]\nTrue\n"
+  explanation: "`detach()` returns a tensor that shares storage with the original. Mutating `z[0]` writes to the same memory backing `y`, so `y` also sees the change. `data_ptr()` confirms they point at the same buffer. This is why `detach()` alone is dangerous if you plan to mutate — use `detach().clone()` for an independent copy. Note: in a real training loop this in-place mutation would likely also invalidate a pending backward pass through `y`."
+  section: "3-clone"
+  sectionTitle: "clone"
+
+- id: q15
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0], requires_grad=True)
+    y = x * 2
+    try:
+        y.requires_grad_(True)
+        print("ok")
+    except RuntimeError:
+        print("RuntimeError")
+    z = y.detach().clone().requires_grad_(True)
+    print(z.is_leaf, z.requires_grad, z.grad_fn is None)
+  accepted:
+    - "RuntimeError\nTrue True True"
+    - "RuntimeError\nTrue True True\n"
+  explanation: "`y` is a non-leaf (has `grad_fn`), and `requires_grad_()` on non-leaves raises `RuntimeError`. The idiomatic fix is `y.detach().clone().requires_grad_(True)`: `detach` leaves the graph, `clone` allocates independent storage, and the result is a fresh leaf on which the flag can be set. All three properties — `is_leaf`, `requires_grad`, `grad_fn is None` — are consistent with that."
+  section: "5-leaf-tensor-pitfalls"
+  sectionTitle: "Leaf tensor pitfalls"
+
+- id: q16
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0, 3.0], requires_grad=True)
+    y = (x ** 2).sum()
+    y.backward()
+    print(x.grad.tolist())
+    y2 = (x ** 2).sum()
+    y2.backward()
+    print(x.grad.tolist())
+  accepted:
+    - "[2.0, 4.0, 6.0]\n[4.0, 8.0, 12.0]"
+    - "[2.0, 4.0, 6.0]\n[4.0, 8.0, 12.0]\n"
+  explanation: "`.grad` accumulates across `backward()` calls by design — this is what makes gradient accumulation work. First backward sets `x.grad` to `[2, 4, 6]`; the second backward *adds* another `[2, 4, 6]`, giving `[4, 8, 12]`. The second `y2` builds a fresh graph, which is why there is no `retain_graph` error. In a normal training loop, `optimizer.zero_grad()` resets `.grad` to zero between steps to avoid this accumulation."
+  section: "7-memory-pitfalls"
+  sectionTitle: "Memory pitfalls"
+
+- id: q17
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0], requires_grad=True)
+    y = x * 2
+    metric = y.mean().item()
+    z = y.sum()
+    z.backward()
+    print(type(metric).__name__)
+    print(x.grad.tolist())
+  accepted:
+    - "float\n[2.0, 2.0]"
+    - "float\n[2.0, 2.0]\n"
+  explanation: "`.item()` returns a Python `float`, not a tensor — so `metric` holds no reference to the autograd graph. `z = y.sum()` keeps the graph alive through `y`, so `z.backward()` computes `dz/dx` correctly: `z = 2*x[0] + 2*x[1]`, gradient `[2, 2]`. This is the safe pattern for logging a scalar while the graph remains usable downstream."
+  section: "1-graph-retention"
+  sectionTitle: "Graph retention"
+
+- id: q18
+  type: predict-output
+  code: |
+    import torch
+    a = torch.tensor([1.0], requires_grad=True)
+    b = a * 2
+    c = b.clone()
+    print(c.requires_grad, c.grad_fn is None)
+    c.sum().backward()
+    print(a.grad.tolist())
+  accepted:
+    - "True False\n[2.0]"
+    - "True False\n[2.0]\n"
+  explanation: "`clone()` copies data but keeps the result in the graph: `c` has `requires_grad=True` and a `CloneBackward0` `grad_fn`. Because `c` is in the graph, backward through `c` flows via `clone` to `b` to `a`: `dc/da = d(2a)/da = 2`. Both the flag state and the gradient reflect that `clone()` is a differentiable op, unlike `detach()`."
+  section: "3-clone"
+  sectionTitle: "clone"
+
+- id: q19
+  type: fix-bug
+  prompt: "The `RunningLog` below is meant to simulate an innocent-looking scalar logger you would attach to a PyTorch training loop. As written, `log` stores references to every tensor-like object it was given; in real code that would mean every element carries an autograd graph and memory grows linearly with calls. Fix the class so that it only stores numeric values extracted from its inputs — never the original objects. The tests simulate this by passing objects that implement a `.item()` method; a correct implementation stores only the return value of `.item()`. Do not import `torch` or any third-party library."
+  starter: |
+    class RunningLog:
+        def __init__(self):
+            self.history = []
+
+        def log(self, value):
+            # BUG: stores the original object, keeping its graph alive
+            self.history.append(value)
+
+        def mean(self):
+            return sum(self.history) / len(self.history)
+  tests: |
+    class FakeTensor:
+        def __init__(self, v):
+            self._v = v
+            self.backrefs = [object()]  # stand-in for a graph payload
+        def item(self):
+            return self._v
+
+    def test_log_stores_only_numbers():
+        log = RunningLog()
+        log.log(FakeTensor(1.5))
+        log.log(FakeTensor(2.5))
+        # history must not contain any FakeTensor objects
+        for v in log.history:
+            assert not isinstance(v, FakeTensor)
+            assert isinstance(v, (int, float))
+
+    def test_mean_works_on_extracted_numbers():
+        log = RunningLog()
+        log.log(FakeTensor(1.0))
+        log.log(FakeTensor(2.0))
+        log.log(FakeTensor(3.0))
+        assert log.mean() == 2.0
+
+    def test_raw_numbers_still_work():
+        log = RunningLog()
+        log.log(4.0)
+        log.log(6.0)
+        assert log.mean() == 5.0
+
+    def test_no_reference_to_original_object():
+        log = RunningLog()
+        t = FakeTensor(7.0)
+        log.log(t)
+        # The object we passed in should not appear anywhere in history.
+        assert t not in log.history
+  explanation: "The fix is to extract the scalar up front and store only that: `def log(self, value): self.history.append(value.item() if hasattr(value, 'item') else float(value))`. The `hasattr` check handles both tensor-like objects (which expose `.item()`) and plain Python numbers. This mirrors the real-world pattern `losses.append(loss.item())` — unwrap the scalar before storing so you never hold a reference to anything that might carry a graph."
+  section: "1-graph-retention"
+  sectionTitle: "Graph retention"
+
+- id: q20
+  type: fix-bug
+  prompt: "`shared_view` is supposed to return an independent copy of `source` — callers expect that mutating the returned object does not affect `source`. The current implementation returns a shallow alias so mutations leak. Fix it so the returned list is independent of `source`. Do not import `torch` or any third-party library. (This mirrors the `detach()` vs `detach().clone()` distinction: `detach` shares storage; `clone` gives you a fresh buffer.)"
+  starter: |
+    def shared_view(source):
+        # BUG: returns the same list object, so mutations propagate back
+        return source
+  tests: |
+    def test_mutation_does_not_affect_source():
+        source = [1, 2, 3]
+        view = shared_view(source)
+        view[0] = 999
+        assert source == [1, 2, 3]
+
+    def test_append_does_not_affect_source():
+        source = [1, 2, 3]
+        view = shared_view(source)
+        view.append(99)
+        assert source == [1, 2, 3]
+
+    def test_values_are_copied():
+        source = [10, 20, 30]
+        view = shared_view(source)
+        assert view == [10, 20, 30]
+
+    def test_nested_shallow_copy_ok():
+        # We only require that the top-level container is independent.
+        source = [[1], [2]]
+        view = shared_view(source)
+        view.append([3])
+        assert source == [[1], [2]]
+  explanation: "`return list(source)` (or `source.copy()`, or `source[:]`) makes a shallow copy of the outer list. That gives callers a container they can mutate without affecting the original — which is exactly what `tensor.clone()` gives you for tensors: fresh storage at the top level, independent from the source. Use this mental model: `detach` = alias, `clone` = copy, and most real bugs come from treating the alias like a copy."
+  section: "3-clone"
+  sectionTitle: "clone"
+
+- id: q21
+  type: fix-bug
+  prompt: "The `assert_shape` helper should raise a `ValueError` with a clear message when the actual shape does not match the expected shape. The current version either fails silently (returning `None`) or raises a plain `AssertionError` with no detail. Fix it so that: (a) matching shapes return `None` and do not raise; (b) mismatches raise `ValueError`; (c) the error message contains both the expected and actual shape as tuples. Do not import `torch` or any third-party library. Here 'shape' is just a tuple of ints on a simple `FakeTensor` stand-in."
+  starter: |
+    def assert_shape(x, expected):
+        # BUG: silently returns on mismatch; uses the wrong exception type;
+        # error message omits the actual shape.
+        if x.shape != expected:
+            pass
+        return
+  tests: |
+    class FakeTensor:
+        def __init__(self, shape):
+            self.shape = tuple(shape)
+
+    def test_match_returns_none():
+        t = FakeTensor((2, 3))
+        assert assert_shape(t, (2, 3)) is None
+
+    def test_mismatch_raises_value_error():
+        import pytest
+        t = FakeTensor((2, 3))
+        try:
+            assert_shape(t, (3, 2))
+        except ValueError:
+            return
+        raise AssertionError("expected ValueError")
+
+    def test_error_message_contains_expected_and_actual():
+        t = FakeTensor((2, 3))
+        try:
+            assert_shape(t, (4, 5))
+        except ValueError as e:
+            msg = str(e)
+            assert "(2, 3)" in msg
+            assert "(4, 5)" in msg
+            return
+        raise AssertionError("expected ValueError")
+
+    def test_match_with_many_dims():
+        t = FakeTensor((1, 2, 3, 4))
+        assert assert_shape(t, (1, 2, 3, 4)) is None
+  explanation: "The fix is `if x.shape != expected: raise ValueError(f'expected shape {expected}, got {x.shape}')`. Two things worth noting: use `ValueError` (not `AssertionError`) so the error survives `python -O`, and always embed both expected and actual values in the message — a `ValueError` that says only 'shape mismatch' sends the reader hunting for which shape was wrong. Runtime shape checks are cheap insurance at module boundaries."
+  section: "6-shape-debugging"
+  sectionTitle: "Shape debugging"
+
+- id: q22
+  type: fix-bug
+  prompt: "`freeze_and_restore` should (1) remember the current `trainable` flag for each parameter in `params`, (2) set each flag to `False`, and (3) return a callback that restores the flags exactly. The current implementation restores the wrong values for parameters that started as `False`. Fix it. Do not import `torch` or any third-party library. A `Param` here is a trivial stand-in with a `.trainable` attribute; in real PyTorch this would be `.requires_grad`."
+  starter: |
+    def freeze_and_restore(params):
+        # BUG: records a hard-coded True instead of the actual previous state,
+        # so restoring turns originally-False params into True.
+        old = [True for _ in params]
+        for p in params:
+            p.trainable = False
+
+        def restore():
+            for p, v in zip(params, old):
+                p.trainable = v
+
+        return restore
+  tests: |
+    class Param:
+        def __init__(self, trainable):
+            self.trainable = trainable
+
+    def test_roundtrip_all_true():
+        ps = [Param(True), Param(True)]
+        undo = freeze_and_restore(ps)
+        assert all(p.trainable is False for p in ps)
+        undo()
+        assert all(p.trainable is True for p in ps)
+
+    def test_roundtrip_preserves_false():
+        ps = [Param(False), Param(True), Param(False)]
+        undo = freeze_and_restore(ps)
+        assert all(p.trainable is False for p in ps)
+        undo()
+        assert [p.trainable for p in ps] == [False, True, False]
+
+    def test_freeze_sets_all_to_false_regardless_of_prior():
+        ps = [Param(True), Param(False)]
+        freeze_and_restore(ps)
+        assert [p.trainable for p in ps] == [False, False]
+  explanation: "The fix is to capture the actual prior state before mutating: `old = [p.trainable for p in params]`. Then the restore callback hands each param back exactly what it was, including the `False` ones you wouldn't want promoted to `True` on unfreeze. This is the same pattern the capstone's `freeze_params` uses — always snapshot the real flags before flipping them, never assume they were all `True`."
+  section: "5-leaf-tensor-pitfalls"
+  sectionTitle: "Leaf tensor pitfalls"
+
+- id: q23
+  type: refactor
+  prompt: "`MetricTracker.log_and_step` currently stores the entire input object in `self.history` and also keeps a 'trace' list of references to every object ever seen, which prevents those objects from being garbage-collected. Refactor so that: (1) `self.history` stores only `float` values (use `.item()` when the input has one, else `float(value)`); (2) `self.trace` is removed entirely (it has no legitimate purpose for metric tracking); (3) `step()` unchanged in behavior but no longer captures references. All tests must pass. Do not import `torch` or any third-party library."
+  starter: |
+    class MetricTracker:
+        def __init__(self):
+            self.history = []
+            self.trace = []
+            self.steps = 0
+
+        def log_and_step(self, value):
+            # BUG 1: stores the raw object, keeping any graph it carries alive
+            self.history.append(value)
+            # BUG 2: trace holds a permanent reference to everything seen
+            self.trace.append(value)
+            self.steps += 1
+
+        def mean(self):
+            return sum(self.history) / len(self.history)
+  tests: |
+    class FakeTensor:
+        def __init__(self, v):
+            self._v = v
+        def item(self):
+            return self._v
+
+    def test_history_has_only_floats():
+        m = MetricTracker()
+        m.log_and_step(FakeTensor(1.0))
+        m.log_and_step(2.0)
+        m.log_and_step(FakeTensor(3.0))
+        for x in m.history:
+            assert isinstance(x, float)
+
+    def test_no_trace_attribute():
+        m = MetricTracker()
+        m.log_and_step(FakeTensor(1.0))
+        assert not hasattr(m, "trace")
+
+    def test_mean_and_steps():
+        m = MetricTracker()
+        m.log_and_step(FakeTensor(2.0))
+        m.log_and_step(FakeTensor(4.0))
+        assert m.mean() == 3.0
+        assert m.steps == 2
+
+    def test_no_references_to_original_objects():
+        m = MetricTracker()
+        t = FakeTensor(7.0)
+        m.log_and_step(t)
+        # the tracker must not hold the original object anywhere we can find it
+        for attr in ("history",):
+            assert t not in getattr(m, attr)
+  explanation: "The refactored class: drop `self.trace` from `__init__`, and make `log_and_step` call `v = value.item() if hasattr(value, 'item') else float(value)` before appending `v` (a float) to `self.history`. The refactor mirrors what you do in real training code: metric containers should hold numbers, not tensors, because a stored tensor's `grad_fn` keeps the forward graph alive. `self.trace` is the anti-pattern of 'just in case I want to inspect later' that guarantees a memory leak in long-running training."
+  section: "1-graph-retention"
+  sectionTitle: "Graph retention"
+
+- id: q24
+  type: refactor
+  prompt: "`GradSnapshot` is supposed to record snapshots of a parameter's value over time so a UI can display a history. The current implementation (1) keeps references to the live parameter object in its history list — so any downstream mutation to that object appears retroactively in old snapshots — and (2) re-reads `.current` on each snapshot call in a way that ties snapshots together. Refactor so that each snapshot is an independent copy of the parameter's value at the moment `record` was called, and `history` is a list of those independent copies. Use `list(param.current)` (shallow copy) to break aliasing; do not import `torch` or any third-party library. The `Param` stand-in here carries a list as its `.current` field (analogous to a tensor's data)."
+  starter: |
+    class GradSnapshot:
+        def __init__(self, param):
+            self.param = param
+            self.history = []
+
+        def record(self):
+            # BUG: appends the SAME list object every call — all entries alias it.
+            self.history.append(self.param.current)
+  tests: |
+    class Param:
+        def __init__(self, data):
+            self.current = list(data)
+
+    def test_snapshots_are_independent():
+        p = Param([1, 2, 3])
+        snap = GradSnapshot(p)
+        snap.record()
+        p.current[0] = 999
+        snap.record()
+        assert snap.history[0] == [1, 2, 3]
+        assert snap.history[1] == [999, 2, 3]
+
+    def test_history_does_not_alias_live_param():
+        p = Param([1, 2, 3])
+        snap = GradSnapshot(p)
+        snap.record()
+        p.current.append(4)
+        assert snap.history[0] == [1, 2, 3]
+
+    def test_multiple_snapshots_are_distinct_objects():
+        p = Param([1, 2, 3])
+        snap = GradSnapshot(p)
+        snap.record()
+        snap.record()
+        assert snap.history[0] is not snap.history[1]
+  explanation: "Replace `self.history.append(self.param.current)` with `self.history.append(list(self.param.current))`. `list(...)` makes a shallow copy each time, so each history entry is its own object that won't change when the live param is later mutated. In PyTorch, the equivalent is `self.history.append(param.detach().clone().cpu())` — detach breaks the graph, clone makes independent storage, `.cpu()` moves off device so the snapshot doesn't hold GPU memory. Same pattern, same reason: snapshots need independent storage."
+  section: "3-clone"
+  sectionTitle: "clone"
+
+- id: q25
+  type: short-answer
+  question: "You see this pattern in a codebase and suspect it leaks memory:\n\n```python\nlosses = []\nfor batch in loader:\n    loss = model(batch).loss\n    loss.backward()\n    optimizer.step()\n    optimizer.zero_grad()\n    losses.append(loss)\n```\n\nExplain precisely *why* this leaks: which reference keeps what alive, why `backward()` did not free the memory, and what the one-character-style fix is. Contrast with the behavior after the fix."
+  reference: "The `losses` list holds references to the `loss` tensors from every step. Each `loss` tensor has a `grad_fn` attribute pointing at the backward graph node that produced it, and that node holds references to its saved inputs (the intermediate tensors captured during the forward pass). Even though `loss.backward()` *walks* the graph and frees some intermediate buffers, the graph *structure* — the `grad_fn` objects and their saved tensors — is kept alive as long as any Python reference to a tensor in the graph is alive. `losses.append(loss)` keeps the output tensor alive, which keeps its `grad_fn` alive, which keeps the full forward-pass graph alive for that step. Over many steps the memory grows linearly. The fix is `losses.append(loss.item())`: `.item()` extracts the Python scalar from the zero-dim tensor. A Python `float` holds no tensor references, so the graph from step N is garbage-collected as soon as step N+1's Python frame overwrites the locals. Memory stays flat across training. An equivalent safe alternative is `losses.append(loss.detach())`, which stores a tensor that is not in any graph (so nothing is kept alive via `grad_fn`), but `.item()` is cheaper and gives you a plain float that plots directly."
+  explanation: "Key points the answer should hit: (1) `loss` is a tensor that carries a `grad_fn` linking back to the forward graph; (2) `backward()` frees saved tensors that it traverses, but the `grad_fn` structure itself stays alive as long as any outer Python reference points at the output tensor — so appending `loss` to a list pins the whole graph; (3) the fix `.item()` works because Python floats hold no tensor references, letting the graph be garbage-collected between steps; (4) `loss.detach()` would also work (graph-free tensor) but `.item()` is cheaper for scalars. A partial answer that says 'it keeps the loss tensor alive' without explaining the `grad_fn` chain is missing the actual mechanism."
+  section: "1-graph-retention"
+  sectionTitle: "Graph retention"

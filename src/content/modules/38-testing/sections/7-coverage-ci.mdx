@@ -1,0 +1,106 @@
+---
+kind: section
+title: "Coverage and CI"
+order: 7
+moduleSlug: "38-testing"
+---
+
+"How much of my code is actually tested?" is answered by **coverage**. The canonical tool is `coverage.py`, integrated into pytest via the `pytest-cov` plugin:
+
+```
+pip install coverage pytest-cov
+pytest --cov=myapp --cov-report=term-missing
+```
+
+That prints a per-file report showing the percentage of lines executed by the suite and — the useful bit — the specific line numbers that were never hit:
+
+```
+Name                 Stmts   Miss  Cover   Missing
+--------------------------------------------------
+myapp/parser.py         45      3    93%   22-24
+myapp/services.py       80     12    85%   33, 47-55, 71
+```
+
+Lines 22-24 of `parser.py` were never touched by any test in the run. That's a pointer — maybe you need a test for that branch, maybe that code is dead and should be deleted.
+
+**Line coverage vs branch coverage** matters more than the single-percentage number suggests. Line coverage asks "was this line executed?" Branch coverage asks "was every branch of every conditional taken?" Consider:
+
+```python
+def safe_div(a, b):
+    if b == 0:
+        return None
+    return a / b
+```
+
+A test with `safe_div(10, 2)` gives 100% *line* coverage of the `return a / b` path plus the conditional — but it never took the `b == 0` branch. Branch coverage would report `safe_div` as 75% (three of four branches hit). Enable it:
+
+```
+pytest --cov=myapp --cov-branch --cov-report=term-missing
+```
+
+You'll sometimes see line coverage flatter your suite while branch coverage reveals that critical error paths are untested. Always enable branch coverage in serious projects.
+
+**100% coverage is not the goal.** It's tempting, especially on small codebases, and every code-golfed shop has a story about the time they chased it. But:
+
+1. The last 5% is usually trivial glue (main guards, `except` blocks for impossible errors, debugging prints). Covering it costs time and buys little.
+2. High coverage with bad assertions is worse than medium coverage with sharp ones. A test that calls `parse(x)` and asserts nothing is a coverage-booster and a value-destroyer.
+3. Coverage measures *execution*, not *correctness*. A line with a bug that happens to run under a test still counts as covered.
+
+The pragmatic bar: **under 80% on domain logic is suspicious — something important is probably untested.** Between 80% and 95% is the healthy band. 100% is an achievable flex on small libraries and counter-productive everywhere else. Report coverage per-module, not just in aggregate; a 90% overall number can hide a 30%-covered critical module.
+
+**Continuous integration (CI)** is the outer loop: every push to the repo runs the test suite on a clean machine, in a defined environment, and reports pass/fail on the PR. GitHub Actions, GitLab CI, CircleCI, Jenkins — the specifics vary; the shape is always the same.
+
+```yaml
+# .github/workflows/test.yml — minimal GitHub Actions pytest
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: pytest --cov=myapp --cov-branch
+```
+
+**Gate on pass/fail, not on coverage percentage.** A CI that blocks a PR because coverage dropped from 92% to 91% wastes everyone's time — the dev fixes a legit bug, the test for that bug is more impactful than the untested line they incidentally added, and the coverage number dipped for reasons that aren't a regression. Gating on tests passing is non-negotiable; gating on coverage is a team preference that often slides into cargo-cult.
+
+**Pre-commit hooks** are the local counterpart — they run *before* you commit, catching problems before they reach CI. The `pre-commit` framework manages them:
+
+```yaml
+# .pre-commit-config.yaml
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.5.0
+    hooks:
+      - id: ruff
+      - id: ruff-format
+  - repo: local
+    hooks:
+      - id: pytest-fast
+        name: pytest fast tests
+        entry: pytest tests/unit -x -q
+        language: system
+        pass_filenames: false
+```
+
+The idea is fast-fail locally: format, lint, run unit tests on every commit. Slow tests (integration, e2e) stay in CI where the machine and time belong to someone else. Keep pre-commit hooks under ~10 seconds — if commits start feeling heavy, devs disable the hook and you're back where you started.
+
+> **Warning:** Avoid flaky tests like the plague. A single test that fails 1 in 20 runs ("retry and it passes") teaches the team to ignore red builds. Root-cause flaky tests when they appear: race conditions, time-dependent assertions, nondeterministic ordering, un-reset global state. A healthy CI is one where red always means broken. Once that trust is gone, the signal is gone.
+
+<details>
+<summary>Click to expand: `# pragma: no cover` and the ethics of excluding lines</summary>
+
+`coverage.py` lets you mark lines or blocks as intentionally uncovered:
+
+```python
+if sys.platform == "darwin":  # pragma: no cover
+    import some_mac_only_module
+```
+
+Used sparingly, this is legitimate — platform-specific code, debugging helpers, `if TYPE_CHECKING:` blocks. Used generously, it becomes a way to lie to yourself: "100% coverage" starts meaning "100% of the lines I told the tool about." A reasonable rule: every `pragma: no cover` needs a brief comment explaining *why* it's excluded. "Defensive check, can't happen in practice" is fine. No comment at all is a smell.
+
+</details>

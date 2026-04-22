@@ -1,0 +1,74 @@
+---
+kind: section
+title: "str vs bytes: the great split"
+order: 1
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+Python 3 has two string-ish types and they are not interchangeable.
+
+```python
+s = "hello"       # str: a sequence of Unicode code points (text)
+b = b"hello"      # bytes: a sequence of octets 0-255 (binary data)
+```
+
+They look similar when printed — `"hello"` and `b"hello"` — but the language treats them as different worlds. `str` is text: it knows nothing about files, sockets, or disks. `bytes` is raw data: it knows nothing about letters, accents, or languages. The one thing they share is a conscious refusal to mix:
+
+```python
+>>> "hello" + b"world"
+TypeError: can only concatenate str (not "bytes") to str
+>>> "hello" == b"hello"
+False
+>>> b"hello"[0]
+104                     # an int, not b"h"!
+```
+
+The last one surprises people. Indexing a `bytes` gives you an integer (`104`, the ASCII code for `h`), because a byte *is* an integer in 0..255. Slicing, however, gives you a `bytes`: `b"hello"[0:1]` is `b"h"`. The type signals "text vs raw" at every operation.
+
+### The bridge: encode and decode
+
+To cross from text to bytes, you **encode**. To cross from bytes back to text, you **decode**. Both operations take a named codec — usually `"utf-8"`.
+
+```python
+>>> "café".encode("utf-8")
+b'caf\xc3\xa9'
+>>> b'caf\xc3\xa9'.decode("utf-8")
+'café'
+```
+
+Notice the asymmetry in length: `"café"` is four code points (`c`, `a`, `f`, `é`) but encodes to five bytes, because `é` (U+00E9) takes two bytes in UTF-8. This is where most confusion about "string length" comes from, and we'll dig into it in the next section.
+
+The codec name matters. `"café".encode("ascii")` raises because `é` is outside ASCII. `"café".encode("latin-1")` succeeds with a different byte pattern (`b'caf\xe9'`). Decoding with the wrong codec usually either blows up or silently produces mojibake:
+
+```python
+>>> b'caf\xc3\xa9'.decode("latin-1")
+'cafÃ©'         # wrong codec, silently wrong output
+>>> b'caf\xc3\xa9'.decode("ascii")
+UnicodeDecodeError: 'ascii' codec can't decode byte 0xc3
+```
+
+This is the core reason for the split: **you cannot encode or decode correctly without knowing which codec to use**, and Python 3 refuses to guess. Python 2 guessed (usually ASCII, sometimes whatever `locale` said) and the resulting ambiguity was the source of a huge class of production bugs.
+
+### The `b"..."` literal and its restrictions
+
+`b"..."` is the `bytes` literal. Only ASCII characters are allowed inside without escapes; anything beyond must be written as a hex escape:
+
+```python
+b"hello"           # OK
+b"café"            # SyntaxError — é is not ASCII
+b"caf\xc3\xa9"     # OK — hex escape
+```
+
+If you find yourself wanting "bytes but with easy non-ASCII text", you almost certainly want a `str` that you encode at the last minute.
+
+### Where the boundary usually lives
+
+In a well-structured program, the `bytes` world sits at the edges — file reads, network I/O, hashing APIs, subprocess stdin/stdout — and everything in the middle is `str`. You decode on the way in, do your work in text, and encode on the way out. Python's own file API makes this easy: `open(path)` without a `"b"` mode returns text (decoded for you using the platform or explicit encoding), and `open(path, "rb")` returns raw bytes.
+
+> **Note:** The single most common Python 3 bug when porting old code is "I have bytes and I want to `split` or `lower` them as if they were text." You can — `bytes` has many of the same methods as `str`, operating on ASCII only — but you usually want `.decode()` first, do the work in `str`, and `.encode()` at the end. If that feels like ceremony, remember: it's the ceremony that lets your code work on files in languages you didn't write.
+
+### Common encoding errors to recognize
+
+- `UnicodeDecodeError` — bytes that aren't valid under the codec you picked (decoding).
+- `UnicodeEncodeError` — a code point the codec can't represent (encoding — e.g. `"café".encode("ascii")`).
+- Silent mojibake — no error, but output is wrong (usually a codec mismatch between encode and decode sides). Hardest to debug because Python gave you no signal; the fix is to pin the codec at every boundary.

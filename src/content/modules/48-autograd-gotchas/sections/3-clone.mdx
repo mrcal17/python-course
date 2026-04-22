@@ -1,0 +1,58 @@
+---
+kind: section
+title: "clone"
+order: 3
+moduleSlug: "48-autograd-gotchas"
+---
+
+`x.clone()` makes a fresh copy of `x`'s data — new storage, new bytes — and the result **is in the autograd graph**. If `x.requires_grad` is `True`, the clone has a `grad_fn` of `CloneBackward0` and gradients flowing back through the clone will flow through to `x`. If `x.requires_grad` is `False`, the clone is also `requires_grad=False` but the data is independently owned.
+
+```python
+>>> import torch
+>>> x = torch.randn(3, requires_grad=True)
+>>> y = x.clone()
+>>> y.data_ptr() == x.data_ptr()
+False                          # independent storage
+>>> y.grad_fn
+<CloneBackward0 object at 0x7f...>   # in the graph
+>>> y.requires_grad
+True
+```
+
+So you have three useful combinations, and picking between them is the whole game.
+
+| What you write | Storage | In graph? | Typical use |
+| --- | --- | --- | --- |
+| `x.clone()` | new | yes | copy-on-write safety while backprop still works |
+| `x.detach()` | shared with `x` | no | read-only view for logging, metrics, frozen teacher |
+| `x.detach().clone()` | new | no | standalone leaf for EMA, target networks |
+
+`x.detach().clone()` (sometimes written `x.clone().detach()` — same result, slightly different order of operations) gives you a tensor that is completely independent from `x`: its own memory, and no path back through the graph. This is the pattern you want for anything you're going to mutate later without affecting the original graph.
+
+### Target networks and EMA
+
+Target networks in deep RL and EMA (exponential moving average) parameters in self-supervised learning are the canonical cases. You want a second copy of some weights that drifts slowly toward the live weights, gets used for forward passes, but is never itself trained by gradient descent.
+
+```python
+# initial: copy each parameter, detached and independent
+target_params = {name: p.detach().clone() for name, p in model.named_parameters()}
+
+# update step (called after each optimizer step)
+with torch.no_grad():
+    for name, p in model.named_parameters():
+        target_params[name].mul_(decay).add_(p, alpha=1 - decay)
+```
+
+Two things here. First, the initial `.detach().clone()` gives us tensors that don't share storage with the live weights (so mutating the targets doesn't touch the model) and aren't in the graph (so mutation doesn't corrupt backward state). Second, the update itself happens inside `torch.no_grad()` — this is belt-and-suspenders, since the target tensors are already out of the graph, but it also prevents `p` (which *is* in the graph if `requires_grad=True`) from pulling the in-place op into graph territory via the `.add_(p, ...)` call. More on `no_grad()` next section.
+
+### Logging large tensors
+
+For scalar metrics, `.item()` is the move. For larger tensors you want to accumulate across steps (full gradient histograms, confusion matrices, attention maps), `x.detach().cpu()` is the idiom. Detach to break the graph link; `.cpu()` also copies, so you get a CPU-resident tensor that's independent of the GPU workspace and won't hold onto VRAM.
+
+```python
+attn_snapshots.append(attention_weights.detach().cpu())
+```
+
+`.cpu()` itself already implies a copy when source and destination differ — so this is equivalent to `x.detach().clone().cpu()` in practice, but clearer and slightly more efficient.
+
+> **Note:** A common confusion is that `x.detach()` "doesn't cost anything." It doesn't allocate new memory — the data is shared. But it does cost whatever the original tensor costs, because as long as you hold the detached view, the original storage can't be freed. For large tensors you want to keep around, always do `x.detach().cpu()` (or `.clone()` if you need it on the same device) so the original can be released by garbage collection.

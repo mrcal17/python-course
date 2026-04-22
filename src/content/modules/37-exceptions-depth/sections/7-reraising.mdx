@@ -1,0 +1,93 @@
+---
+kind: section
+title: "Reraising and cleanup"
+order: 7
+moduleSlug: "37-exceptions-depth"
+---
+
+Once you've caught an exception, you have three choices: handle it, translate it, or re-raise it. Section 4 covered translation (`raise X from e`). This section covers re-raising — the case where you want to observe, log, or partially clean up, and then let the exception keep going.
+
+**Bare `raise` re-raises the current exception, unchanged.** This is the form to use inside an `except` block when you're not trying to wrap:
+
+```python
+try:
+    save(record)
+except DatabaseError as e:
+    metrics.increment("save.failures")
+    log.warning("save failed for %s", record.id)
+    raise           # re-raise DatabaseError as-is, with its original traceback
+```
+
+No new exception is created. The traceback is preserved exactly. This is the cleanest form — the caller sees the same exception as if you'd never caught it, but you got to add logging on the way through.
+
+Do not write `raise e` instead. It works in most cases, but historically it was the form that lost traceback information on Python 2 and early 3, and the habit of writing just `raise` is the safer one. It's also shorter and clearer.
+
+**`raise e` vs bare `raise` on 3.12.** These are effectively equivalent on modern Python: both preserve the traceback. The remaining difference is stylistic — bare `raise` signals "re-raise, no modification" more clearly than `raise e`. Use bare `raise` unless you have a specific reason otherwise.
+
+**Preserving context across a boundary.** Sometimes you're writing a library or framework layer that wants to present a stable public exception regardless of what internal exception actually fired. This is where `raise X from e` shines, and where the decision between `from e`, `from None`, and no `from` is a design choice:
+
+```python
+class RepositoryError(Exception):
+    pass
+
+def load(self, key: str):
+    try:
+        row = self._db.fetch(key)
+    except (self._db.ConnectionError, self._db.TimeoutError) as e:
+        raise RepositoryError(f"could not load {key}") from e   # (A)
+    except self._db.NoRowError:
+        raise RepositoryError(f"no such key: {key}") from None  # (B)
+```
+
+In branch (A), the original exception is meaningful — the user will want to see the connection details in the traceback to debug the infra issue. `from e` keeps both visible. In branch (B), the internal `NoRowError` is just our DB driver's way of saying "not found" — exposing it leaks implementation and adds noise. `from None` drops it. Both are deliberate.
+
+**The `traceback` module.** When you need to introspect an exception without re-raising — logging to a structured sink, rendering to a web page, building a custom error report — `traceback` in the stdlib is the tool. The three functions you'll use most:
+
+```python
+import traceback
+
+try:
+    risky()
+except Exception:
+    formatted = traceback.format_exc()     # str: full traceback as it would print
+    # or:
+    tb_lines = traceback.format_exception(type_, value, tb)   # list of lines
+    # or:
+    traceback.print_exc()                  # print to stderr (same as unhandled)
+```
+
+`traceback.format_exc()` is the handiest for logging — call it inside the `except` block and it returns the current exception's traceback as a string. This is what `log.exception(...)` is doing under the hood: it calls the logger with the message and attaches the current traceback.
+
+**`log.exception` is the one-liner.** Most logging libraries (including the stdlib `logging`) provide an `exception(msg)` method on loggers that logs at ERROR level *and* includes the current traceback. Use it in handlers that are going to swallow or translate — it captures everything without requiring you to manually format.
+
+```python
+try:
+    risky()
+except Exception:
+    log.exception("risky failed during step X")
+    raise
+```
+
+The `log.exception(...)` call handles traceback formatting; the subsequent `raise` re-raises. You've got logging *and* propagation in three lines.
+
+**When to rewrap vs when to preserve.** The rule of thumb: cross an abstraction boundary, rewrap. Stay within one layer, preserve.
+
+- If a function lives inside your module and is called by other functions in the same module, let exceptions propagate unchanged. Rewrapping adds noise.
+- If a function is the public entry point of a package, rewrap internal exceptions into your package's own hierarchy. Callers of your package should never have to catch an exception from a transitive dependency they didn't know existed.
+
+The public-API rewrapping pattern looks like:
+
+```python
+# inside mypackage/api.py
+def do_public_thing(x):
+    try:
+        return _internal.do(x)
+    except _internal.InternalError as e:
+        raise MyPackageError(str(e)) from e
+```
+
+Your caller catches `MyPackageError`. They don't have to know you use `_internal` under the hood, or that it might be swapped out next version. Chaining with `from e` keeps the original visible for debugging but the *contract* is `MyPackageError`.
+
+### What's next
+
+Module 38 is **Logging and Diagnostics**: the stdlib `logging` module's hierarchy, handlers and formatters, structured logging, and how logging integrates with exceptions via `log.exception` and the `exc_info` argument. The exception material from this module feeds directly in — every `except` you write is eventually going to send something to a log.

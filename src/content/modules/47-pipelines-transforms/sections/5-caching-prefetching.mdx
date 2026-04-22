@@ -1,0 +1,79 @@
+---
+kind: section
+title: "Caching and prefetching"
+order: 5
+moduleSlug: "47-pipelines-transforms"
+---
+
+Augmentation buys you accuracy and costs you throughput. A pipeline that decodes a JPEG, runs five augmentations, tokenizes, and normalizes — all on the CPU — can easily become the bottleneck of your training loop, with the GPU idling between batches waiting for the next one. The answer is a pair of knobs: **cache** the transforms whose output doesn't change between epochs, and **prefetch** so that the DataLoader is always at least one batch ahead of the training step.
+
+### Caching
+
+Some transform outputs are a function of the input alone — deterministic, reproducible, epoch-invariant. Tokenizing a fixed corpus with a fixed vocabulary is deterministic. Decoding a JPEG is deterministic. Computing a log-mel spectrogram from a fixed audio file is deterministic. The right answer for any of these is to run them *once*, on the first epoch, and store the result on disk. Every subsequent epoch reads the cached tensor instead of redoing the work.
+
+The classic example is a pre-tokenized text corpus. Tokenizing a few billion tokens at train time is a waste; you do it once and write a `.bin` file of uint16 token IDs that memory-maps on startup. Every training step reads from the mmap'd buffer at the speed of DRAM. The tokenizer becomes a build-time step, not a train-time step.
+
+```python
+# sketch: tokenize once, then mmap on every subsequent run
+import numpy as np
+
+def cache_tokens(corpus_path: str, tokens_path: str, tokenizer) -> None:
+    ids = []
+    with open(corpus_path, encoding="utf-8") as f:
+        for line in f:
+            ids.extend(tokenizer.encode(line))
+    np.asarray(ids, dtype=np.uint16).tofile(tokens_path)
+
+# at train time:
+tokens = np.memmap(tokens_path, dtype=np.uint16, mode="r")
+```
+
+For transforms whose input space is smaller than the training-set size — a small number of distinct samples, each visited many times — an in-memory LRU cache works:
+
+```python
+from functools import lru_cache
+
+class CachedDecode:
+    def __init__(self, maxsize: int = 1024) -> None:
+        self._decode = lru_cache(maxsize=maxsize)(self._decode_impl)
+
+    def _decode_impl(self, path: str):
+        return decode_image(path)
+
+    def __call__(self, path: str):
+        return self._decode(path)
+```
+
+The constraint is that the cache key (`path` here) must be hashable and that the same key must always produce the same output — which is exactly the "deterministic and input-only" property.
+
+The constraint that bites people is that **you cannot cache augmentation**. If you cache `RandomCrop` output, every epoch sees the same crop, and you've just turned a regularizer into a constant. The rule: cache everything up to but not including the first stochastic transform. That's usually load, decode, maybe resize, maybe tokenize. Everything after that fires per-sample per-epoch.
+
+### Prefetching
+
+Even with fully pre-tokenized data, there's still the time to copy a batch from host memory to GPU memory. The right way to hide it is to overlap: while the GPU runs step N, the DataLoader assembles batch N+1 and starts the copy. By the time the training loop asks for the next batch, it's ready.
+
+PyTorch exposes this through `DataLoader(prefetch_factor=N, num_workers=W)`:
+
+```python
+loader = DataLoader(
+    dataset,
+    batch_size=64,
+    num_workers=4,
+    prefetch_factor=2,   # each worker keeps 2 batches ready
+    pin_memory=True,     # stage in pinned memory for fast H2D
+    persistent_workers=True,  # don't tear down workers at each epoch
+)
+```
+
+`prefetch_factor=2` with `num_workers=4` means up to 8 batches are being prepared concurrently. If your training step takes 20ms and a batch takes 15ms to prepare, you're fine. If the step takes 10ms and prep takes 50ms, no amount of prefetching saves you — you've got a CPU-bound pipeline and the fix is elsewhere (more workers, cheaper transforms, or moving work to GPU). Prefetching only hides latency; it doesn't add throughput.
+
+`pin_memory=True` puts the staged batches in page-locked host memory, which lets `.to(device, non_blocking=True)` run the copy asynchronously on a separate CUDA stream. Together they're worth a noticeable fraction of a percent of GPU utilization on the standard ImageNet-style pipeline — small but reliable.
+
+> **Note:** `torchdata` (now a separate package, previously part of torch) offers the `functional_datapipe` API — a declarative way to build streaming pipelines with the same `Compose`-style flavor but for iterator-to-iterator transforms: `IterableWrapper(urls).open_files().parse_csv().map(transform).batch(32)`. It's the closest PyTorch thing to `tf.data.Dataset`'s fluent API. Usage is narrower than one might expect because most real PyTorch pipelines fit in a `Dataset` + `DataLoader`, but for complex streaming graphs it's the cleanest option in the ecosystem.
+
+<details>
+<summary>Click to expand: how big should `prefetch_factor` be?</summary>
+
+The default is 2, and there's usually no reason to change it. A larger factor buys you nothing once you're hiding the latency — you're just holding more memory. A smaller factor (or 0, equivalent to synchronous fetching) is only worth trying if you're so memory-constrained that holding even one extra batch matters, which on any modern GPU system is unusual. The knob you actually tune is `num_workers`, not `prefetch_factor` — you start at `num_workers=4`, watch GPU utilization, and increase until it saturates or you hit diminishing returns (usually around `4 × num_gpus` per-gpu process).
+
+</details>

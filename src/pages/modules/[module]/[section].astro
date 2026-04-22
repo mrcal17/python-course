@@ -1,0 +1,72 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import SectionFooter from '../../../components/SectionFooter';
+
+export async function getStaticPaths() {
+  const all = await getCollection('modules');
+  const sectionEntries = all.filter((e) => e.data.kind === 'section');
+  return sectionEntries.map((entry) => {
+    const moduleSlug = entry.data.moduleSlug;
+    const sectionSlug = entry.id.split('/').pop()!.replace(/\.mdx$/, '');
+
+    const siblings = all
+      .filter((e) => e.data.kind === 'section' && e.data.moduleSlug === moduleSlug)
+      .sort((a, b) => a.data.order - b.data.order);
+
+    const idx = siblings.findIndex((s) => s.id === entry.id);
+    const prev = idx > 0 ? siblings[idx - 1] : null;
+    const next = idx < siblings.length - 1 ? siblings[idx + 1] : null;
+
+    const prevLink = prev
+      ? { slug: prev.id.split('/').pop()!.replace(/\.mdx$/, ''), title: prev.data.title }
+      : null;
+    const nextLink = next
+      ? { slug: next.id.split('/').pop()!.replace(/\.mdx$/, ''), title: next.data.title }
+      : null;
+
+    return {
+      params: { module: moduleSlug, section: sectionSlug },
+      props: {
+        entry,
+        moduleSlug,
+        sectionSlug,
+        prevLink,
+        nextLink,
+        order: entry.data.order,
+        totalSections: siblings.length,
+      },
+    };
+  });
+}
+
+const { entry, moduleSlug, sectionSlug, prevLink, nextLink, order, totalSections } = Astro.props;
+const { Content } = await entry.render();
+---
+<BaseLayout title={entry.data.title}>
+  <nav class="text-sm mb-4 flex items-center gap-2">
+    <a href="/" class="text-neutral-400 hover:text-neutral-200">Home</a>
+    <span class="text-neutral-600">/</span>
+    <a href={`/modules/${moduleSlug}`} class="text-neutral-400 hover:text-neutral-200">Module</a>
+    <span class="text-neutral-600">/</span>
+    <span class="text-neutral-300">§{order}</span>
+  </nav>
+
+  <header class="mb-8">
+    <p class="text-sm text-neutral-500">Section {order} of {totalSections}</p>
+    <h1 class="text-3xl font-bold tracking-tight mt-1">{entry.data.title}</h1>
+  </header>
+
+  <article class="prose prose-invert prose-neutral max-w-none prose-pre:bg-neutral-900 prose-pre:border prose-pre:border-neutral-800 prose-code:text-amber-200">
+    <Content />
+  </article>
+
+  <SectionFooter
+    client:only="react"
+    moduleSlug={moduleSlug}
+    sectionSlug={sectionSlug}
+    prevLink={prevLink}
+    nextLink={nextLink}
+    isLast={nextLink === null}
+  />
+</BaseLayout>

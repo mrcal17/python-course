@@ -1,0 +1,69 @@
+---
+kind: section
+title: "view vs reshape"
+order: 2
+moduleSlug: "42-shape-manipulation"
+---
+
+Both `view` and `reshape` change a tensor's shape without changing its data. They look interchangeable until the tensor is non-contiguous, at which point one of them refuses and the other silently copies. Knowing which is which — and when to use which — is the single most common cleanup step in shape-heavy code.
+
+### `view` is a zero-copy view
+
+`x.view(new_shape)` produces a new tensor that shares memory with `x` but describes it with different shape and strides. No bytes are moved. The catch: `view` only works when the requested shape can be expressed as a stride pattern over the existing buffer. For a **contiguous** tensor, any shape with the right number of elements works. For a non-contiguous tensor (say, the result of a `transpose` or `permute`), most target shapes cannot be expressed as strides, and `view` raises:
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> x.view(2, 6)               # works, x is contiguous
+tensor([[ 0,  1,  2,  3,  4,  5],
+        [ 6,  7,  8,  9, 10, 11]])
+>>> y = x.t()                   # transpose, non-contiguous
+>>> y.view(2, 6)
+RuntimeError: view size is not compatible with input tensor's size and stride ...
+```
+
+The error message is long but always tells you the same thing: "you asked `view` to do something it cannot do without copying, and it refuses to copy — call `.contiguous()` first or use `reshape`."
+
+### `reshape` may copy if it has to
+
+`x.reshape(new_shape)` has the same API as `view`, but the contract is weaker: if the new shape works as a view, you get a view; otherwise, `reshape` makes a contiguous copy and shapes that. It never raises on a legal element count.
+
+```python
+>>> y = x.t()                        # non-contiguous
+>>> z = y.reshape(2, 6)              # works, but copies
+>>> z.data_ptr() == y.data_ptr()
+False
+```
+
+So `reshape` is the forgiving one. The question is: which should you reach for?
+
+- **Use `view` when you know the tensor is contiguous and want to make that assumption explicit.** If a future code change breaks contiguity, `view` will crash and tell you; `reshape` will silently start copying and you will only notice in a profiler.
+- **Use `reshape` when you do not care (or cannot easily tell) and just want the shape you asked for.** This is the safer default in application code. Library code that performance-tunes a kernel may prefer `view` for the explicitness.
+
+### `-1` as "infer this dim"
+
+You can pass `-1` for exactly one dimension and PyTorch will compute it from `numel()` and the other dims:
+
+```python
+>>> x = torch.zeros(2, 3, 4)
+>>> x.view(6, -1).shape
+torch.Size([6, 4])
+>>> x.view(-1, 12).shape
+torch.Size([2, 12])
+>>> x.view(-1).shape
+torch.Size([24])
+```
+
+That last one is the standard "flatten everything" idiom. You will also see `x.view(x.size(0), -1)` — "keep the batch dim, flatten the rest." Learn to read it by sight.
+
+### The `(B, C, H * W)` pattern
+
+One of the most common reshapes in vision code is folding the spatial dims of an image feature map into a single flat axis:
+
+```python
+>>> feat = torch.randn(32, 64, 7, 7)       # (B, C, H, W)
+>>> flat = feat.view(32, 64, 7 * 7)        # (B, C, H*W) = (32, 64, 49)
+```
+
+You do this whenever you want to apply an operation per-channel that cares about "all spatial positions at once" — for example, feeding into a linear layer that operates on flattened spatial features, or computing per-channel statistics across space. The inverse — going from `(B, C, H*W)` back to `(B, C, H, W)` — is the same call with the spatial dims spelled out, and `unflatten` makes it even cleaner (you will see that in a later section).
+
+> **Aside:** `view` and `reshape` both preserve the element order implied by strides — the same order you would get from `x.flatten()`. If you want to rearrange elements and not just relabel the axes, you want `permute` or `transpose`, not a reshape. That is section 3.

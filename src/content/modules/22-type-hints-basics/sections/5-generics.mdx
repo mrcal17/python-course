@@ -1,0 +1,71 @@
+---
+kind: section
+title: "Generics, briefly"
+order: 5
+moduleSlug: "22-type-hints-basics"
+---
+
+Generics let a function or class work with multiple types *while preserving the relationship between them*. The motivating example is `first`:
+
+```python
+def first(xs):
+    return xs[0]
+```
+
+What's the return type? It depends on what's in `xs`. If `xs: list[int]`, the return is `int`. If `xs: list[str]`, the return is `str`. You cannot express that with a plain annotation — writing `-> int` is too narrow, writing `-> object` is too wide (`first([1, 2])` would return `object`, not `int`). You need a placeholder that *follows* the element type of `xs` into the return type. That placeholder is a type variable:
+
+```python
+from typing import TypeVar
+
+T = TypeVar("T")
+
+def first(xs: list[T]) -> T:
+    return xs[0]
+```
+
+`T` is a name that, within this one function signature, stands for "some type — whatever the caller gives me." Because `T` appears twice — once as the element type of the input list, once as the return type — the checker ties them together. `first([1, 2])` has `T = int` and returns `int`. `first(["a", "b"])` has `T = str` and returns `str`. `first([1, 2])` followed by `.upper()` is a type error, because `int` has no `upper`.
+
+The `TypeVar` is declared at module scope and then used in the signature. It doesn't exist at runtime in any meaningful sense — like all typing machinery, it's there for the checker.
+
+### The 3.12 PEP 695 syntax
+
+Python 3.12 added a much cleaner syntax: declare the type parameter directly on the function or class, inside square brackets after the name.
+
+```python
+def first[T](xs: list[T]) -> T:
+    return xs[0]
+```
+
+This is equivalent to the `TypeVar` version above — no import, no separate declaration, and the scope of `T` is obvious from the brackets. Classes work the same way:
+
+```python
+class Box[T]:
+    def __init__(self, value: T) -> None:
+        self.value: T = value
+
+    def get(self) -> T:
+        return self.value
+```
+
+`Box[int]` and `Box[str]` are then distinct generic instantiations: `Box[int](5).get()` returns `int`, `Box[str]("hi").get()` returns `str`.
+
+A multi-parameter version:
+
+```python
+def zip2[A, B](xs: list[A], ys: list[B]) -> list[tuple[A, B]]:
+    return list(zip(xs, ys))
+```
+
+`A` binds to the element type of the first list, `B` to the second. The return type relates them as a list of pairs.
+
+You can constrain a type variable — e.g. "`T` must be an int or a float" — with the `bound=` or constraint syntax, but for a first look the unbounded case covers most real uses. Module 23 goes deep on:
+
+- bounded type variables (`T` must be a subclass of some base),
+- variance (when is `list[Dog]` a `list[Animal]`? usually not),
+- `ParamSpec` for preserving full call signatures through decorators,
+- generic classes with multiple parameters and default type arguments,
+- `Protocol` for structural subtyping — classes that "fit the shape" without inheriting from anything.
+
+For now, the working intuition is: whenever you find yourself wanting to say "this function returns the same type it was given," reach for a generic parameter. `T` is the mechanical way to spell that relationship.
+
+> **Note:** When you write `def first(xs: list[T]) -> T:` with the old `TypeVar` form, you'll sometimes see the error "`T` is unbound." That usually means you declared `T` but are using it in a function that doesn't accept it as a parameter in any of its arguments — the checker has nothing to infer `T` from. Generics work by inference from call sites, so `T` has to appear somewhere in the *inputs* for the checker to figure out what type it stands for on each call.

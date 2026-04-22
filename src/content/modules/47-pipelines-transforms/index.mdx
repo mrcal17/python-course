@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Data Pipelines and Transforms"
+order: 47
+---
+
+A real training pipeline is never one monolithic `prepare_data` function. It's a sequence — load the raw bytes, decode them into the right tensor shape, augment, tokenize or normalize, batch, send to device. Each step is small, each step is a transform, and the order matters. The moment you try to fold all of it into one helper, you lose the two things you actually need: the ability to swap one augmentation for another without rewriting the rest, and the ability to look at a single sample after step 3 to see why your loss is blowing up. Composable transforms are what make that possible — and once you've lived with a pipeline that isn't composable, you stop voluntarily writing them.
+
+The idea itself is small. A transform is a callable: `Sample -> Sample`. Compose them with a helper that calls each in order and threads the output through. Give stochastic ones a probability and a seed. Cache the expensive ones. Prefetch batches so the GPU never waits on disk. That's it — there is no more to the abstraction than that. The discipline is in keeping the contracts narrow (one input, one output, no side effects you didn't declare) and keeping the declarative description of the pipeline separate from the mechanics of running it. `torchvision.transforms.v2`, HuggingFace's `datasets.map`, `tf.data.Dataset`, JAX's `grain` — every modern data framework converges on the same shape because the shape is forced by the problem.
+
+What makes this module matter — and what you won't appreciate until you've shipped a training run — is how much of data-pipeline pain is *reproducibility* pain. Your model trains fine on Monday and produces garbage on Tuesday because a random crop landed somewhere different; your evaluation accuracy drifts by 0.3% across reruns because `DataLoader` workers seeded themselves from PID; you can't tell whether the new augmentation helped or hurt because the baseline was never deterministic. Seeding isn't something you bolt on at the end. It's something the pipeline architecture has to support from day one, and the transforms themselves have to be structured so that seeding *means something* — each stochastic step reads from a generator you control, not from the ambient `random` module.
+
+This module walks that story from bottom to top. We start with the callable-as-transform protocol and why `nn.Module` slots into it naturally. Then composition and ordering. Then augmentation — what it is, when it fires, why you gate it on training mode. Then streaming, when the dataset doesn't fit. Then caching and prefetching, the two knobs that buy you back the throughput augmentation costs you. Finally reproducibility: the full matrix of generators you have to seed, what `worker_init_fn` is for, and what `torch.use_deterministic_algorithms(True)` actually promises. By the end you'll be ready to read a real training codebase's `transforms.py` and know what every line is defending against.
+
+Use the table of contents below to work through each section.

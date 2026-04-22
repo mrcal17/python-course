@@ -1,0 +1,32 @@
+---
+kind: section
+title: "Profiling methodology"
+order: 6
+moduleSlug: "33-profiling"
+---
+
+Tools are half the skill. The other half is the method — the discipline that keeps you from fooling yourself into thinking you've made things faster when you haven't.
+
+The short version, in five steps:
+
+1. **Set a target.** "Make it faster" is not a goal; "get this script from 30s to under 10s" is. Without a number you don't know when to stop, and you tend to over-engineer — the last 5% of a speedup often costs more in complexity than all the preceding gains.
+2. **Measure a baseline.** Run the program, record the time, record the output, save the profile. This is the reference everything compares against. If you don't write it down, you'll misremember it.
+3. **Change one thing.** One variable at a time. Rewrite a function, swap a data structure, hoist an allocation. Not all three at once.
+4. **Re-measure.** Same inputs, same environment, same counting method as the baseline. If you measured wall time, measure wall time again — don't switch to `cProfile` numbers, which include overhead your baseline didn't have.
+5. **Decide: keep, revert, or dig deeper.** If the change hit the target, keep it. If it helped but not enough, keep it and go back to step 3 with the next candidate. If it didn't help, *revert it*. Code that doesn't pay its complexity cost shouldn't stay in.
+
+The step most people skip is the last one. You try an optimization, it gives you a 2% speedup, and you leave it in because "it's a little faster, why not?" Because the change made the code harder to read and didn't move the needle, and the next person to touch that function will spend an extra minute understanding the cleverness. Revert aggressively.
+
+> **Note:** Knuth's full quote — often mangled as "premature optimization is the root of all evil" — is actually "we *should* forget about small efficiencies, say about 97% of the time: premature optimization is the root of all evil. Yet we should not pass up our opportunities in that critical 3%." The profiler's job is to tell you which 3% you're in. Don't optimize before you profile; don't refuse to optimize once you have the data.
+
+A few more traps worth naming:
+
+**Optimizing code that doesn't matter.** Most lines in most programs run rarely or cheaply. If `cProfile` says a function takes 0.1% of your runtime, making it twice as fast saves you 0.05% — below the noise floor. Look at the top of the profile; ignore the rest. A good rule: if you can't point at a profile row that your change affects, you aren't optimizing, you're tidying.
+
+**Changing inputs mid-experiment.** If you optimize against a 1000-row fixture and move to a 10-million-row one, the bottleneck almost certainly changes — quadratic code that was invisible at 1000 rows becomes the dominant cost at 10M. When you re-measure, use the same input size as the baseline, *and* pick input sizes that reflect production.
+
+**Believing microbenchmarks without end-to-end confirmation.** `timeit` says the new `parse()` is 3x faster. Great. Now re-run the whole program — if the new `parse()` is 3x faster but only accounted for 5% of runtime, the whole program got 3.3% faster, not 3x. This is Amdahl's law: the speedup you can get by optimizing one part of a program is capped by how much of the program's time that part used.
+
+**Measuring on a loaded machine.** Closing Slack before you run benchmarks sounds silly. It isn't. Background CPU, an open browser with hundreds of tabs, or a laptop throttling on thermals will add noise to every measurement and obscure small real effects. Use `timeit.repeat` and take the minimum; run on a quiet machine if you can.
+
+The common thread: *numbers without a method are just numbers*. A profile that you read carefully, a baseline you wrote down, and one change at a time — that's the pipeline. Everything else is the tooling that feeds it.

@@ -1,0 +1,82 @@
+---
+kind: section
+title: "LEGB: the four scopes"
+order: 1
+moduleSlug: "07-closures-scope"
+---
+
+When Python evaluates a bare name like `x` or `print`, it has to find which binding that name refers to. The answer is determined by a lookup order with an acronym: **LEGB**.
+
+- **L**ocal — the current function's own scope.
+- **E**nclosing — the local scope of any enclosing function, searched from innermost outward.
+- **G**lobal — the module's top-level scope.
+- **B**uilt-in — the names preloaded into every module (`len`, `print`, `range`, `Exception`, ...).
+
+Python walks this list in order and uses the first binding it finds. If no scope has the name, you get `NameError`.
+
+Here's each tier, in one example:
+
+```python
+x = "global x"  # G
+
+def outer():
+    x = "enclosing x"  # E (for inner, not for outer itself)
+
+    def inner():
+        x = "local x"  # L
+        print(x)
+
+    inner()
+
+outer()
+# local x
+```
+
+If `inner` removes its own binding, the lookup walks outward:
+
+```python
+x = "global x"
+
+def outer():
+    x = "enclosing x"
+
+    def inner():
+        print(x)  # no local x here
+
+    inner()
+
+outer()
+# enclosing x
+```
+
+Remove the enclosing binding too, and the global wins:
+
+```python
+x = "global x"
+
+def outer():
+    def inner():
+        print(x)  # no local, no enclosing
+    inner()
+
+outer()
+# global x
+```
+
+And if no user code has bound `x` anywhere, the name has to be a built-in to resolve at all. `len`, `print`, and friends live in the built-in scope — the very last place Python looks:
+
+```python
+def f():
+    print(len)  # no local, no enclosing, no global 'len'
+
+f()
+# <built-in function len>
+```
+
+This is also how `print` is resolved every time you call it. There's no magic: `print` is a name Python finds in the built-ins module. If you shadow it with a local — `print = "oops"` — your function will find the local first and `print(...)` will blow up with `TypeError: 'str' object is not callable`. Shadowing built-ins is almost always a mistake; linters flag it for exactly this reason.
+
+> **Note:** Class bodies introduce an extra wrinkle that's *not* part of LEGB: names defined at class level aren't visible to methods defined in that class. Methods skip over the class scope and look straight at the enclosing function and module. This trips people up — if you want a method to see a class-level name, you qualify it as `ClassName.name` or `self.name`. LEGB is specifically about **function** lookup.
+
+A useful way to check your mental model: hand `x` a different value at each tier and mentally trace which one a `print(x)` call would see. That exercise is exactly what the interpreter does on every name lookup, and once it clicks the rest of this module is downhill.
+
+You can inspect what a function's scope looks like from the outside: `f.__globals__` is the module-level dict the function will fall through to, and `f.__code__.co_varnames` lists the names the function *treats* as local (more on that in the next section — because what counts as "local" is decided at compile time, which is exactly what causes the next gotcha).

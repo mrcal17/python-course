@@ -1,0 +1,48 @@
+---
+kind: section
+title: "Executor basics"
+order: 1
+moduleSlug: "26-concurrent-futures"
+---
+
+An **Executor** is a pool of workers plus a queue of tasks. You give it work; it runs the work on whatever worker is free; you get results back. Two concrete executors live in `concurrent.futures`:
+
+- `ThreadPoolExecutor` — workers are threads. Cheap to create, share memory with your main program, held back by the GIL for Python-level CPU work, great for I/O.
+- `ProcessPoolExecutor` — workers are processes. Expensive to create, isolated memory, bypass the GIL entirely, great for CPU-bound Python code. Arguments and return values are pickled across the boundary.
+
+Both expose the same API. That is the whole point: once you've written code against one, switching is a single line.
+
+```python
+from concurrent.futures import ThreadPoolExecutor, ProcessPoolExecutor
+
+with ThreadPoolExecutor(max_workers=4) as executor:
+    future = executor.submit(pow, 2, 10)
+    print(future.result())        # 1024
+```
+
+`submit(fn, *args, **kwargs)` schedules `fn(*args, **kwargs)` on some worker and returns a `Future` representing the eventual result. You don't wait there — `submit` returns immediately. The work runs in the background.
+
+`map(fn, iterable, ...)` is the "apply this function to each item in parallel" shortcut:
+
+```python
+with ThreadPoolExecutor(max_workers=8) as executor:
+    results = list(executor.map(fetch, urls))
+```
+
+`executor.map` returns an iterator that yields results **in the order of the input**, blocking as needed. It's the parallel equivalent of the built-in `map` — same shape, same guarantees about ordering, just spread across workers. If any task raises, the exception surfaces when you consume the corresponding position in the output.
+
+### Why the context manager matters
+
+An executor keeps worker threads (or processes) alive in the background. If you forget to shut it down, your program won't exit cleanly — the interpreter will hang waiting for those workers, or at best print a warning. The `with` block is the fix:
+
+```python
+with ThreadPoolExecutor() as executor:
+    ...
+# Equivalent to executor.shutdown(wait=True) on exit.
+```
+
+`shutdown(wait=True)` (the default, and what the `with` block does) tells the executor: stop accepting new work, finish everything already submitted, then release the workers. `shutdown(wait=False)` tells it to stop accepting new work and return immediately — the pending tasks still run, but your code doesn't wait for them. Python 3.9 added `cancel_futures=True`: tasks that haven't started yet are cancelled; tasks already running still run to completion.
+
+> **Note:** Always prefer the context manager. The manual `try ... finally: executor.shutdown()` form is legal but error-prone — it's exactly the boilerplate `with` was invented to erase.
+
+You construct the executor by **purpose**, not by machine count. If your work is I/O-bound (web requests, file reads, database queries) the GIL isn't your bottleneck and threads are the right choice. If your work is CPU-bound pure-Python code (hashing, parsing, numerical loops that don't drop into C), use processes. We'll talk about sizing the pool in section 6.

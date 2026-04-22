@@ -1,0 +1,39 @@
+---
+kind: section
+title: "Truthiness: __bool__"
+order: 5
+moduleSlug: "01-data-model"
+---
+
+Every Python object has a truth value. `if obj:` works on anything — the question is what it checks. The rules, in order:
+
+1. If the class defines `__bool__`, Python calls it and expects `True` or `False`.
+2. Otherwise, if the class defines `__len__`, Python calls it and treats `0` as falsy, nonzero as truthy.
+3. Otherwise, the object is always truthy.
+
+This is why empty containers — `[]`, `{}`, `""`, `set()` — are falsy: they define `__len__`, and it returns `0`. Your custom container classes get this behavior for free as soon as they implement `__len__`.
+
+You'd define `__bool__` explicitly when "truthy" means something other than "non-empty." For example, a `BankAccount` class:
+
+```python
+class BankAccount:
+    def __init__(self, balance: float) -> None:
+        self.balance = balance
+
+    def __bool__(self) -> bool:
+        return self.balance > 0
+```
+
+```python
+>>> acct = BankAccount(100)
+>>> if acct:
+...     print("solvent")
+solvent
+>>> overdrawn = BankAccount(-5)
+>>> bool(overdrawn)
+False
+```
+
+Without `__bool__`, `bool(BankAccount(0))` would be `True` — because the default is "yes, this object exists." Defining `__bool__` lets you give truthiness a domain meaning.
+
+> **Note:** Calling `bool(obj)` explicitly is rare in idiomatic Python. You usually just write `if obj:` or `if not obj:` and let the implicit conversion do its job. But knowing which dunder fires matters when you're writing the class.

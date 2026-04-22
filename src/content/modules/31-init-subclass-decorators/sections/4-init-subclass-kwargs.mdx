@@ -1,0 +1,78 @@
+---
+kind: section
+title: "Class-level keyword arguments"
+order: 4
+moduleSlug: "31-init-subclass-decorators"
+---
+
+There's a syntactic corner of `class` statements you've probably never used: **keyword arguments in the base-class list.**
+
+```python
+class Child(Parent, register=True, category="email"):
+    ...
+```
+
+Anything after the base classes that looks like a keyword argument is *not* a base class. Python collects those kwargs and passes them to `__init_subclass__` as `**kwargs`:
+
+```python
+class Parent:
+    def __init_subclass__(cls, register=False, category=None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.category = category
+        if register:
+            _registry[category] = cls
+
+class EmailChild(Parent, register=True, category="email"):
+    pass
+
+class UnregisteredChild(Parent):   # no kwargs — register defaults to False
+    pass
+```
+
+That's it. No special syntax you haven't seen before, no magic — the kwargs in the `class` header are forwarded to `__init_subclass__`, and you consume them like any other function's keyword arguments.
+
+**Why this matters.** Before `__init_subclass__`, configuring a subclass at declaration time meant either (a) a class decorator with arguments (`@register(category="email")`), which is noisy, or (b) setting class-level attributes that `__init__` or a metaclass would read later:
+
+```python
+# Old pattern — attribute-based configuration:
+class EmailChild(Parent):
+    _register = True
+    _category = "email"
+```
+
+Class-level kwargs give you the same thing with declarative syntax. The configuration lives on the `class` line itself, which is where a reader expects to find "how does this subclass differ from its parent?"
+
+**Always accept and forward `**kwargs`.** This is the important discipline. Even if your `__init_subclass__` doesn't use them, you still need to accept `**kwargs` and forward them to `super().__init_subclass__(**kwargs)`, because some *other* class in the hierarchy might consume them:
+
+```python
+class Validated:
+    def __init_subclass__(cls, strict=False, **kwargs):
+        super().__init_subclass__(**kwargs)      # forward the rest
+        cls._strict = strict
+
+class Registered:
+    def __init_subclass__(cls, register=False, **kwargs):
+        super().__init_subclass__(**kwargs)      # forward the rest
+        if register:
+            _registry.add(cls)
+
+class Combined(Validated, Registered):
+    pass
+
+class Thing(Combined, strict=True, register=True):
+    pass
+```
+
+Both `strict` and `register` reach the right class because each hook consumed only what it owned and passed the rest through. Skip `super().__init_subclass__(**kwargs)` and you'll get `TypeError: __init_subclass__() got an unexpected keyword argument 'register'` from `object.__init_subclass__`, which doesn't accept anything.
+
+> **Note:** The same `**kwargs` are *also* passed to the metaclass's `__init__` if you have one. In practice you almost never write a metaclass alongside `__init_subclass__` — the whole point of the PEP 487 tools is that you usually don't need one — but if you do, know that the kwargs route to both.
+
+**Forbidden names.** The `class` header already uses `metaclass=...` for its own purposes, so `metaclass` is reserved. Every other keyword name is fair game:
+
+```python
+class Handler(Base, handles="email"):       # fine
+    ...
+
+class Handler(Base, metaclass="something"): # invalid — reserved
+    ...
+```

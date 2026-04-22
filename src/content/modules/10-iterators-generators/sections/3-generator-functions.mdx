@@ -1,0 +1,93 @@
+---
+kind: section
+title: "Generator functions (yield)"
+order: 3
+moduleSlug: "10-iterators-generators"
+---
+
+The `yield` keyword is the trick that makes iterators almost free to write. A function with a `yield` statement anywhere in its body is no longer a regular function — it's a **generator function**, a factory that returns a **generator object** when called. The generator is an iterator: it has `__iter__` and `__next__` already, wired up for you.
+
+Rewrite the countdown from the last section as a generator:
+
+```python
+def countdown(start: int):
+    n = start
+    while n > 0:
+        yield n
+        n -= 1
+```
+
+```python
+>>> g = countdown(3)
+>>> g
+<generator object countdown at 0x7f...>
+>>> next(g)
+3
+>>> next(g)
+2
+>>> next(g)
+1
+>>> next(g)
+StopIteration
+```
+
+No class. No `__iter__`. No `__next__`. No `_n` field. The `yield` does everything.
+
+Here's the mental model for what `yield` does. When you call `countdown(3)`, Python **does not run the function body**. It returns a generator object with the body suspended at the top. Each call to `next(g)` resumes execution from the current pause point, runs until it hits another `yield`, hands the yielded value back to the caller, and pauses again with all local state intact. When execution falls off the end of the function, Python raises `StopIteration` automatically.
+
+Put plainly: a generator is a function whose stack frame is preserved across calls. The `yield` is the pause point.
+
+This is a big deal for two reasons.
+
+**One, it turns iterator implementation into linear code.** You write the logic top-to-bottom, using normal loops and conditionals, and `yield` where you want a value to come out. No state machine by hand. Compare:
+
+```python
+# Iterator class — state machine by hand
+class _CountdownIterator:
+    def __init__(self, n): self._n = n
+    def __iter__(self): return self
+    def __next__(self):
+        if self._n <= 0:
+            raise StopIteration
+        self._n -= 1
+        return self._n + 1
+```
+
+```python
+# Generator function — state machine for free
+def countdown(start):
+    n = start
+    while n > 0:
+        yield n
+        n -= 1
+```
+
+Both are equivalent. The generator is obviously better.
+
+**Two, it makes laziness easy.** Values are produced on demand. If the consumer only wants the first three, the generator only computes three:
+
+```python
+>>> from itertools import islice
+>>> list(islice(countdown(1_000_000_000), 3))
+[1000000000, 999999999, 999999998]   # ran in microseconds
+```
+
+No billion-element list was ever built. The generator computed 3 values and paused; `islice` asked for three and stopped; garbage collection cleaned up. This is the streaming style.
+
+You can also use generators inside a class to provide `__iter__` cleanly:
+
+```python
+class Countdown:
+    def __init__(self, start: int) -> None:
+        self.start = start
+
+    def __iter__(self):
+        n = self.start
+        while n > 0:
+            yield n
+            n -= 1
+```
+
+Every call to `iter(Countdown(3))` gives a fresh generator, which means independent iterations don't interfere. The one-class-is-both-iterable-and-iterator pitfall from section 2 evaporates: the class is the iterable, the generator is the iterator, and Python does the bookkeeping.
+
+> **Note:** a `return` inside a generator function is allowed and acts as "stop here." Any value passed to `return` becomes the `.value` attribute on the `StopIteration` that fires — useful for `yield from`, which we'll meet in section 5, and obscure otherwise.

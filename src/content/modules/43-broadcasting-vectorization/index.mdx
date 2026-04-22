@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Broadcasting and Vectorization"
+order: 43
+---
+
+Broadcasting is the feature that makes tensor code look the way it does. When you write `x + bias` and `x` has shape `(B, C, H, W)` and `bias` has shape `(C,)`, PyTorch does not loop over the batch, over the channels, or over the spatial grid; it recognizes that the shapes are *compatible under broadcasting*, aligns them on the right, stretches the size-1 dimensions, and runs one compiled kernel over the whole thing. You did not write a for loop because you did not have to. That is the whole promise of vectorization: the author describes the computation shape-first, and the framework supplies the loop.
+
+Most people meet broadcasting as folklore. They learn the patterns by imitation — "add a `[:, None]` here, use `keepdim=True` there" — and it mostly works, but the moment a shape doesn't match or an operation silently broadcasts where it should have errored, the whole edifice turns back into scratch paper. The fix is to internalize the rules, and the rules are shorter than the folklore: right-align the shapes, pad missing dimensions with 1 on the left, size-1 dimensions expand to match, any other mismatch is an error. That's it. Once you can apply those four rules in your head, something like 70% of tensor algebra stops needing scratch paper, and the shape-related error messages stop feeling like riddles.
+
+The other half of the mental model is **vectorization**: the discipline of replacing explicit Python loops over tensor elements with whole-tensor operations. A `for` loop over a batch inside forward code is almost always wrong — not because loops are illegal, but because a batched op exists that's 100x faster and easier to read. A double loop computing pairwise distances is a broadcast-subtract, square, sum, sqrt. A double loop computing attention scores is a matmul. A loop finding the nearest neighbor is a pairwise distance plus an `argmin`. The skill is recognizing when a loop over indices wants to become a broadcast over axes, and the rules above are what make that translation mechanical instead of guesswork.
+
+This module is about the rules and the reflexes. We'll walk through the four-step broadcasting algorithm with five worked examples from different shape pairs, then the common broadcasting patterns (per-channel bias, row-norm, pairwise distance). We'll cover the role of `keepdim=True` in keeping reduced tensors broadcastable. We'll go through the gotchas — silently-wrong shapes, the `[N] * [N, 1]` vs `[N] * [1, N]` trap, the scalar-versus-0-d-tensor edge. We'll contrast `expand` (zero-copy, shares memory) against `repeat` (real copy) and when each is right. Finally we'll vectorize three explicit Python loops — batch, nearest-neighbor, attention — and see the shape-first mindset in action.
+
+You'll need PyTorch installed (`pip install torch`) to run the capstone. Use the table of contents below to work through each section.

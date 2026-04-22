@@ -1,0 +1,121 @@
+---
+kind: section
+title: "Dataclass options"
+order: 5
+moduleSlug: "12-dataclasses-namedtuples"
+---
+
+The `@dataclass` decorator takes keyword arguments that turn features on and off. You'll use a handful of them constantly.
+
+**`frozen=True`** makes instances immutable. After construction, attempting to assign to a field raises `FrozenInstanceError`. As a bonus, frozen dataclasses *are* hashable — because they can't change, the hash is safe. This is the setting you want for value types (coordinates, money, config snapshots).
+
+```python
+from dataclasses import dataclass
+
+@dataclass(frozen=True)
+class Point:
+    x: float
+    y: float
+```
+
+```python
+>>> p = Point(1, 2)
+>>> p.x = 99
+Traceback (most recent call last):
+  ...
+dataclasses.FrozenInstanceError: cannot assign to field 'x'
+>>> {p}          # hashable
+{Point(x=1, y=2)}
+```
+
+**`slots=True`** (Python 3.10+) generates a `__slots__` declaration matching the fields. This skips the per-instance `__dict__`, so attribute storage is a fixed-size array of slots — faster attribute access and significantly less memory per instance. It also prevents accidentally adding new attributes: `p.z = 99` raises `AttributeError`. If you're creating lots of instances, `slots=True` is almost always worth turning on.
+
+```python
+@dataclass(slots=True)
+class Point:
+    x: float
+    y: float
+```
+
+```python
+>>> p = Point(1, 2)
+>>> p.z = 3
+Traceback (most recent call last):
+  ...
+AttributeError: 'Point' object has no attribute 'z'
+```
+
+**`order=True`** generates `__lt__`, `__le__`, `__gt__`, `__ge__` that compare instances field-by-field in declaration order (like `tuple` comparison). You need this to `sorted()` dataclass instances without a `key=` function.
+
+```python
+@dataclass(order=True)
+class Release:
+    year: int
+    month: int
+    day: int
+```
+
+```python
+>>> sorted([Release(2024, 3, 1), Release(2023, 12, 1), Release(2024, 1, 15)])
+[Release(year=2023, month=12, day=1), Release(year=2024, month=1, day=15), Release(year=2024, month=3, day=1)]
+```
+
+**`kw_only=True`** (Python 3.10+) makes every field keyword-only in the generated `__init__`. That means `Point(x=1, y=2)` works but `Point(1, 2)` raises `TypeError`. Useful when a class has many fields and positional arguments become unreadable. You can also set it per-field with `field(kw_only=True)`.
+
+**`init=False`** on a field removes it from `__init__`. You use this for computed fields or fields initialized in `__post_init__`. Combine with `field(default=...)` or set it inside `__post_init__`:
+
+```python
+from dataclasses import dataclass, field
+
+@dataclass
+class Rectangle:
+    width: float
+    height: float
+    area: float = field(init=False)
+
+    def __post_init__(self):
+        self.area = self.width * self.height
+```
+
+```python
+>>> r = Rectangle(3, 4)
+>>> r
+Rectangle(width=3, height=4, area=12)
+```
+
+`__post_init__` is the escape hatch for validation and computed fields. `@dataclass`'s generated `__init__` calls it at the end (passing no arguments) if the method exists. Use it to validate invariants:
+
+```python
+@dataclass
+class PositiveInt:
+    value: int
+
+    def __post_init__(self):
+        if self.value <= 0:
+            raise ValueError(f"expected positive, got {self.value}")
+```
+
+```python
+>>> PositiveInt(5)
+PositiveInt(value=5)
+>>> PositiveInt(-1)
+ValueError: expected positive, got -1
+```
+
+> **Warning:** `frozen=True` and `__post_init__` have a subtle interaction. On a frozen instance you can't write to attributes normally — which means you can't add computed fields inside `__post_init__` with plain assignment. You have to go through `object.__setattr__(self, "name", value)` to bypass the freeze. It's ugly, and it's a sign you might want a plain `@property` that computes on demand instead, or a classmethod that constructs the fully-populated instance.
+
+<details>
+<summary>Click to expand: a small decision matrix for the flags</summary>
+
+| Goal | Flags |
+| --- | --- |
+| Mutable record with nice `__repr__`/`__eq__` | `@dataclass` (default) |
+| Value type you can put in sets and dict keys | `@dataclass(frozen=True)` |
+| High-volume instances (millions); memory-sensitive | add `slots=True` |
+| Needs `<`/`sorted()` without `key=` | add `order=True` |
+| Many fields, positional args unreadable | add `kw_only=True` |
+| Computed field derived from others | `field(init=False)` + `__post_init__` |
+
+Flags compose: `@dataclass(frozen=True, slots=True, order=True)` is a perfectly reasonable combo for a value type you care about performance of.
+
+</details>

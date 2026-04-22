@@ -1,0 +1,70 @@
+---
+kind: section
+title: "The MRO and C3 linearization"
+order: 3
+moduleSlug: "14-inheritance-mro"
+---
+
+Every class has a `__mro__` attribute: a tuple of classes, in the exact order Python walks when resolving attributes. You can read it off directly, and you should get in the habit of doing that whenever inheritance surprises you.
+
+```python
+>>> D.__mro__
+(<class 'D'>, <class 'B'>, <class 'C'>, <class 'A'>, <class 'object'>)
+```
+
+Attribute lookup on a `D` instance walks that tuple left-to-right and stops at the first class that has the attribute. `super()` inside a method of class `X` finds `X` in the MRO and starts the walk *from the class after `X`*. That's the entire mechanism.
+
+The algorithm that produces `__mro__` is called **C3 linearization** (Dylan, Perl 6, and Python all use it). You don't often need to compute one by hand, but understanding its two guarantees makes the output predictable:
+
+1. **Local precedence order.** If a class declares `class X(A, B, C):`, then `A` appears before `B` before `C` in `X`'s MRO.
+2. **Monotonicity.** If `A` appears before `B` in some class's MRO, then `A` appears before `B` in every subclass's MRO too. You can't "re-order" ancestors further down.
+
+Those two rules, together with the rule that every ancestor appears exactly once, uniquely determine the order — when a consistent order exists. Sometimes one doesn't.
+
+```python
+class X:
+    pass
+class Y:
+    pass
+class A(X, Y):
+    pass
+class B(Y, X):
+    pass
+class C(A, B):         # TypeError!
+    pass
+```
+
+`A`'s MRO puts `X` before `Y`. `B`'s MRO puts `Y` before `X`. A class that inherits from both `A` and `B` would have to honor both orderings, which is impossible. Python refuses to build `C` and raises `TypeError: Cannot create a consistent method resolution order`. This is a *good* error — a silent choice here would produce a class whose behavior depended on undocumented implementation details. Read the error as: "you told me two incompatible things about order, pick one."
+
+How to read an MRO tuple. The tuple is the *full* lookup path, not just "the parents." So for:
+
+```python
+class A: pass
+class B(A): pass
+class C(A): pass
+class D(B, C): pass
+```
+
+you get `D.__mro__ == (D, B, C, A, object)`. Notice `A` comes *after* both `B` and `C`, even though `A` is `B`'s direct parent. C3 pushes shared ancestors as late as possible so that subclasses' overrides have a chance to run first. This is what makes cooperative `super()` work: `B.hello`'s `super().hello()` call follows the MRO, reaches `C.hello` (not `A.hello`), and only then reaches `A.hello`. Each class in the diamond gets to participate.
+
+A useful mental model: **the MRO is a topological sort of the inheritance graph, biased toward declaration order.** If you can draw the graph, you can usually guess the MRO: start at the child, visit parents left-to-right, pushing shared ancestors down until they appear just once, at their latest valid position. For most real-world hierarchies the answer is obvious and you'll rarely need to reason about C3 explicitly. The time to look is when something surprises you — then `print(Cls.__mro__)` is the answer.
+
+> **Note:** `Cls.mro()` returns the same information as a list (and is actually the method C3 overrides — you could, in principle, write a metaclass that customizes it). For everyday use, prefer the tuple: `Cls.__mro__`.
+
+<details>
+<summary>Click to expand: C3 on paper, in five lines</summary>
+
+The algorithm builds `L[X]` (the linearization of `X`) by merging `L[parent1], L[parent2], ..., [parent1, parent2, ...]`. The merge picks, at each step, the first item in the first list that does not appear in the *tail* of any other list. If no such item exists, linearization fails (the `TypeError` above).
+
+For `D(B, C)` with `B(A)` and `C(A)`:
+
+- `L[A] = [A, object]`
+- `L[B] = [B, A, object]`
+- `L[C] = [C, A, object]`
+- `L[D] = [D] + merge([B, A, object], [C, A, object], [B, C])`
+
+The merge examines `B` — it's at the head of the first list and doesn't appear in the tail of any other — so take `B`. Remaining: `merge([A, object], [C, A, object], [C])`. Now `A` is a candidate, but it's in the tail of the second list, so skip it. Try `C`: head of second list, not in any tail, take it. Remaining: `merge([A, object], [A, object], [])`. Now `A` is clear. Then `object`. Final: `[D, B, C, A, object]`.
+
+That's what `D.__mro__` returns. You will almost certainly never have to run this by hand, but if you're debugging a confused inheritance graph, the mechanical version is in the docstring of `type.__mro__` and the `c3.py` references scattered around the internet.
+
+</details>

@@ -1,0 +1,85 @@
+---
+kind: section
+title: "functools.partial and friends"
+order: 6
+moduleSlug: "06-function-mechanics"
+---
+
+`functools.partial` fixes some of a function's arguments and returns a new callable that takes the rest. It's the standard way in Python to "pre-fill" a function, and once you've used it a few times it replaces a lot of hand-rolled wrapper code.
+
+The basic shape:
+
+```python
+from functools import partial
+
+def connect(host: str, port: int, *, timeout: float = 10.0) -> Connection:
+    ...
+
+local_db = partial(connect, "localhost", 5432)
+```
+
+`local_db` is now a callable. Calling `local_db()` is equivalent to `connect("localhost", 5432)`. Calling `local_db(timeout=2)` is equivalent to `connect("localhost", 5432, timeout=2)`. Positional and keyword arguments work the same way in `partial` as in a direct call — positional args are filled left-to-right, keyword args by name.
+
+**When `partial` is the right tool.** Any time you have a general-purpose function and you want a specialized version of it, `partial` is the vocabulary. A few common cases:
+
+```python
+# A sort key that's really just one function with an argument pinned
+from operator import itemgetter
+by_name = partial(sorted, key=itemgetter("name"))
+
+# Pre-configured event handler
+register("click", partial(handle_event, verbose=True))
+
+# A log function that always writes to a specific file
+log_errors = partial(log, level="ERROR", file=error_log)
+```
+
+All three of these *could* be lambdas. The first would be `lambda xs: sorted(xs, key=itemgetter("name"))`; the others similar. Why prefer `partial`?
+
+**Why `partial` often beats a lambda.** Three reasons.
+
+**It has a `__name__` and `__wrapped__`-like introspection.** A `partial` object exposes `.func`, `.args`, and `.keywords`, so any code that wants to know what it actually calls can find out:
+
+```python
+>>> by_name.func
+<built-in function sorted>
+>>> by_name.keywords
+{'key': operator.itemgetter('name')}
+```
+
+A lambda gives you `<lambda>` and nothing else.
+
+**It's pickle-able** (in most cases). Closures captured by lambdas often can't be pickled; `partial` objects with pickle-able args usually can. Matters for multiprocessing, caching, and some RPC layers.
+
+**It reads as "this is a preconfigured X."** `partial(sorted, key=...)` is self-documenting; a lambda of the same thing requires the reader to expand the body in their head. When the only operation is fixing arguments, `partial` makes that the visible primitive.
+
+That said, a lambda is fine — often preferable — when you need to do more than pin arguments: transform the result, handle an exception, call two functions. `partial` is a one-trick tool. When the trick fits, use it; when it doesn't, use `def` or `lambda`.
+
+**`partialmethod`.** The method-friendly cousin. `functools.partialmethod` does the same thing as `partial`, but designed to be used inside a class body where the first argument is `self`:
+
+```python
+from functools import partialmethod
+
+class Cell:
+    def set_state(self, state: str) -> None:
+        self._state = state
+
+    on  = partialmethod(set_state, "on")
+    off = partialmethod(set_state, "off")
+```
+
+```python
+>>> c = Cell()
+>>> c.on()
+>>> c._state
+'on'
+>>> c.off()
+>>> c._state
+'off'
+```
+
+`partialmethod` handles the `self` binding correctly at access time, which plain `partial` can't. Reach for it specifically when you want named methods that are really just a fixed-argument call to a general method.
+
+**What you don't get: currying.** Strictly speaking, currying is transforming a multi-argument function into a chain of single-argument functions: `f(a, b, c)` becomes `f(a)(b)(c)`. Python doesn't provide this out of the box, and `partial` is not currying — it's partial application. The difference: `partial(f, 1)(2, 3)` works and takes both remaining arguments at once; `curry(f)(1)(2)(3)` would force them one at a time. In practice partial application covers the use cases curried application does, with less ceremony. If you ever actually want currying, a small decorator builds it, but you shouldn't need it often.
+
+> **Note:** There is also `functools.reduce` for fold-style operations and `functools.cache` / `functools.lru_cache` for memoization. They belong to the same `functools` family — "functions about functions" — which is worth a browse in the stdlib docs.

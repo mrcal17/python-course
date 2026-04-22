@@ -1,0 +1,84 @@
+---
+kind: section
+title: "Cycles and GC"
+order: 5
+moduleSlug: "17-recursive-data-structures"
+---
+
+CPython's primary memory management strategy is **reference counting**. Every object knows how many references point at it. When the count drops to zero, the object is freed *immediately* — in the same bytecode step that killed the last reference. No pause, no sweep, no "eventually." That's why most Python code has surprisingly predictable memory behavior: the moment a local variable goes out of scope, the object it referenced is gone.
+
+Reference counting has one famous blind spot: **cycles**. If `a.ref = b` and `b.ref = a`, then `a` holds a reference to `b` and vice versa. Drop all external references to them and their refcounts are still both 1 — they keep each other alive forever. Pure refcounting would leak these cycles.
+
+CPython solves this with a supplementary **generational cyclic garbage collector**. Periodically, the GC scans a subset of container objects (tuples, lists, dicts, class instances — anything that can hold a reference), identifies groups that are mutually reachable from each other but not from any live root, and frees them as a batch. It runs in generations: newly-allocated objects are checked frequently, long-lived objects less often. For most programs it's invisible and cheap.
+
+```python
+import gc
+
+class Node:
+    pass
+
+a = Node()
+b = Node()
+a.ref = b
+b.ref = a          # cycle formed
+
+del a, b           # external refs gone, but refcounts are still 1 each
+# The two nodes are now unreachable from your code but alive in memory.
+# They'll be freed the next time the cyclic GC runs.
+gc.collect()       # force it now
+```
+
+You rarely call `gc.collect()` yourself — the GC schedules its own runs based on allocation thresholds — but you can, and it's a useful tool in tests that need to verify cleanup timing (the capstone uses exactly this pattern).
+
+### The `__del__` footgun
+
+Before Python 3.4, `__del__` methods on objects in a cycle were **not called at all**. The GC didn't know what order to run them in (if `a.__del__` resolves first, can it still access `b`?), so it gave up and just never called them. Objects leaked silently.
+
+Python 3.4 (PEP 442) fixed this: finalizers on cycles now do run, in an unspecified order, and the GC handles resurrection correctly. But `__del__` remains a subtly broken tool for several reasons:
+
+1. **Ordering is undefined.** In a cycle, you cannot rely on `a.__del__` running before `b.__del__` or vice versa — so if your finalizer touches other objects in the cycle, they may already be in a semi-destructed state.
+2. **Exceptions are silenced.** Any exception raised inside `__del__` is caught and written to stderr (as a warning), because there's no meaningful callsite to propagate it to. Bugs hide.
+3. **`__del__` blocks optimization.** Classes with `__del__` force Python to track them more carefully and cannot always be collected by the generational GC's fast path.
+4. **It runs at an unpredictable time.** `__del__` fires when the object is freed, which in CPython is usually immediate but in PyPy or in the presence of cycles can be substantially delayed.
+
+The recommendation is practically unanimous: **don't use `__del__` to release resources.** Use a context manager (`with` block) or `contextlib.closing` for deterministic cleanup at a known point, or `weakref.finalize` for cleanup hooks that should fire when the object is eventually freed.
+
+```python
+import weakref
+
+class Connection:
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.open = True
+        # cleanly registered finalizer; fires exactly once, even in cycles
+        self._finalizer = weakref.finalize(self, self._cleanup, name)
+
+    @staticmethod
+    def _cleanup(name: str) -> None:
+        print(f"connection {name!r} closed")
+```
+
+Contrast this with writing `def __del__(self): print(f"closed {self.name}")`: the finalize version is explicit about when it runs, handles cycles correctly, and has no exception-swallowing surprises.
+
+### When to prefer `weakref` over waiting for cyclic GC
+
+The cyclic GC is fine for most programs. You don't need to worry about it, and reaching for `weakref` because "cycles are bad" is premature optimization. Reach for `weakref` when one of these is true:
+
+1. **You want deterministic cleanup.** Dropping the last reference to the root of a cycle-free tree frees every node immediately, by refcount. Dropping the root of a cycle-laden tree frees nothing until the next GC pass — which may be many allocations later.
+
+2. **You're holding resources whose cleanup timing matters.** File handles, sockets, CUDA tensors, OS-level buffers. "Sometime before the process exits" isn't good enough.
+
+3. **You have a parent-child relationship that conceptually should not keep the parent alive.** An observer referencing the subject it observes should not prevent the subject from being collected. A cache keyed by object identity (`weakref.WeakValueDictionary`) should not pin the values it caches.
+
+The filesystem tree in this module's capstone ticks the first box: we want to demonstrate that dropping a tree frees every node at once, and the test uses `weakref.finalize` to observe exactly when each node dies. With plain parent pointers, some nodes would sit alive between `del tree` and the next `gc.collect()`. With `weakref`-based parent pointers, all of them die the instant the root does.
+
+### A mental model
+
+Think of the situation as two different cleanup regimes running side by side:
+
+- **Refcount GC**: fast, immediate, per-object. Handles everything except cycles.
+- **Cyclic GC**: periodic, batch, per-generation. Sweeps cycles that refcounting alone would leak.
+
+You can code as if only the first exists — the second will catch your cycles eventually and the program will be correct. But if you care about *when* objects die (and sometimes you do), you engineer your data structures to avoid cycles in the first place. That's the role of `weakref` in recursive data: it lets you have backward pointers that don't pin their targets alive, so the whole graph can collapse under refcounting alone.
+
+> **Warning:** Do not disable cyclic GC (`gc.disable()`) as a "performance optimization" without a specific profile showing it's a bottleneck. It almost never is, and the consequence of disabling it and then accidentally creating cycles is unbounded memory growth. The GC runs infrequently by default and is usually a tiny fraction of runtime.

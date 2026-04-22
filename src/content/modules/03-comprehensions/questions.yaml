@@ -1,0 +1,365 @@
+- id: q01
+  type: mcq
+  question: "Which of these is the correct desugaring of `[f(x) for x in xs if cond(x)]`?"
+  choices:
+    - "`result = []\nfor x in xs:\n    if cond(x):\n        result.append(f(x))`"
+    - "`result = []\nfor x in xs:\n    result.append(f(x))\n    if not cond(x):\n        result.pop()`"
+    - "`result = filter(cond, map(f, xs))`"
+    - "`result = [f(x) if cond(x) else None for x in xs]`"
+  answer: 0
+  explanation: "A list comprehension desugars to a for-loop that conditionally appends the output expression. The `if` clause is a filter before the append, not a post-hoc pop. Option C is the `map`/`filter` equivalent, which is close but not the desugaring (and it also filters on `f(x)`, not `x`, so it's not even semantically equivalent). Option D inserts `None`s instead of filtering them out."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q02
+  type: mcq
+  question: "What is the key semantic difference between `[x*x for x in xs]` and `(x*x for x in xs)`?"
+  choices:
+    - "There is no difference — both produce a list."
+    - "The first uses eager evaluation (builds the whole list immediately); the second is a generator expression (lazy, produces items on demand)."
+    - "The first is older syntax, the second is the Python 3 replacement."
+    - "The second is a tuple comprehension."
+  answer: 1
+  explanation: "Square brackets build a list eagerly; parentheses build a generator object that produces values lazily, one at a time, when iterated. This is why genexps have O(1) memory regardless of the eventual result size. There is no tuple comprehension in Python — `(x for x in xs)` is a generator expression, and `tuple(x for x in xs)` is how you'd materialize it."
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"
+
+- id: q03
+  type: mcq
+  question: "Under what circumstance can you omit the parentheses around a generator expression?"
+  choices:
+    - "Never — generator expressions always require parentheses."
+    - "When it is the sole argument to a function call."
+    - "When all loop variables are single letters."
+    - "When it contains no `if` clause."
+  answer: 1
+  explanation: "Python lets you drop the parentheses on a generator expression when it is the only argument to a function: `sum(x*x for x in xs)` works without double parens. With any other argument (including keyword arguments), you must parenthesize: `sorted((x*x for x in xs), reverse=True)`."
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"
+
+- id: q04
+  type: mcq
+  question: "Why does `Counter` (from `collections`) beat a dict comprehension for counting element frequencies?"
+  choices:
+    - "`Counter` supports negative counts; dict comprehensions do not."
+    - "The natural dict-comp form `{c: s.count(c) for c in set(s)}` does O(n) work per unique element (O(n^2) total), whereas `Counter(s)` is O(n) with a single pass."
+    - "Dict comprehensions cannot use strings as keys."
+    - "`Counter` is faster because it is a C built-in, but a dict comprehension is more idiomatic."
+  answer: 1
+  explanation: "The comprehension scans the string once per unique character via `.count(c)`, giving quadratic worst case. `Counter` does a single linear pass with an accumulating dict. The rule of thumb: comprehensions for transforming and filtering, `Counter` for counting, `defaultdict(list)` for grouping — pick the tool that matches the operation."
+  section: "2-dict-set-comp"
+  sectionTitle: "Dict and set comprehensions"
+
+- id: q05
+  type: mcq
+  question: "Which statement about the walrus operator (`:=`) inside a comprehension is accurate?"
+  choices:
+    - "It lets you compute a value once and reuse it in both a filter and the output expression; the bound name leaks into the enclosing scope."
+    - "It is forbidden inside comprehensions — PEP 572 explicitly disallows it."
+    - "It makes the comprehension lazy, turning a list comprehension into a generator."
+    - "It can only appear in the output expression, never in the `if` clause."
+  answer: 0
+  explanation: "The walrus binds a name to an expression and evaluates to the value, so `[s for x in xs if (s := f(x)) > 0]` computes `f(x)` once per iteration and uses `s` twice. Unlike the regular loop variable, a walrus-bound name leaks out of the comprehension into the enclosing scope — an intentional asymmetry from PEP 572."
+  section: "4-walrus-in-comp"
+  sectionTitle: "Assignment expressions in comprehensions"
+
+- id: q06
+  type: mcq
+  question: "You want to apply `str.upper` to every element of a list. Which form is most idiomatic?"
+  choices:
+    - "`list(map(str.upper, words))` or `[w.upper() for w in words]` — both are fine; `map` has a slight edge when the function is already named."
+    - "`list(map(lambda w: w.upper(), words))` — always prefer `map` for transforms."
+    - "`[str.upper(w) for w in words]` — always prefer comprehensions with the unbound method form."
+    - "`reduce(lambda acc, w: acc + [w.upper()], words, [])` — reduce is the canonical tool for transforms."
+  answer: 0
+  explanation: "When the transformation is already a named function, `map(f, xs)` and `[f(x) for x in xs]` are both legitimate Python. `map` avoids the loop variable, which some readers prefer for this case; the comprehension reads closer to English. The `map` form stops being idiomatic the moment you'd have to write a `lambda` — at that point a comprehension is always better."
+  section: "6-vs-map-filter"
+  sectionTitle: "Versus map and filter"
+
+- id: q07
+  type: mcq
+  question: "In the comprehension `[c for row in matrix for c in row]`, which `for` clause is the outer loop?"
+  choices:
+    - "The second one (`for c in row`) — rightmost binds tightest."
+    - "The first one (`for row in matrix`) — leftmost is the outer loop; later clauses see earlier variables."
+    - "They are parallel (zip-style), not nested."
+    - "The order is implementation-defined and should not be relied on."
+  answer: 1
+  explanation: "The leftmost `for` is always the outermost loop; later `for` clauses are nested inside, in left-to-right order. That is also why later clauses can reference variables bound by earlier ones — `row` is in scope by the time `for c in row` is evaluated. Flipping the order (`[c for c in row for row in matrix]`) would raise `NameError` on `row`."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q08
+  type: mcq
+  question: "Which is the single strongest reason to prefer a generator expression over a list comprehension when passing the result to `sum`?"
+  choices:
+    - "Generator expressions are faster for small inputs."
+    - "Generator expressions avoid allocating the intermediate list, so peak memory is O(1) instead of O(n)."
+    - "`sum` requires an iterator, not a list — list comprehensions would raise `TypeError`."
+    - "Generator expressions short-circuit on negative values."
+  answer: 1
+  explanation: "For `sum`, a list comprehension materializes the whole sequence just to add it up and throw it away — O(n) memory for no reason. A generator expression produces one value at a time for `sum` to consume, keeping memory constant. For ten items it does not matter; for ten million it is the difference between a snappy computation and an OOM kill. (`sum` accepts any iterable, so a list would work too; it is just wasteful.)"
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"
+
+- id: q09
+  type: mcq
+  question: "You write `[print(x) for x in items]` to print each item. Why is this considered bad style?"
+  choices:
+    - "It raises `TypeError` because `print` returns `None`."
+    - "It misuses a collection-building expression for a side effect, and allocates a pointless list of `None`s; a plain `for` loop is the correct shape."
+    - "`print` is not allowed inside comprehensions."
+    - "It only prints the last item."
+  answer: 1
+  explanation: "A comprehension's shape promises to build a collection from an iterable. When the body is a side effect, that promise is a lie — the code allocates a list of `None` just to discard it, and readers have to notice that the real work is the side effect. The for-loop is the right form for 'do this for each thing, discard the result.'"
+  section: "5-when-not-to"
+  sectionTitle: "When NOT to use a comprehension"
+
+- id: q10
+  type: mcq
+  question: "Which of these best describes the 'two control subexpression' guideline for comprehensions?"
+  choices:
+    - "A comprehension must have exactly two `for` clauses."
+    - "A comprehension is usually readable with at most two control subexpressions (`for` or `if` clauses); past that, break it into a loop or helper function."
+    - "Comprehensions can have at most two levels of nesting."
+    - "Comprehensions should never contain more than two variables."
+  answer: 1
+  explanation: "Counting `for` and `if` clauses together: one `for` + one `if`, or two `for`s with no filter, are usually readable. Three clauses — especially a filter on a nested comprehension — tend to cross the readability cliff. It is a rule of thumb, not a law; the underlying question is always 'does this form communicate the intent better than the loop would?'"
+  section: "5-when-not-to"
+  sectionTitle: "When NOT to use a comprehension"
+
+- id: q11
+  type: predict-output
+  code: |
+    xs = [1, 2, 3, 4, 5]
+    result = [x * 10 for x in xs if x % 2 == 1]
+    print(result)
+  accepted:
+    - "[10, 30, 50]"
+    - "[10, 30, 50]\n"
+  explanation: "The `if` filter keeps odd elements (`1`, `3`, `5`); the output expression multiplies each survivor by 10. The filter applies before the output expression, so only the surviving items are transformed."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q12
+  type: predict-output
+  code: |
+    pairs = [(x, y) for x in range(3) for y in range(3) if x < y]
+    print(pairs)
+  accepted:
+    - "[(0, 1), (0, 2), (1, 2)]"
+    - "[(0, 1), (0, 2), (1, 2)]\n"
+  explanation: "The outer loop iterates `x` from 0 to 2; for each `x`, the inner loop iterates `y` from 0 to 2, keeping only pairs where `x < y`. The surviving pairs are (0,1), (0,2), (1,2) — every combination where `x` is strictly less than `y`."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q13
+  type: predict-output
+  code: |
+    scores = {"alice": 90, "bob": 85, "carol": 92}
+    flipped = {v: k for k, v in scores.items()}
+    print(flipped[90])
+    print(sorted(flipped))
+  accepted:
+    - "alice\n[85, 90, 92]"
+    - "alice\n[85, 90, 92]\n"
+  explanation: "Inverting a dict with a dict comprehension swaps key/value: the new dict has scores as keys and names as values. `flipped[90]` retrieves `'alice'`, and `sorted(flipped)` returns the keys in ascending order — `[85, 90, 92]`."
+  section: "2-dict-set-comp"
+  sectionTitle: "Dict and set comprehensions"
+
+- id: q14
+  type: predict-output
+  code: |
+    letters = {c for c in "Hello, World!" if c.isalpha()}
+    print(sorted(letters))
+  accepted:
+    - "['H', 'W', 'd', 'e', 'l', 'o', 'r']"
+    - "['H', 'W', 'd', 'e', 'l', 'o', 'r']\n"
+  explanation: "The set comprehension keeps only alphabetic characters, and the set deduplicates (so multiple `l`s collapse to one, and `o`/`o` collapses to one). The unique letters, sorted, are `H, W, d, e, l, o, r` — uppercase sorts before lowercase in ASCII."
+  section: "2-dict-set-comp"
+  sectionTitle: "Dict and set comprehensions"
+
+- id: q15
+  type: predict-output
+  code: |
+    g = (x * x for x in range(4))
+    print(list(g))
+    print(list(g))
+  accepted:
+    - "[0, 1, 4, 9]\n[]"
+    - "[0, 1, 4, 9]\n[]\n"
+  explanation: "A generator is single-pass. The first `list(g)` drains it, producing `[0, 1, 4, 9]`. The second call finds an already-exhausted generator and returns `[]`. This is the defining difference from a list comprehension — iterate twice and you need to rebuild the generator."
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"
+
+- id: q16
+  type: predict-output
+  code: |
+    total = sum(x for x in range(1, 6) if x % 2 == 0)
+    print(total)
+  accepted:
+    - "6"
+    - "6\n"
+  explanation: "The generator expression yields even numbers in `range(1, 6)`: 2 and 4. `sum` accumulates them to 6. Note that parentheses around the generator are omitted because it's the sole argument to `sum`."
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"
+
+- id: q17
+  type: predict-output
+  code: |
+    import math
+    nums = [1, 4, 9, 16, 25]
+    result = [r for n in nums if (r := math.sqrt(n)) >= 3]
+    print(result)
+    print(r)
+  accepted:
+    - "[3.0, 4.0, 5.0]\n5.0"
+    - "[3.0, 4.0, 5.0]\n5.0\n"
+  explanation: "The walrus binds `r = sqrt(n)` once per iteration and filters on `r >= 3`. Survivors are sqrt(9)=3.0, sqrt(16)=4.0, sqrt(25)=5.0. Unlike the loop variable `n`, the walrus target `r` leaks into the enclosing scope and retains the last value assigned — 5.0."
+  section: "4-walrus-in-comp"
+  sectionTitle: "Assignment expressions in comprehensions"
+
+- id: q18
+  type: predict-output
+  code: |
+    matrix = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+    flat = [c for row in matrix for c in row]
+    per_row = [[c * 2 for c in row] for row in matrix]
+    print(flat)
+    print(per_row)
+  accepted:
+    - "[1, 2, 3, 4, 5, 6, 7, 8, 9]\n[[2, 4, 6], [8, 10, 12], [14, 16, 18]]"
+    - "[1, 2, 3, 4, 5, 6, 7, 8, 9]\n[[2, 4, 6], [8, 10, 12], [14, 16, 18]]\n"
+  explanation: "Two `for` clauses flatten (nested loop, one output list). A nested comprehension in the output position doubles each cell while preserving the outer list-of-lists structure. Recognizing the difference between these two shapes is the single most common list-comp stumble."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q19
+  type: fix-bug
+  prompt: "`odd_squares` should return the squared values of the odd numbers in `xs`, but it currently squares the wrong items. Fix it."
+  starter: |
+    def odd_squares(xs):
+        return [x * x for x in xs if x * x % 2 == 1]
+  tests: |
+    def test_basic():
+        assert odd_squares([1, 2, 3, 4, 5]) == [1, 9, 25]
+    def test_all_even():
+        assert odd_squares([2, 4, 6]) == []
+    def test_empty():
+        assert odd_squares([]) == []
+    def test_negatives():
+        assert odd_squares([-1, -2, -3]) == [1, 9]
+  explanation: "The filter `x * x % 2 == 1` checks whether the square is odd, which happens to coincide with `x` being odd for integers — so the starter might look correct on small positive inputs, but it is doing twice the work and reads misleadingly. The fix is to filter on `x`, not `x * x`: `[x * x for x in xs if x % 2 == 1]`. The output expression transforms, the filter decides which items survive; mixing them is a smell."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q20
+  type: fix-bug
+  prompt: "`word_lengths` should return a dict mapping each word to its length, but it raises an error. Fix it."
+  starter: |
+    def word_lengths(words):
+        return {w, len(w) for w in words}
+  tests: |
+    def test_basic():
+        assert word_lengths(["hi", "hello"]) == {"hi": 2, "hello": 5}
+    def test_empty():
+        assert word_lengths([]) == {}
+    def test_duplicate_words():
+        # Later occurrences overwrite; both map to the same length anyway.
+        assert word_lengths(["a", "a"]) == {"a": 1}
+  explanation: "The starter uses a comma instead of a colon — that is a *set* comprehension of two-tuples, not a dict comprehension. Dict comprehensions require `key: value`, with a colon. Fix: `{w: len(w) for w in words}`. The colon-vs-comma is the sole discriminator between the set and dict forms inside curly braces."
+  section: "2-dict-set-comp"
+  sectionTitle: "Dict and set comprehensions"
+
+- id: q21
+  type: fix-bug
+  prompt: "`big_sum` should sum the squares of ten million integers. The current implementation works but uses about 80 MB of peak memory. Rewrite the body so peak memory is O(1) without changing the return value."
+  starter: |
+    def big_sum(n):
+        return sum([x * x for x in range(n)])
+  tests: |
+    def test_small():
+        assert big_sum(5) == 30
+    def test_zero():
+        assert big_sum(0) == 0
+    def test_matches_formula():
+        # Known identity: sum of squares 0..n-1 is (n-1)n(2n-1)/6.
+        n = 1000
+        assert big_sum(n) == (n - 1) * n * (2 * n - 1) // 6
+  explanation: "Replace the list comprehension `[x * x for x in range(n)]` with a generator expression `(x * x for x in range(n))` — or, since it is the sole argument to `sum`, drop the parens entirely: `return sum(x * x for x in range(n))`. The list comp allocates all n squares before summing; the genexp produces one at a time and peak memory stays constant. The returned value is identical."
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"
+
+- id: q22
+  type: fix-bug
+  prompt: "`cheap_names` should return the names of products costing less than 10 dollars. It works but calls `lookup_price` twice per product, which is expensive. Fix this using an assignment expression so `lookup_price` runs at most once per product."
+  starter: |
+    def cheap_names(products, lookup_price):
+        return [p.name for p in products if lookup_price(p) < 10 and lookup_price(p) > 0]
+  tests: |
+    class Product:
+        def __init__(self, name):
+            self.name = name
+
+    def test_filters_and_caches_lookup():
+        calls = []
+        prices = {"a": 5, "b": 15, "c": 0, "d": 8}
+        def lookup(p):
+            calls.append(p.name)
+            return prices[p.name]
+        products = [Product("a"), Product("b"), Product("c"), Product("d")]
+        assert cheap_names(products, lookup) == ["a", "d"]
+        # The bug: starter calls lookup twice per product (once per condition).
+        # The fix with := makes it exactly one call per product.
+        assert len(calls) == len(products)
+  explanation: "The walrus operator shares a computed value between the filter's sub-conditions: `[p.name for p in products if 0 < (price := lookup_price(p)) < 10]`. The name `price` is bound exactly once per iteration, and both comparisons use the cached value. Without `:=`, each sub-condition re-invokes `lookup_price`, doubling the cost — and if `lookup_price` has side effects or isn't referentially transparent, the extra call is a correctness bug."
+  section: "4-walrus-in-comp"
+  sectionTitle: "Assignment expressions in comprehensions"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `collect_positives` to use a single list comprehension. Eliminate the `result = []` / `.append` pattern, and keep the function behavior identical."
+  starter: |
+    def collect_positives(xs):
+        result = []
+        for x in xs:
+            if x > 0:
+                result.append(x * 2)
+        return result
+  tests: |
+    def test_basic():
+        assert collect_positives([1, -2, 3, -4, 5]) == [2, 6, 10]
+    def test_all_negative():
+        assert collect_positives([-1, -2, -3]) == []
+    def test_empty():
+        assert collect_positives([]) == []
+    def test_zeros_excluded():
+        assert collect_positives([0, 1, 0, 2]) == [2, 4]
+  explanation: "The three-line accumulator pattern — `result = []; for ...: if ...: result.append(f(x))` — is exactly what a list comprehension desugars *from*. Collapse it: `return [x * 2 for x in xs if x > 0]`. The comprehension is shorter, marginally faster (the compiler caches the `append` lookup), and expresses intent directly."
+  section: "1-list-comp"
+  sectionTitle: "List comprehensions"
+
+- id: q24
+  type: refactor
+  prompt: "`uppercase_names` uses `map` with a `lambda`. Refactor it: prefer either `map` with a named method (no lambda) or a list comprehension, whichever you find clearer. Behavior must be unchanged."
+  starter: |
+    def uppercase_names(names):
+        return list(map(lambda n: n.upper(), names))
+  tests: |
+    def test_basic():
+        assert uppercase_names(["alice", "bob"]) == ["ALICE", "BOB"]
+    def test_empty():
+        assert uppercase_names([]) == []
+    def test_already_upper():
+        assert uppercase_names(["HI"]) == ["HI"]
+  explanation: "Two equally valid Pythonic answers: `list(map(str.upper, names))` — uses the unbound method, no lambda noise; or `[n.upper() for n in names]` — the comprehension form. The `lambda n: n.upper()` is the worst of both worlds: a wrapper around a one-call function that Python already gives you a name for. The rule: `map` is fine when the transform is already named; otherwise use a comprehension."
+  section: "6-vs-map-filter"
+  sectionTitle: "Versus map and filter"
+
+- id: q25
+  type: short-answer
+  question: "When should you prefer a generator expression over a list comprehension, and when should you prefer the list comprehension? Give two or three situations for each."
+  reference: "Prefer a generator expression when: (1) the result feeds directly into a consumer that only needs one item at a time — `sum`, `max`, `min`, `any`, `all`, `''.join(...)`, or another `for` loop; (2) the input is large enough that allocating the whole list would waste memory (a ten-million-item computation, a file being streamed); (3) the source is potentially infinite (something built on `itertools.count` or an open file). Prefer a list comprehension when: (1) you need to iterate the result more than once — generators are single-pass and exhaust themselves; (2) you need random access or `len()` on the result — generators have neither; (3) the result is small and will be returned or stored as a concrete collection. A good default: if the very next thing you do with the result is a `for` loop or a reduction function, use a generator expression; if the result is the function's return value or gets indexed/sliced/re-iterated, use a list comprehension."
+  explanation: "Strong answers will: (1) identify the laziness/eagerness distinction as the root cause; (2) name the memory-streaming advantage of generator expressions and the random-access/reiteration advantage of lists; (3) give concrete consumers (`sum`, `for` loop) for genexps and concrete uses (indexing, multiple iteration) for lists. A partial answer that only says 'genexps are faster' or 'genexps use less memory' without explaining *when and why that matters* is missing the decision criteria."
+  section: "3-generator-expr"
+  sectionTitle: "Generator expressions"

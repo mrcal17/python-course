@@ -1,0 +1,88 @@
+---
+kind: section
+title: "Memory layout and strides"
+order: 4
+moduleSlug: "41-tensors-dtypes"
+---
+
+A PyTorch tensor has the same layout machinery as a NumPy `ndarray`: a flat buffer plus a shape, a stride tuple, and a dtype. If you read Module 34 this will be familiar — the names are the same, the math is the same, only the API prefix changes.
+
+```python
+>>> import torch
+>>> x = torch.arange(12).reshape(3, 4)
+>>> x.shape
+torch.Size([3, 4])
+>>> x.stride()
+(4, 1)
+>>> x.is_contiguous()
+True
+```
+
+The stride `(4, 1)` says: to move one step along axis 0, step forward by 4 elements in the flat buffer; to move one step along axis 1, step forward by 1 element. That is row-major (C-contiguous) layout — the last axis varies fastest. Everything you learned about NumPy's `.strides` applies, with one small difference: PyTorch's `.stride()` is in **elements**, not bytes. NumPy's `.strides` was in bytes. This trips people up once and then you remember it forever.
+
+### When strides go weird
+
+Some operations change shape without changing the underlying buffer. They produce **views** — new tensors that point to the same memory with different metadata. The classic example is transposition:
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> t = x.T                         # or x.transpose(0, 1)
+>>> t.shape
+torch.Size([4, 3])
+>>> t.stride()
+(1, 4)
+>>> t.is_contiguous()
+False
+```
+
+Transposing a (3, 4) contiguous tensor swaps the strides and gives you a (4, 3) tensor with stride `(1, 4)`. To step along axis 0 you now move by 1 element in memory; to step along axis 1 you move by 4. The buffer hasn't been touched — you're looking at the same bytes through a different lens. And the lens is no longer contiguous: a C-contiguous tensor requires that the last stride is 1 and each earlier stride equals the product of the later shape dimensions. Transpose broke that property.
+
+### Why `.view()` requires contiguous memory
+
+PyTorch has two reshaping methods, and the distinction matters:
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> x.view(6, 2).shape              # works: x is contiguous
+torch.Size([6, 2])
+>>> t = x.T                         # t is not contiguous
+>>> t.view(3, 4)
+Traceback (most recent call last):
+  ...
+RuntimeError: view size is not compatible with input tensor's size and stride
+(at least one dimension spans across two contiguous subspaces). Use .reshape(...)
+instead.
+```
+
+`.view(new_shape)` is the zero-copy reshape. It reinterprets the same buffer with new metadata, which only works if the new shape is compatible with the existing stride pattern — and for arbitrary new shapes that essentially means the tensor has to be contiguous. When `.view` can't do its job, it raises.
+
+`.reshape(new_shape)` is the "just make it work" version. It returns a view when it can, and falls back to a copy when it can't:
+
+```python
+>>> t.reshape(3, 4).shape           # works: silently copies
+torch.Size([3, 4])
+```
+
+The rule: use `.view` when you know the tensor is contiguous and you want a guaranteed zero-copy reshape (any copy would be a bug worth knowing about). Use `.reshape` when you don't care and just want the new shape. A lot of production code uses `.reshape` everywhere and doesn't think about it.
+
+### Making it contiguous
+
+When a non-contiguous tensor lands in a hot path, performance can tank — cache misses, kernel fallbacks, or a forced copy inside the kernel. If you know you'll reuse a tensor many times, make it contiguous once:
+
+```python
+>>> t = x.T.contiguous()
+>>> t.is_contiguous()
+True
+>>> t.stride()
+(3, 1)
+```
+
+`.contiguous()` returns the tensor unchanged if it already is contiguous, or a fresh contiguous copy otherwise. It's idempotent and cheap when it's a no-op. A common idiom before a shape-demanding op:
+
+```python
+x = x.transpose(1, 2).contiguous().view(batch, -1)
+```
+
+Without the `.contiguous()`, the `.view` would raise. You can also write `.reshape` and get the same behavior implicitly; which you prefer is style.
+
+> **Aside:** the CUDA kernels for many PyTorch ops *require* contiguous input and will call `.contiguous()` for you internally, silently paying the copy cost. If you find a forward pass mysteriously slow, profile for implicit `.contiguous()` calls. The cheap fix is usually to make your tensor contiguous once at the top of the model and stop transposing it.

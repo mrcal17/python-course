@@ -1,0 +1,79 @@
+---
+kind: section
+title: "Pitfalls"
+order: 7
+moduleSlug: "34-numpy-mental-model"
+---
+
+Three footguns that bite most people at least once. The first two are about dtypes; the third is about when computation actually happens.
+
+### Silent dtype promotion
+
+Arithmetic between arrays of different dtypes promotes to a common dtype, following rules that are mostly intuitive and occasionally surprising.
+
+```python
+>>> a = np.array([1, 2, 3])                # int64
+>>> b = np.array([1.0, 2.0, 3.0])          # float64
+>>> (a + b).dtype
+dtype('float64')
+```
+
+Fine — int + float → float is what you'd expect. Here's the subtle one:
+
+```python
+>>> a = np.array([1, 2, 3], dtype=np.int32)
+>>> a + 1.0
+array([2., 3., 4.])
+>>> (a + 1.0).dtype
+dtype('float64')
+```
+
+Adding a Python `float` silently promoted the whole result to `float64`, doubling the memory. If you were carefully managing memory with `int32`, you just lost that control. Use an integer literal (`a + 1`) to stay in int-land.
+
+Promotion can also cost you precision. Mixing `float32` and `float64` upcasts to `float64`. Mixing `int64` and `float32` upcasts to `float64` (because `int64` doesn't fit exactly in `float32`). The rules are in [`np.result_type`](https://numpy.org/doc/stable/reference/generated/numpy.result_type.html); when in doubt, call it and see:
+
+```python
+>>> np.result_type(np.int32, np.float32)
+dtype('float64')
+```
+
+### Integer overflow on fixed-width dtypes
+
+Python `int` is arbitrary precision. `numpy.int32` is not. If you store large values in a small integer dtype and then do arithmetic on them, they **wrap silently**:
+
+```python
+>>> a = np.array([2**30, 2**30], dtype=np.int32)
+>>> a + a              # 2**30 + 2**30 = 2**31, which overflows int32
+array([-2147483648, -2147483648], dtype=int32)
+```
+
+No exception, no warning. The result wraps around to a very negative number because `int32` tops out at `2**31 - 1`. Same story for `int8`, `int16`, `uint8` (very easy to hit with pixel data), etc.
+
+This is one of the biggest differences from pure Python numerics. In Python, `2**30 + 2**30` is `2**31`, no problem. In NumPy with `int32`, it silently corrupts. Defensive options:
+
+- Use `int64` unless you have a memory reason not to (it's the default on most 64-bit platforms, so often you don't need to do anything).
+- When working with smaller dtypes (image pixels, quantized weights), do overflow-sensitive arithmetic in a wider dtype: `a.astype(np.int32) + a.astype(np.int32)`.
+- `np.seterr(over='warn')` raises warnings on float overflow, but integer overflow is specifically not reported — there is no flag for it.
+
+### Eager vs lazy evaluation
+
+NumPy is **eager**: every operation runs immediately and materializes a result array.
+
+```python
+>>> a = np.arange(1_000_000)
+>>> b = (a + 1) * 2 - 3      # three separate arrays allocated and discarded
+```
+
+That line allocates three intermediate million-element arrays: one for `a + 1`, another for `... * 2`, a third for `... - 3`. Python then garbage-collects the first two. For a single line this is harmless. For a long chain on big arrays, it's a memory and bandwidth drag.
+
+Contrast with JAX or PyTorch's `torch.compile`, which can fuse such chains into a single pass — **lazy** or **traced** evaluation, where the runtime sees the whole expression before running anything. NumPy has no such machinery. You pay for every intermediate.
+
+Workarounds:
+
+- In-place operators (`a += 1` instead of `a = a + 1`) skip the allocation. But they mutate `a`, which can bite callers that still hold the pre-op version.
+- `np.add(a, 1, out=a)` is the explicit in-place form, with a clear `out=` destination.
+- For the whole-expression case, tools like Numba (`@njit`) or NumExpr can fuse operations. Or move to a framework with a compile step.
+
+The practical takeaway isn't "NumPy is slow" — for most numeric work, intermediates are fine. The takeaway is that **when you move from NumPy to JAX/PyTorch/XLA later, the programming model is genuinely different**. Lazy/traced execution reorders work, fuses kernels, and materializes less. Your NumPy code won't be wrong there, but it also won't be optimal; you'll write differently. Knowing where NumPy sits on this spectrum prepares you for that shift.
+
+> **Note:** NumPy *does* have a `__array_interface__` and an `__array_function__` protocol that let other libraries reuse NumPy's API on their own arrays (CuPy on GPUs, Dask on distributed arrays, JAX on traced arrays). So the operations you write in NumPy often port directly. But the evaluation model — eager per-op, independent intermediates — is NumPy's alone.

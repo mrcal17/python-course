@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Operator Overloading and Custom Containers"
+order: 15
+---
+
+Python's arithmetic and comparison operators are, in the end, just syntax. `a + b` is a polite way of saying `a.__add__(b)`; `a < b` is shorthand for `a.__lt__(b)`; `a[i]` is `a.__getitem__(i)`; `a(x)` is `a.__call__(x)`. Every operator in the language dispatches through a dunder, and if you implement the dunder your object participates in the operator. Write them carefully and your class feels native — it sums, sorts, indexes, and prints like a built-in. Write them carelessly and you introduce some of the most frustrating bugs Python has to offer: infinite recursion from `self + other` calling itself, asymmetric equality where `a == b` but `b != a`, sets that lose track of their members, and `TypeError: unsupported operand type` for combinations you thought you'd handled.
+
+The reason these bugs are easy to write is that operator overloading has cooperative protocol baked in. When `a + b` is evaluated, Python doesn't just call `a.__add__(b)` — if that returns the sentinel `NotImplemented`, Python *then* tries `b.__radd__(a)`. When `a == b` returns `NotImplemented`, Python tries `b.__eq__(a)`. The sentinel is how two types negotiate who handles the operation; returning `False` or raising `TypeError` breaks that negotiation. The first thing this module drills is: **return `NotImplemented` for unknown operand types, never raise, never guess**.
+
+The second theme is that containers are built from small protocols. A sequence is any object with `__len__` + `__getitem__`. A mapping is any object with `__getitem__` + `__len__` + `__iter__`. A callable is any object with `__call__`. Python's `collections.abc` module turns these informal protocols into mixin classes: subclass `Sequence` and you get `__contains__`, `__iter__`, `__reversed__`, `index`, and `count` derived from your two methods for free. Subclass `Mapping` and you get `get`, `keys`, `values`, `items`, `__contains__`, and `__eq__` from three. The ABCs are how you stop reinventing iteration and membership every time you build a container.
+
+This module covers arithmetic (`__add__`, `__sub__`, `__mul__`, `__truediv__`), the reflected and in-place variants (`__radd__`, `__iadd__`), comparison (`__eq__`, `__lt__`, and `functools.total_ordering`), the sequence and mapping ABCs, and callable objects (`__call__`). The capstone is a `Polynomial` class that uses every piece: arithmetic with both polynomials and scalars, evaluation via `__call__`, iteration, indexing, equality, and hashing.
+
+Use the table of contents below to work through each section.

@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Static Checking in Practice"
+order: 24
+---
+
+Type hints are just comments until a type checker reads them. That sentence is the whole motivation for this module. You can annotate every function signature in a 50,000-line codebase and get exactly zero guarantees at runtime — Python cheerfully ignores the annotations, runs the code, and a mislabeled `dict[str, int]` that's actually a `dict[str, list[int]]` blows up three frames deep when something tries to `+ 1` a list. The safety net that makes annotations useful is external: a tool that reads your source without running it and tells you the annotation doesn't match reality before the code ever ships. That tool is a static type checker, and in the Python world two of them dominate.
+
+**mypy** is the original. Written in Python, incubated inside Dropbox while they were gradually typing a large codebase, it's now a PEP-guided reference implementation for the type system. You install it with `pip`, configure it in `pyproject.toml` or `mypy.ini`, and run it from the command line. It's conservative: if an annotation is ambiguous, mypy will often ask you to clarify rather than guess. **pyright** is Microsoft's checker, written in TypeScript and Node.js, and it's also the engine underneath Pylance — the Python language server that ships with VS Code. If you've been getting squiggly lines in VS Code while typing Python, pyright has been checking your code whether you knew it or not. Pyright is generally faster than mypy on big codebases and infers types more aggressively, which is sometimes a blessing and sometimes a "no, I didn't mean that" moment.
+
+The two tools mostly agree. They implement the same PEPs, consume the same type-hint syntax, and share `typeshed` stubs. But they disagree often enough that reading error messages from *both* is a real skill — and those disagreements are frequently where you learn the most about what the type system can and can't express. A function mypy accepts and pyright rejects usually means the annotation works under one interpretation and not the other; understanding which is the point of learning both.
+
+This module takes a practical angle. We won't re-derive the type system — that's Module 23. Instead we'll cover running the tools, reading their error messages, adopting them gradually on an existing codebase, the three escape hatches (`# type: ignore`, `cast`, `assert isinstance`), `@overload` for functions whose return type depends on input, and the strictness flags worth turning on once your code is clean. The capstone gives you a deliberately broken module with a dozen real type errors — some are mistakes, some need annotations, some need `cast`, some need a narrow ignore — and asks you to fix each appropriately. The course runs tests in Pyodide, which doesn't ship mypy, so we verify fixes via introspection rather than by running a checker; you'll want mypy or pyright on your own machine for the full experience.
+
+Use the table of contents below to work through each section.

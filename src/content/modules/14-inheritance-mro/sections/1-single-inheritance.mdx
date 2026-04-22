@@ -1,0 +1,57 @@
+---
+kind: section
+title: "Single inheritance basics"
+order: 1
+moduleSlug: "14-inheritance-mro"
+---
+
+A class can declare one (or more) parents by listing them in parentheses after the class name:
+
+```python
+class Animal:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def speak(self) -> str:
+        return "..."
+
+class Dog(Animal):
+    def speak(self) -> str:
+        return "woof"
+```
+
+`Dog` *inherits* from `Animal`: any attribute or method defined on `Animal` is reachable through a `Dog` instance unless `Dog` has one of its own with the same name. When you write `d.speak()` on a `Dog`, Python looks at `type(d)` first (`Dog`), finds `speak`, and calls it. When you write `d.name` — which isn't defined on `Dog` — Python walks *up* the inheritance chain, finds it on `Animal`, and calls `Animal.__init__` for you via the automatic `__init__` lookup.
+
+The lookup rule is precise: for `obj.attr`, Python searches the **method resolution order** (MRO) of `type(obj)` in order, and stops at the first match. For a single-inheritance chain the MRO is just a straight line:
+
+```python
+>>> Dog.__mro__
+(<class 'Dog'>, <class 'Animal'>, <class 'object'>)
+```
+
+Every class ultimately inherits from `object` — even if you don't write it — which is why every instance has `__repr__`, `__eq__`, `__hash__`, and friends whether you defined them or not.
+
+**Overriding** is just defining the same name on the child. `Dog.speak` shadows `Animal.speak` for `Dog` instances. **Extending** is calling back to the parent's version from the override, using `super()`:
+
+```python
+class LoudDog(Dog):
+    def speak(self) -> str:
+        return super().speak().upper()
+```
+
+`super().speak()` means "find `speak` starting from *after* `LoudDog` in the MRO, and call it." That is a crucial distinction we'll sharpen in Section 4: `super()` does **not** mean "my parent class" — it means "the next class in the MRO." For single inheritance the two are the same, and that coincidence is why most people conflate them. The moment a second parent enters, the coincidence breaks.
+
+`super()` with no arguments is magic in a small, useful way: the compiler injects `__class__` and `self` into its call, so inside a method `super()` knows both which class it's being called from and which instance to operate on. Outside a method you have to spell it explicitly: `super(LoudDog, self).speak()`.
+
+> **Note:** Calling `Animal.speak(self)` also works and is sometimes seen in older code, but it bypasses the MRO — which means it breaks as soon as someone uses your class with multiple inheritance. Use `super()`, not the parent class by name.
+
+One subtlety worth mentioning early: `__init__` is a regular method, not a constructor in the C++ sense. The parent's `__init__` does *not* run automatically when a subclass defines its own. If you override `__init__` and still want the parent's initialization to happen, you have to call it yourself:
+
+```python
+class Dog(Animal):
+    def __init__(self, name: str, breed: str) -> None:
+        super().__init__(name)       # runs Animal.__init__
+        self.breed = breed
+```
+
+Forget the `super().__init__` call and `self.name` is never set. This pattern generalizes badly to multiple inheritance, which is why Section 4 introduces a stricter form — `super().__init__(*args, **kwargs)` — that composes cleanly.

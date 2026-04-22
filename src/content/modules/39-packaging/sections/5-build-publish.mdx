@@ -1,0 +1,79 @@
+---
+kind: section
+title: "Building and publishing"
+order: 5
+moduleSlug: "39-packaging"
+---
+
+You have a source tree, a `pyproject.toml`, and working code. To share it, you need to produce *distribution artifacts* — the files PyPI actually serves to users — and then upload them. Two tools: `build` and `twine`.
+
+**Building.** The `build` package is a frontend that invokes your configured build backend in a clean isolated environment:
+
+```bash
+python -m build
+```
+
+Run from your project root, this reads `pyproject.toml`, sees that `[build-system]` requires (say) `hatchling`, spins up an isolated build environment, installs `hatchling`, asks it to package your source, and drops the resulting artifacts into `dist/`:
+
+```
+dist/
+    mytool-0.3.2-py3-none-any.whl
+    mytool-0.3.2.tar.gz
+```
+
+Two files, two formats. The `.whl` is a **wheel** — a ZIP archive with a specific directory layout that installers can unpack straight into `site-packages`. Wheels are the fast install path: no build step, no compilation, just extract files and drop them in place. The filename encodes compatibility: `mytool-0.3.2-py3-none-any.whl` means "any Python 3, any ABI, any platform" — a pure Python wheel that works everywhere. Packages with C extensions produce per-platform wheels like `numpy-1.26.0-cp312-cp312-manylinux_2_17_x86_64.whl`, one for each supported platform-ABI combination.
+
+The `.tar.gz` is the **source distribution** (sdist). It's your source tree, packaged up, including the `pyproject.toml` and whatever else your backend decided to include. An installer that can't find a compatible wheel will download the sdist, read its build config, install the build dependencies, invoke the backend, and build a wheel locally — then install that. Sdists are the fallback and the universal format; wheels are the fast path.
+
+**Publishing.** Once you have `dist/*.whl` and `dist/*.tar.gz`, you upload them to PyPI with `twine`:
+
+```bash
+python -m twine upload dist/*
+```
+
+`twine` prompts for credentials (or reads them from `~/.pypirc` or keyring or an environment variable), uploads the files to PyPI, and PyPI stores them under your package name and version. From that point on, `pip install mytool` works globally for anyone.
+
+Crucial habit: upload to **TestPyPI** first. TestPyPI is a separate PyPI-compatible index at `test.pypi.org` intended for testing the upload flow without pushing to the real index:
+
+```bash
+python -m twine upload --repository testpypi dist/*
+pip install --index-url https://test.pypi.org/simple/ mytool
+```
+
+This lets you verify the artifacts were built correctly, the metadata renders properly on the PyPI page, and the install actually works end-to-end, *before* you commit to a real PyPI version — which you cannot take back. PyPI's policy is that a version number, once published, cannot be reused even if you delete the release. If you publish `0.1.0` and discover it's broken, you fix it and publish `0.1.1`. You cannot re-publish `0.1.0`.
+
+This makes version bumping load-bearing.
+
+**Version bumping.** `version = "0.3.2"` lives in `pyproject.toml`. You change it, you rebuild, you re-upload. For anything more than a tiny project you'll want automation — manually editing version strings across a `pyproject.toml`, a `__version__` attribute, maybe a changelog, gets tedious and error-prone. Tools that do this:
+
+- **`bump2version`** / **`bump-my-version`** — CLI that edits version strings in configured files and optionally tags the commit.
+- **`hatch version patch`** — if you're using `hatchling`, `hatch` can manage versions.
+- **`setuptools-scm`** — derives the version from your git tags, so `git tag v0.3.2` *is* the version bump. No file edit needed.
+
+There is no single right answer. `setuptools-scm` style (git-tag-driven) is the most common for projects that care about clean commit history; manual edits with `bump-my-version` is common when you want a human in the loop. Pick one and stick with it.
+
+> **Note:** Do not hand-roll wheel building. The legacy `python setup.py sdist bdist_wheel` command still technically runs but is deprecated, and `distutils` (which it relied on) was removed in Python 3.12. `python -m build` is the current standard; it's a tiny wrapper that does the right thing, and it works for every PEP 517-compliant backend.
+
+<details>
+<summary>Click to expand: what's in a wheel, really?</summary>
+
+A wheel is a ZIP file with a specific structure. Peek inside one:
+
+```
+mytool-0.3.2-py3-none-any.whl
+├── mytool/
+│   ├── __init__.py
+│   └── cli.py
+└── mytool-0.3.2.dist-info/
+    ├── METADATA          # your pyproject [project] table, formatted
+    ├── WHEEL             # format version, build tool info
+    ├── entry_points.txt  # your [project.scripts] etc
+    ├── RECORD            # list of installed files with hashes
+    └── licenses/         # optional
+```
+
+The top-level `mytool/` directory is your actual code, unpacked straight into `site-packages/`. The `.dist-info/` directory is metadata that installers use to track what was installed and to wire up entry points (the CLI shims). `RECORD` is what `pip uninstall` reads to know which files to remove.
+
+Installation is therefore almost trivial: unzip the wheel into `site-packages/`, then read `entry_points.txt` to create the script shims in `bin/`. That's why wheel installs are so fast — there's no compilation, no configuration, no `setup.py` execution. Just file copies.
+
+</details>

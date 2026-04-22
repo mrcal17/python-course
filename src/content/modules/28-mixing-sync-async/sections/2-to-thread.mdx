@@ -1,0 +1,49 @@
+---
+kind: section
+title: "Running blocking code from async"
+order: 2
+moduleSlug: "28-mixing-sync-async"
+---
+
+You are inside an async function. You need to call something that blocks — a synchronous database driver, a third-party HTTP client that never went async, `hashlib.pbkdf2_hmac` on a large input, `os.stat` on a slow network mount. Blocking it inline freezes the event loop. What you want is: "run this on a worker thread, and give me an awaitable that completes when the thread finishes." That is exactly what `asyncio.to_thread` does.
+
+```python
+import asyncio
+import time
+
+def fetch_blocking(url: str) -> str:
+    time.sleep(0.5)            # pretend this is a blocking HTTP call
+    return f"body of {url}"
+
+async def main():
+    body = await asyncio.to_thread(fetch_blocking, "https://example.com")
+    print(body)
+
+asyncio.run(main())
+```
+
+`asyncio.to_thread(fn, *args, **kwargs)` submits `fn(*args, **kwargs)` to the event loop's default thread pool and returns a coroutine that resolves to the return value. The event loop is free to run other tasks while the thread is working.
+
+This is the right tool when:
+
+- You are calling **blocking I/O** (network sockets in a sync library, disk reads on slow storage, subprocess waits).
+- The call is **short-lived or infrequent** relative to the thread pool's capacity.
+- You do not need cross-call coordination — each call stands alone.
+
+It is the **wrong** tool when:
+
+- The work is **CPU-bound**. Python's GIL means multiple CPU-bound threads serialize on the interpreter. `to_thread` on `sha256` of a 4 GB file will make your handler non-blocking *and* make the whole program slower because the GIL pings between threads. For CPU-bound work, use a process pool via `loop.run_in_executor(ProcessPoolExecutor(), fn, ...)` — covered next section.
+- You have **thousands of concurrent blocking calls**. `to_thread` uses the default `ThreadPoolExecutor`, which has a finite size (since 3.8, `min(32, os.cpu_count() + 4)`). A hundred thousand simultaneous `to_thread` calls queue up behind 32 threads; your "concurrent" async becomes sequential in practice.
+
+> **Note:** `asyncio.to_thread` arrived in Python 3.9. It is the modern, ergonomic wrapper around `loop.run_in_executor(None, functools.partial(fn, *args, **kwargs))`. Older code and code that wants to pass a specific executor still uses `run_in_executor` directly — that's the next section.
+
+A useful shape to remember:
+
+```python
+# Inside async code, to call a blocking function non-blockingly:
+result = await asyncio.to_thread(blocking_fn, arg1, arg2, kw=3)
+```
+
+Read that line aloud: "await-to-thread-blocking-function." That's the mantra. Every time you notice an async function doing something that might block, that is the line you reach for.
+
+> **Aside:** `to_thread` does not make the blocking function fast. It makes your event loop not-blocked. The thread still takes the full wall-clock time; other tasks just get to run alongside it.

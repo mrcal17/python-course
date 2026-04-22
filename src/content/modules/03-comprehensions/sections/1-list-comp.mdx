@@ -1,0 +1,75 @@
+---
+kind: section
+title: "List comprehensions"
+order: 1
+moduleSlug: "03-comprehensions"
+---
+
+A list comprehension is three parts: an output expression, one or more `for` clauses, and zero or more `if` clauses. Written out, the canonical form is:
+
+```python
+[output for item in iterable if condition]
+```
+
+Read that left-to-right and it says exactly what it does: "give me `output`, for each `item` in `iterable`, where `condition` holds." The compiler transforms it into roughly this:
+
+```python
+result = []
+for item in iterable:
+    if condition:
+        result.append(output)
+```
+
+That's it. Every list comprehension desugars to a for-loop with an append, and the compiler does one small optimization you couldn't easily reproduce: inside a comprehension, `append` is resolved once, not on every iteration. The comprehension is marginally faster than the hand-written loop — but speed is not why you use them. You use them because the expression form *is the idea*, and the loop form is a three-line implementation of the idea.
+
+```python
+>>> squares = [x * x for x in range(6)]
+>>> squares
+[0, 1, 4, 9, 16, 25]
+
+>>> evens = [x for x in range(10) if x % 2 == 0]
+>>> evens
+[0, 2, 4, 6, 8]
+```
+
+Both forms compose: `[x * x for x in range(10) if x % 2 == 0]` gives `[0, 4, 16, 36, 64]`, filtering then transforming in the order they appear.
+
+The loop variable is **scoped to the comprehension**. This is new since Python 3 (in Python 2 the variable leaked into the enclosing scope — a well-known surprise):
+
+```python
+>>> [x for x in range(5)]
+[0, 1, 2, 3, 4]
+>>> x
+NameError: name 'x' is not defined
+```
+
+That isolation is load-bearing. A comprehension has no side effects on its surroundings, which is part of what lets you drop one into any expression context without reasoning about interference.
+
+Multiple `for` clauses express nested iteration. The leftmost clause is the outer loop:
+
+```python
+>>> [(x, y) for x in range(3) for y in range(3) if x != y]
+[(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)]
+```
+
+Desugared:
+
+```python
+result = []
+for x in range(3):
+    for y in range(3):
+        if x != y:
+            result.append((x, y))
+```
+
+A later `for` clause can use variables from an earlier one — which is how you flatten a list of lists:
+
+```python
+>>> matrix = [[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+>>> [cell for row in matrix for cell in row]
+[1, 2, 3, 4, 5, 6, 7, 8, 9]
+```
+
+Read as: "give me `cell`, for each `row` in `matrix`, for each `cell` in `row`." The order matches the nested-loop reading. If you get it backwards and write `[cell for cell in row for row in matrix]`, Python will (correctly) complain that `row` is not defined — the leftmost `for` is always the outermost loop, and later clauses see earlier variables, not the other way around.
+
+> **Note:** A comprehension that builds a nested structure — a list of lists — puts the inner comprehension in the output expression, not in a second `for` clause: `[[cell * 2 for cell in row] for row in matrix]`. Flattening uses two `for`s; mapping per-row uses a nested comprehension. Confusing these is the single most common list-comp bug.

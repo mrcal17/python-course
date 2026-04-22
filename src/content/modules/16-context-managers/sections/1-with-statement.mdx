@@ -1,0 +1,79 @@
+---
+kind: section
+title: "The with statement"
+order: 1
+moduleSlug: "16-context-managers"
+---
+
+The `with` statement is surface syntax for a specific sequence of calls. Written out in full, this:
+
+```python
+with open("data.txt") as f:
+    process(f)
+```
+
+...expands to roughly this:
+
+```python
+_mgr = open("data.txt")
+f = _mgr.__enter__()
+try:
+    process(f)
+finally:
+    _mgr.__exit__(*sys.exc_info() if an exception is in flight else (None, None, None))
+```
+
+Three things to notice. First, `with expr as name` binds `name` to whatever `__enter__` returns — not to the context manager itself. Often the manager returns `self` (a file returns its own file object), but it does not have to. Second, the `as name` clause is optional — you can write `with lock:` if you don't need a handle to anything. Third, `__exit__` is called *on every exit path*: normal completion, `return`, `break`, `continue`, and any exception propagating out of the body. That guarantee is the whole point.
+
+Here is the same idea with a file:
+
+```python
+with open("data.txt") as f:
+    for line in f:
+        process(line)
+# f.close() has already run — guaranteed.
+```
+
+The file is closed when control leaves the block, whether the loop ran to completion, `process(line)` raised, or the function containing this code hit `return` in the middle of the loop. No `finally` in sight. No forgetting.
+
+Compare with the `try` / `finally` version:
+
+```python
+f = open("data.txt")
+try:
+    for line in f:
+        process(line)
+finally:
+    f.close()
+```
+
+It does the same thing. It's five lines instead of three, setup and teardown are split, and — more importantly — if you have *three* resources to manage, you get three nested `try` / `finally` layers:
+
+```python
+conn = db.connect()
+try:
+    tx = conn.begin_transaction()
+    try:
+        f = open("log.txt", "a")
+        try:
+            do_work(conn, tx, f)
+        finally:
+            f.close()
+    finally:
+        tx.commit_or_rollback()
+finally:
+    conn.close()
+```
+
+That's the "nested resource management hell" `with` is designed to eliminate. The same logic with context managers collapses to:
+
+```python
+with db.connect() as conn, conn.begin_transaction() as tx, open("log.txt", "a") as f:
+    do_work(conn, tx, f)
+```
+
+One statement, three guaranteed cleanups, unwound in reverse on the way out. We'll look at the multi-manager syntax properly in section 4.
+
+The other forgotten-`finally` failure mode is subtle: you write the `try` but your teardown code itself can raise, and now the original exception gets masked. `with` also shields you from this — `__exit__` runs inside Python's own exception-handling machinery, and exceptions it raises are properly chained via `__context__` instead of silently swallowing the original. You get this correctness for free.
+
+> **Note:** `with` is not limited to resources. Any "set something up, tear it down when the block ends" situation is fair game: temporary changes to working directory, redirected stdout, mocked functions during a test, a monkey-patched config value, a timer that records how long the block took. Once you start seeing the pattern, you'll notice it was already everywhere.

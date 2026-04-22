@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Pitfalls"
+order: 7
+moduleSlug: "46-dataset-dataloader"
+---
+
+Most data-loading bugs are quiet. They don't crash; they change throughput by 5x, or silently shuffle your labels, or make your loss look fine on the first batch and diverge on the thousandth. Three pitfalls catch even experienced PyTorch users, and all three are worth learning to recognize on sight.
+
+**1. Non-picklable state in `__getitem__`.** When `num_workers>0`, your dataset object is pickled and shipped to each worker process. Anything in `self` that can't be pickled — an open file handle, a database connection, a compiled regex cache, a CUDA tensor — will crash the worker at spawn time, or worse, silently work with one worker and deadlock with two. The fix is lazy initialization: open the file in `__getitem__` (or in a `_lazy_init` helper that `__getitem__` calls once per worker), not in `__init__`.
+
+```python
+# BAD — open file in __init__ gets pickled per-worker
+class Bad(Dataset):
+    def __init__(self, path):
+        self.f = open(path, "rb")  # not picklable
+
+# GOOD — open lazily on first __getitem__ call
+class Good(Dataset):
+    def __init__(self, path):
+        self.path = path
+        self._f = None
+    def _ensure_open(self):
+        if self._f is None:
+            self._f = open(self.path, "rb")
+    def __getitem__(self, i):
+        self._ensure_open()
+        ...
+```
+
+**2. CUDA in workers.** The `fork` start method (Linux default) duplicates CUDA's internal state into each worker, and CUDA doesn't support that — you get a "cannot re-initialize CUDA in forked subprocess" error, or on older versions of PyTorch, silent corruption. Rule: *do not touch CUDA in `__getitem__` or `collate_fn`*. Keep tensors on CPU in the dataset; move to GPU in the training loop via `.to("cuda")`. If you must use CUDA in workers (rare), switch the start method to `spawn` via `torch.multiprocessing.set_start_method("spawn", force=True)` before creating the DataLoader — at the cost of slower worker startup.
+
+**3. Shuffled sampler + sequential assumption.** You shuffle your training data, then write a callback that reads `batch_idx` and assumes it corresponds to the dataset's original order — for logging, for curriculum tracking, for anything that couples batch order to sample identity. The bug is silent: loss curves look normal, validation metrics look normal, but your "sample 0" logs are actually random samples 0 from each batch. The fix is to pass the actual sample indices through `__getitem__`:
+
+```python
+class IndexedDataset(Dataset):
+    def __init__(self, base):
+        self.base = base
+    def __len__(self):
+        return len(self.base)
+    def __getitem__(self, i):
+        x, y = self.base[i]
+        return x, y, i  # carry the index along
+```
+
+Now your training loop gets `(x_batch, y_batch, idx_batch)` and you always know which samples were in the batch, regardless of sampler order.
+
+> **Note:** A related but different gotcha: if your dataset uses Python's `random` module for augmentation, each worker will inherit the same seed from the main process and produce identical "random" augmentations. Use `torch.utils.data.get_worker_info().seed` inside a `worker_init_fn` to reseed per-worker, or use `torch.rand*` which PyTorch seeds correctly per-worker automatically.
+
+<details>
+<summary>Click to expand: the `worker_init_fn` pattern</summary>
+
+`DataLoader(..., worker_init_fn=fn)` calls `fn(worker_id)` inside each worker right after it starts and before any batches are fetched. The canonical use is reseeding libraries that don't know about PyTorch's worker seeding:
+
+```python
+import random, numpy as np, torch
+
+def worker_init(worker_id: int) -> None:
+    info = torch.utils.data.get_worker_info()
+    seed = info.seed % (2**32)
+    random.seed(seed)
+    np.random.seed(seed)
+```
+
+Without this, every worker runs `random.seed()` with the same value (inherited from fork), and your "random" crops or horizontal flips are identical across workers.
+
+</details>

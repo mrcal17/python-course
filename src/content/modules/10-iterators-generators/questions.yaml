@@ -1,0 +1,446 @@
+- id: q01
+  type: mcq
+  question: "What does Python's `for x in thing:` loop actually do under the hood?"
+  choices:
+    - "Calls `thing[0]`, `thing[1]`, `thing[2]`, ... until `IndexError`."
+    - "Calls `iter(thing)` to get an iterator, then repeatedly calls `next()` on it and catches `StopIteration` to end the loop."
+    - "Walks every attribute of `thing` that starts with `_item`."
+    - "Calls `thing.forEach(lambda x: ...)`."
+  answer: 1
+  explanation: "A `for` loop desugars to: grab an iterator with `iter(thing)`, loop calling `next()`, stop cleanly when `StopIteration` is raised. The integer-index fallback (option A) only kicks in for objects that have `__getitem__` but no `__iter__`, and it's a legacy path."
+  section: "1-iterator-protocol"
+  sectionTitle: "The iterator protocol"
+
+- id: q02
+  type: mcq
+  question: "Which statement correctly distinguishes an iterable from an iterator?"
+  choices:
+    - "They're synonyms in Python — any object that supports `for` is both."
+    - "An iterable has `__iter__` that returns a (typically fresh) iterator; an iterator has both `__iter__` (returning `self`) and `__next__`, and is consumed as you walk it."
+    - "An iterator is what you get from `list(...)`; an iterable is what you get from `tuple(...)`."
+    - "An iterable stores values; an iterator stores keys."
+  answer: 1
+  explanation: "The protocol split: iterables know how to *start* iteration (`__iter__` gives you a new iterator), iterators *are* the in-progress iteration (they have `__next__` and remember position). A list is iterable but not an iterator; `iter(list)` is an iterator."
+  section: "2-iterable-vs-iterator"
+  sectionTitle: "Iterable vs iterator"
+
+- id: q03
+  type: mcq
+  question: "A function contains `yield` somewhere in its body. What does calling the function do?"
+  choices:
+    - "Runs the body eagerly and returns the last yielded value."
+    - "Returns a generator object without executing the body; execution begins only when you call `next()` or iterate."
+    - "Raises `SyntaxError` — `yield` requires a `def generator` declaration."
+    - "Returns a list of all the values the body will yield."
+  answer: 1
+  explanation: "Any `def` containing a `yield` becomes a generator function. Calling it constructs a generator object with the body paused at the top. Each `next()` call resumes execution until the next `yield`, then pauses again. The body does not run at call time."
+  section: "3-generator-functions"
+  sectionTitle: "Generator functions (yield)"
+
+- id: q04
+  type: mcq
+  question: "Which is the most memory-efficient way to sum the squares of 10 million numbers from `range`?"
+  choices:
+    - "`sum([x*x for x in range(10_000_000)])`"
+    - "`sum(x*x for x in range(10_000_000))`"
+    - "`sum(list(x*x for x in range(10_000_000)))`"
+    - "All three use the same memory."
+  answer: 1
+  explanation: "Option B is a generator expression — no intermediate list is materialized, so memory is O(1). Options A and C both build a full list of 10 million squares in memory before summing. Note the paren-elision: when a genexp is the sole argument to a call, the extra parens are optional."
+  section: "4-generator-expressions"
+  sectionTitle: "Generator expressions"
+
+- id: q05
+  type: mcq
+  question: "Inside a generator, `yield from sub` differs from `for x in sub: yield x` in what way?"
+  choices:
+    - "No difference — they're exact syntactic sugar for each other."
+    - "`yield from` also forwards `.send()`, `.throw()`, and `.close()` calls to the subgenerator, and captures the subgenerator's return value as the value of the `yield from` expression."
+    - "`yield from` is faster because it copies the subgenerator's entire output into a list first."
+    - "`yield from` only works on lists; `for x in sub: yield x` works on any iterable."
+  answer: 1
+  explanation: "For plain value production they're interchangeable. `yield from` additionally sets up full delegation: sent values, thrown exceptions, and close requests flow through, and the subgenerator's `return` value becomes the `yield from` expression value. That's PEP 380's motivation — composing coroutines cleanly."
+  section: "5-yield-from"
+  sectionTitle: "yield from"
+
+- id: q06
+  type: mcq
+  question: "You want to group a list of records by their `department` field using `itertools.groupby`. What must you do first?"
+  choices:
+    - "Nothing — `groupby` handles unsorted input automatically."
+    - "Sort the records by `department` first; `groupby` only groups *consecutive* equal keys."
+    - "Convert the records into a dictionary keyed by `department`."
+    - "Call `itertools.unique` on the list first."
+  answer: 1
+  explanation: "`groupby` yields one group per *run* of equal keys. If `hr, eng, hr, eng` appears in that order, you get four groups, not two. Sort by the same key you'll pass to `groupby` (or otherwise guarantee consecutive equal keys) before calling it."
+  section: "6-itertools-tour"
+  sectionTitle: "A tour of itertools"
+
+- id: q07
+  type: mcq
+  question: "Which of these is a safe way to consume `itertools.count()` (which is infinite)?"
+  choices:
+    - "`list(count())`"
+    - "`for x in count(): print(x)` without a break"
+    - "`list(islice(count(), 10))` or `list(takewhile(lambda x: x < 100, count()))`"
+    - "`sum(count())`"
+  answer: 2
+  explanation: "Infinite iterators are fine as long as you bound their consumption. `islice` bounds by count; `takewhile` bounds by predicate. Options A, B, and D all try to consume everything and will hang (then `MemoryError` or OOM)."
+  section: "7-infinite-generators"
+  sectionTitle: "Infinite generators"
+
+- id: q08
+  type: mcq
+  question: "When you create a fresh generator `g = my_gen()`, why does the first interaction with it have to be `next(g)` rather than `g.send(value)`?"
+  choices:
+    - "`send` is not allowed on generator objects — only classes with `__send__`."
+    - "A fresh generator is paused before its first line, so there's no live `yield` expression to receive the sent value. `send` on an un-primed generator raises `TypeError`."
+    - "`send` always returns `None` on the first call regardless of input."
+    - "The first `send` is silently dropped; it's a historical quirk."
+  answer: 1
+  explanation: "`send(v)` delivers `v` as the value of the currently-paused `yield` expression. Before any `next()` call, the generator hasn't executed yet and no `yield` is paused — so there's nowhere for the value to go. Python raises `TypeError: can't send non-None value to a just-started generator`. A plain `next()` (equivalent to `send(None)`) is needed to prime it."
+  section: "8-send-throw-close"
+  sectionTitle: "Advanced: send, throw, close"
+
+- id: q09
+  type: mcq
+  question: "A list comprehension `[x*x for x in xs]` and a generator expression `(x*x for x in xs)` differ most fundamentally in what way?"
+  choices:
+    - "The list comp is lazy; the genexp is eager."
+    - "The list comp builds the full list in memory at the moment of the expression; the genexp produces a lazy iterator that yields values on demand and can only be walked once."
+    - "The genexp cannot be used with `sum`, `min`, or `max`."
+    - "The list comp can be infinite; the genexp cannot."
+  answer: 1
+  explanation: "List comprehensions are eager and produce a concrete list you can iterate repeatedly. Generator expressions are lazy and one-shot: no value exists until the consumer pulls it, and once exhausted the genexp stays exhausted. Use a genexp when a reducer or single-pass consumer is the next step, a list comp when you need a list."
+  section: "4-generator-expressions"
+  sectionTitle: "Generator expressions"
+
+- id: q10
+  type: mcq
+  question: "You iterate over an iterator `it = iter([1, 2, 3])` with `list(it)`, then call `list(it)` again. What does the second call return?"
+  choices:
+    - "`[1, 2, 3]` — iterators reset after being exhausted."
+    - "`[]` — iterators are one-shot; once exhausted, they stay exhausted."
+    - "It raises `StopIteration` at the top level."
+    - "It raises `ValueError: iterator exhausted`."
+  answer: 1
+  explanation: "Iterators have a single forward position. After `list(it)` drains all values, subsequent `next()` calls raise `StopIteration` immediately, which `list` catches and returns `[]`. To iterate again, call `iter(original_iterable)` for a fresh iterator — which is why distinguishing iterable from iterator matters in practice."
+  section: "2-iterable-vs-iterator"
+  sectionTitle: "Iterable vs iterator"
+
+- id: q11
+  type: predict-output
+  code: |
+    def gen():
+        print("start")
+        yield 1
+        print("middle")
+        yield 2
+        print("end")
+
+    g = gen()
+    print("before next")
+    print(next(g))
+    print(next(g))
+  accepted:
+    - "before next\nstart\n1\nmiddle\n2"
+    - "before next\nstart\n1\nmiddle\n2\n"
+  explanation: "Calling `gen()` does NOT run the body — `start` does not print yet. Only the first `next(g)` begins execution: `start` prints, then `yield 1` pauses and returns 1. The second `next(g)` resumes, `middle` prints, and `yield 2` pauses and returns 2. `end` never prints because there was no third `next` call."
+  section: "3-generator-functions"
+  sectionTitle: "Generator functions (yield)"
+
+- id: q12
+  type: predict-output
+  code: |
+    from itertools import islice, count
+    it = count(10, 3)
+    print(list(islice(it, 4)))
+    print(next(it))
+  accepted:
+    - "[10, 13, 16, 19]\n22"
+    - "[10, 13, 16, 19]\n22\n"
+  explanation: "`count(10, 3)` produces 10, 13, 16, 19, 22, 25, .... `islice(it, 4)` consumes the first four values from the same iterator `it`. Since `islice` shares the iterator, the next `next(it)` continues from where `islice` left off — which is 22."
+  section: "7-infinite-generators"
+  sectionTitle: "Infinite generators"
+
+- id: q13
+  type: predict-output
+  code: |
+    xs = [1, 2, 3]
+    g = (x * 10 for x in xs)
+    xs.append(4)
+    print(list(g))
+  accepted:
+    - "[10, 20, 30, 40]"
+    - "[10, 20, 30, 40]\n"
+  explanation: "A generator expression captures the iterable by reference, not by value — it stores `xs`, not a snapshot. The `for x in xs` loop inside the genexp only runs when the genexp is consumed (the `list(g)` call), at which point `xs` has four elements. This is laziness biting: what the genexp sees depends on when it runs, not when it's defined."
+  section: "4-generator-expressions"
+  sectionTitle: "Generator expressions"
+
+- id: q14
+  type: predict-output
+  code: |
+    def outer():
+        yield from inner()
+        yield "after"
+
+    def inner():
+        yield "a"
+        yield "b"
+
+    print(list(outer()))
+  accepted:
+    - "['a', 'b', 'after']"
+    - "['a', 'b', 'after']\n"
+  explanation: "`yield from inner()` delegates to `inner`, so `outer` yields everything `inner` yields in order: `'a'`, `'b'`. Control then returns to `outer`, which yields `'after'`. The final list is `['a', 'b', 'after']`."
+  section: "5-yield-from"
+  sectionTitle: "yield from"
+
+- id: q15
+  type: predict-output
+  code: |
+    from itertools import groupby
+    data = [("a", 1), ("a", 2), ("b", 3), ("a", 4)]
+    result = {k: list(v) for k, v in groupby(data, key=lambda t: t[0])}
+    print(result)
+  accepted:
+    - "{'a': [('a', 4)], 'b': [('b', 3)]}"
+    - "{'a': [('a', 4)], 'b': [('b', 3)]}\n"
+  explanation: "`groupby` groups only *consecutive* equal keys. The data has three runs: `[a, a]`, `[b]`, `[a]` — so three groups are yielded: `('a', ...)`, `('b', ...)`, `('a', ...)`. When building the dict, the second `'a'` key overwrites the first, leaving only the final `a` group. The input needed to be sorted by key first for the 'all a's together' result most people expect."
+  section: "6-itertools-tour"
+  sectionTitle: "A tour of itertools"
+
+- id: q16
+  type: predict-output
+  code: |
+    def gen():
+        yield 1
+        yield 2
+        yield 3
+
+    it = gen()
+    print(next(it))
+    for x in it:
+        print(x)
+        break
+    for x in it:
+        print(x)
+  accepted:
+    - "1\n2\n3"
+    - "1\n2\n3\n"
+  explanation: "The first `next(it)` yields 1. The first `for` loop resumes iteration, prints 2, and breaks — but the iterator is NOT reset; it remembers it stopped after 2. The second `for` loop keeps going on the same iterator and prints 3. Then `StopIteration` ends the loop. Key point: iterators carry their position across *any* number of consumers as long as you hold onto the same iterator."
+  section: "2-iterable-vs-iterator"
+  sectionTitle: "Iterable vs iterator"
+
+- id: q17
+  type: predict-output
+  code: |
+    from itertools import chain, islice
+    def nums():
+        i = 0
+        while True:
+            yield i
+            i += 1
+
+    pipe = (x * x for x in nums() if x % 2 == 0)
+    print(list(islice(pipe, 4)))
+  accepted:
+    - "[0, 4, 16, 36]"
+    - "[0, 4, 16, 36]\n"
+  explanation: "`nums()` is infinite — 0, 1, 2, 3, .... The genexp filters to evens (0, 2, 4, 6, ...) and squares them (0, 4, 16, 36, 64, ...). `islice` takes the first four. The whole pipeline is lazy: only 0..7 from `nums` are ever produced, because `islice` stops asking after the fourth even square is emitted. This is why piping infinite streams through `islice` is safe."
+  section: "7-infinite-generators"
+  sectionTitle: "Infinite generators"
+
+- id: q18
+  type: predict-output
+  code: |
+    def echo():
+        x = yield "ready"
+        while True:
+            x = yield f"got {x}"
+
+    g = echo()
+    print(next(g))
+    print(g.send("hi"))
+    print(g.send("bye"))
+  accepted:
+    - "ready\ngot hi\ngot bye"
+    - "ready\ngot hi\ngot bye\n"
+  explanation: "`next(g)` primes the generator; it runs until `yield \"ready\"`, returning `'ready'`. `g.send(\"hi\")` resumes with `x = \"hi\"`, enters the loop, computes `f\"got {x}\"` and yields `'got hi'`. `g.send(\"bye\")` resumes again with `x = \"bye\"` and yields `'got bye'`. Each `send` delivers a value into the paused `yield` expression."
+  section: "8-send-throw-close"
+  sectionTitle: "Advanced: send, throw, close"
+
+- id: q19
+  type: fix-bug
+  prompt: "`first_even` is supposed to return the first even number in `nums`, or `None` if there isn't one. It raises `AttributeError` instead. Fix it without changing the function signature."
+  starter: |
+    def first_even(nums):
+        evens = (x for x in nums if x % 2 == 0)
+        return evens.first() if evens else None
+  tests: |
+    def test_finds_first_even():
+        assert first_even([1, 3, 4, 6]) == 4
+    def test_returns_none_when_no_evens():
+        assert first_even([1, 3, 5]) is None
+    def test_first_even_in_empty():
+        assert first_even([]) is None
+    def test_works_on_generator_input():
+        def gen():
+            yield 1
+            yield 2
+            yield 4
+        assert first_even(gen()) == 2
+  explanation: "Two bugs. (1) Generators have no `.first()` method — to pull one value, use the built-in `next(evens)`. (2) `if evens` is always `True` on a generator object regardless of whether it will produce any values, so the `else None` branch is unreachable. The idiomatic fix is `next(evens, None)` — the two-arg form of `next` returns the default when the iterator is exhausted, handling both 'no evens' and 'empty input' in one line. Full body: `return next((x for x in nums if x % 2 == 0), None)`."
+  section: "1-iterator-protocol"
+  sectionTitle: "The iterator protocol"
+
+- id: q20
+  type: fix-bug
+  prompt: "`count_and_sum` is supposed to return `(count, sum)` over `nums`. The test for generator input fails — the count comes out right but the sum is 0. Fix it."
+  starter: |
+    def count_and_sum(nums):
+        total = sum(nums)
+        n = sum(1 for _ in nums)
+        return (n, total)
+  tests: |
+    def test_with_list():
+        assert count_and_sum([1, 2, 3, 4]) == (4, 10)
+    def test_with_generator():
+        def gen():
+            yield 1
+            yield 2
+            yield 3
+        assert count_and_sum(gen()) == (3, 6)
+    def test_with_empty():
+        assert count_and_sum([]) == (0, 0)
+  explanation: "A generator is a one-shot iterator. `sum(nums)` walks it to completion; the subsequent `sum(1 for _ in nums)` sees nothing left and returns 0. With a list input the bug is hidden because `sum` calls `iter()` fresh on a re-iterable each time. Fix by materializing once (`nums = list(nums)`) or by walking once explicitly: `n = 0; total = 0; for x in nums: n += 1; total += x`. A third option is `itertools.tee(nums, 2)` but `tee` buffers internally, so for summing it just pushes the materialization cost around."
+  section: "2-iterable-vs-iterator"
+  sectionTitle: "Iterable vs iterator"
+
+- id: q21
+  type: fix-bug
+  prompt: "`chunks(iterable, n)` should yield lists of up to `n` items from `iterable`. It works on lists but hangs forever on generators that go past a few thousand items. Find and fix the bug."
+  starter: |
+    def chunks(iterable, n):
+        items = list(iterable)
+        for i in range(0, len(items), n):
+            yield items[i:i+n]
+  tests: |
+    def test_chunks_exact():
+        assert list(chunks([1, 2, 3, 4], 2)) == [[1, 2], [3, 4]]
+    def test_chunks_leftover():
+        assert list(chunks([1, 2, 3, 4, 5], 2)) == [[1, 2], [3, 4], [5]]
+    def test_chunks_lazy_on_infinite_input():
+        from itertools import count, islice
+        result = list(islice(chunks(count(), 3), 2))
+        assert result == [[0, 1, 2], [3, 4, 5]]
+  explanation: "The starter calls `list(iterable)` which materializes the *entire* input up front. On an infinite generator that never returns. Rewrite to pull incrementally and stop when the input is exhausted: `from itertools import islice`\\n\\n`def chunks(iterable, n):\\n    it = iter(iterable)\\n    while True:\\n        chunk = list(islice(it, n))\\n        if not chunk:\\n            return\\n        yield chunk`. Now each chunk is built lazily, and `islice` on `count()` is safe because the outer consumer controls how many chunks to ask for."
+  section: "7-infinite-generators"
+  sectionTitle: "Infinite generators"
+
+- id: q22
+  type: fix-bug
+  prompt: "`flatten_once` is supposed to flatten one level of nesting: `[[1, 2], [3], [4, 5]]` to `[1, 2, 3, 4, 5]`. It returns the wrong shape. Fix with a one-line body using `itertools`."
+  starter: |
+    from itertools import chain
+
+    def flatten_once(nested):
+        return chain(nested)
+  tests: |
+    def test_flattens_list_of_lists():
+        assert list(flatten_once([[1, 2], [3], [4, 5]])) == [1, 2, 3, 4, 5]
+    def test_flattens_mixed_inner_iterables():
+        assert list(flatten_once([(1,), [2, 3], (4,)])) == [1, 2, 3, 4]
+    def test_empty_inners_ok():
+        assert list(flatten_once([[], [1], [], [2]])) == [1, 2]
+    def test_result_is_iterable_not_list():
+        # Must return an iterator, not a pre-built list.
+        r = flatten_once([[1, 2], [3]])
+        assert iter(r) is r
+  explanation: "`chain(nested)` takes `nested` as a *single* iterable argument and yields its elements — which are the inner lists, not their contents. The fix is `chain.from_iterable(nested)`, which expects one iterable *of iterables* and flattens one layer. (Equivalent star form: `chain(*nested)`, but that materializes the outer iterable into an argument list, which defeats laziness for large inputs. Prefer `chain.from_iterable`.) The last test also rules out materializing to a list — an iterator's `iter(r) is r` is the classic test."
+  section: "6-itertools-tour"
+  sectionTitle: "A tour of itertools"
+
+- id: q23
+  type: refactor
+  prompt: "`read_even_squares` reads lines from a file, parses each to an int, filters to evens, squares them, and returns the first N. The current implementation loads the whole file into memory, then builds three intermediate lists. Refactor to a streaming pipeline using a generator expression (or chained generators) and `itertools.islice`. All tests must pass, and the refactored version must not materialize any list of size O(file)."
+  starter: |
+    def read_even_squares(path, n):
+        with open(path) as f:
+            lines = f.readlines()
+        ints = [int(line) for line in lines]
+        evens = [x for x in ints if x % 2 == 0]
+        squares = [x * x for x in evens]
+        return squares[:n]
+  tests: |
+    import tempfile, os
+    def _write(text):
+        fd, path = tempfile.mkstemp(suffix=".txt", text=True)
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        return path
+    def test_basic():
+        path = _write("1\n2\n3\n4\n5\n6\n")
+        try:
+            assert read_even_squares(path, 2) == [4, 16]
+        finally:
+            os.unlink(path)
+    def test_n_larger_than_matches():
+        path = _write("1\n3\n5\n2\n")
+        try:
+            assert read_even_squares(path, 10) == [4]
+        finally:
+            os.unlink(path)
+    def test_n_zero():
+        path = _write("2\n4\n6\n")
+        try:
+            assert read_even_squares(path, 0) == []
+        finally:
+            os.unlink(path)
+  explanation: "The refactor leans on file-object iteration (lazy, one line at a time) and `islice` for bounding. One clean form:\\n\\n```\\nfrom itertools import islice\\n\\ndef read_even_squares(path, n):\\n    with open(path) as f:\\n        ints = (int(line) for line in f)\\n        evens = (x for x in ints if x % 2 == 0)\\n        squares = (x * x for x in evens)\\n        return list(islice(squares, n))\\n```\\n\\nEvery intermediate is a generator expression, so nothing is built until `list(islice(...))` pulls values. Crucially, the `with` block must stay open while we pull — move the `list(islice(...))` inside the `with` (which this version does). Common mistakes to avoid: (1) returning the `islice` object from outside the `with` — the file would be closed, (2) keeping `readlines()` — instantly defeats streaming, (3) slicing `[:n]` on the final generator — genexps don't support slicing."
+  section: "4-generator-expressions"
+  sectionTitle: "Generator expressions"
+
+- id: q24
+  type: refactor
+  prompt: "`Primes` is a class that produces all primes up to (but not including) `limit`. The class exposes itself as both the iterable and the iterator, which makes nested iteration over the same instance give wrong results. Refactor to use a generator function for `__iter__` so each call to `iter(Primes(...))` produces a fresh, independent iterator. Remove `__next__` and the `_n` field entirely."
+  starter: |
+    class Primes:
+        def __init__(self, limit):
+            self.limit = limit
+            self._n = 2
+
+        def __iter__(self):
+            self._n = 2
+            return self
+
+        def __next__(self):
+            while self._n < self.limit:
+                current = self._n
+                self._n += 1
+                if all(current % d != 0 for d in range(2, int(current ** 0.5) + 1)):
+                    return current
+            raise StopIteration
+  tests: |
+    def test_primes_under_20():
+        assert list(Primes(20)) == [2, 3, 5, 7, 11, 13, 17, 19]
+    def test_primes_empty():
+        assert list(Primes(2)) == []
+    def test_two_independent_iterations_same_instance():
+        p = Primes(15)
+        assert list(p) == list(p)
+    def test_nested_for_loops_over_same_instance():
+        p = Primes(10)
+        pairs = [(a, b) for a in p for b in p if a < b]
+        assert pairs == [(2, 3), (2, 5), (2, 7), (3, 5), (3, 7), (5, 7)]
+  explanation: "The starter makes `Primes` both iterable and iterator — `__iter__` returns `self`. That shares one `_n` field across every consumer, so the nested `for a in p for b in p` test breaks (the inner loop advances `_n`, the outer loop picks up from whatever the inner left behind). The fix is to return a fresh generator each time `__iter__` is called:\\n\\n```\\nclass Primes:\\n    def __init__(self, limit):\\n        self.limit = limit\\n    def __iter__(self):\\n        n = 2\\n        while n < self.limit:\\n            if all(n % d != 0 for d in range(2, int(n ** 0.5) + 1)):\\n                yield n\\n            n += 1\\n```\\n\\nNo `__next__`, no `_n` field, no reset logic — each call to `iter(p)` starts a new generator with its own local `n`. This is the standard fix for 'two loops interfere with each other': separate the iterable (the class) from the iterator (the generator)."
+  section: "3-generator-functions"
+  sectionTitle: "Generator functions (yield)"
+
+- id: q25
+  type: short-answer
+  question: "A senior engineer says: 'in streaming data code, you should prefer generator expressions over list comprehensions by default, even when the input is small.' Argue the case: what two concrete benefits does the generator style give you, and what is the one main cost you accept?"
+  reference: "Benefit 1: memory stays bounded. Each stage of a pipeline (`parse`, `filter`, `transform`) processes one value at a time and passes it to the next; no intermediate list ever exists in full. That's the difference between O(1) and O(n) memory for long inputs, and it's the whole reason you can run a pipeline on a multi-gigabyte file or an unbounded stream. Benefit 2: short-circuiting composition. When the downstream consumer (`next`, `islice`, `any`, `all`, a `break`ing `for` loop) decides it's had enough, the upstream stages simply stop being asked for values — no wasted computation. A list-comprehension pipeline does the full work up front and then discards most of it. Cost: generators are one-shot. Once consumed, they're exhausted; you can't replay them, can't index into them, can't take `len()`, and can't iterate twice. If you need any of those, you either materialize with `list(...)` at the right spot or keep the producing callable around and invoke it again. That trade — giving up random access for laziness — is the whole bargain."
+  explanation: "A full answer should hit: (1) memory is bounded (O(1) per stage rather than O(n) per intermediate), (2) pipelines short-circuit naturally when downstream stops asking, and (3) the cost is one-shot consumption — can't re-iterate, can't index, can't `len`. Credit for mentioning concrete examples (file streaming, infinite generators, `islice` bounding) or the 'capture vs reference' point (genexps close over names, not snapshots). Penalize answers that only say 'generators are lazy' without explaining what laziness buys you or what it costs."
+  section: "4-generator-expressions"
+  sectionTitle: "Generator expressions"

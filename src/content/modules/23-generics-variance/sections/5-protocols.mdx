@@ -1,0 +1,95 @@
+---
+kind: section
+title: "Protocols (structural typing)"
+order: 5
+moduleSlug: "23-generics-variance"
+---
+
+Duck typing is the original Python philosophy: if it has a `__len__`, `len()` works on it — no inheritance required. The problem with duck typing has always been static checking. A type hint like `x: Sized` means "`x` must inherit from `Sized`" — but lots of objects have a `__len__` and *don't* inherit from `collections.abc.Sized`, because their authors never registered them. The nominal type system (inheritance-based) and the duck-typed reality drifted apart.
+
+`typing.Protocol` fixes this. A Protocol is a **structural** type: anything with the right methods and attributes *is* an instance, regardless of inheritance. No registration, no base class, no `.register()` call. Just method shape.
+
+```python
+from typing import Protocol
+
+class SupportsLen(Protocol):
+    def __len__(self) -> int: ...
+```
+
+That's it. Any type with a `__len__(self) -> int` method matches `SupportsLen`. `list`, `str`, `dict`, your custom class with a `__len__` — all pass. No one had to declare "I am Sized." The shape matches; that's enough.
+
+Using it in a function signature:
+
+```python
+def longer[T: SupportsLen](a: T, b: T) -> T:
+    return a if len(a) >= len(b) else b
+
+longer([1, 2, 3], [4, 5])      # OK — both are lists, have __len__
+longer("hello", "hi")           # OK — strs have __len__
+longer({1: "a"}, {2: "b", 3: "c"})  # OK — dicts have __len__
+```
+
+The type checker verifies that the argument types have a `__len__`. No inheritance is asserted.
+
+## Protocols vs ABCs
+
+Python already had a kind of protocol via `collections.abc` — abstract base classes like `Sized`, `Iterable`, `Container`. But ABCs give you *nominal* subtyping: your class has to inherit from the ABC, or it has to be `.register()`'d explicitly. That's fine for classes you control; it fails for classes you don't.
+
+```python
+from collections.abc import Sized
+
+class MyBag:
+    def __len__(self) -> int: return 42
+
+isinstance(MyBag(), Sized)   # True! Because Sized uses __subclasshook__
+```
+
+`Sized` happens to work because its ABC defines a `__subclasshook__` that checks for `__len__`. But most ABCs don't do that. For an ABC you define yourself without a custom hook, `isinstance(obj, MyABC)` is `False` unless you inherit or register.
+
+Protocols sidestep this entirely. Structural matching is the whole point.
+
+## `@runtime_checkable`
+
+By default, Protocols are a static-only concept. `isinstance(x, SupportsLen)` raises `TypeError` — the checker uses the protocol at type-check time, not at runtime. If you want runtime `isinstance` checks to actually work, decorate the protocol:
+
+```python
+from typing import Protocol, runtime_checkable
+
+@runtime_checkable
+class SupportsLen(Protocol):
+    def __len__(self) -> int: ...
+
+isinstance([1, 2], SupportsLen)    # True
+isinstance(42, SupportsLen)         # False
+```
+
+Runtime checking has caveats. It checks for method *presence*, not signature. A class with a `__len__` that returns `str` would still pass `isinstance`, because runtime Python can't verify the return type. For serious validation, either use a type checker (static) or validate the return value yourself after the `isinstance` passes.
+
+Don't `@runtime_checkable` everything by default — it's slightly slower, and for most codebases you don't actually need the isinstance check. Reach for it when you're doing real dispatch on shape at runtime (e.g. "does this object support `.close()` so I should close it?").
+
+## Generic Protocols
+
+Protocols themselves can be generic, letting you express structural constraints that depend on a type parameter:
+
+```python
+class SupportsGetItem[K, V](Protocol):
+    def __getitem__(self, key: K) -> V: ...
+
+def first_value[K, V](container: SupportsGetItem[K, V], key: K) -> V:
+    return container[key]
+```
+
+This is how you write "takes any dict-like object mapping `K` to `V`" without requiring `dict` specifically — `collections.ChainMap`, `defaultdict`, custom mapping classes, they all satisfy it structurally.
+
+> **Aside:** The stdlib is full of small Protocols you'll see in type stubs: `SupportsInt`, `SupportsFloat`, `SupportsAbs[T]`, `SupportsRound`, `Hashable`, `Iterable[T]`, `Awaitable[T]`. Most of `collections.abc` has a `typing.Protocol` analogue or is itself protocol-compatible. When you want to express "something that supports operation X," reach for an existing Protocol before defining your own.
+
+<details>
+<summary>Click to expand: when to use Protocol vs when to use a concrete class</summary>
+
+Use a Protocol when you want to say: "any type with this *shape* is acceptable here." Typical cases: a function that only calls `.close()` on its argument, a class that needs an object it can `len()`, a sort function that only needs `<`.
+
+Use a concrete class when you want to say: "specifically an instance of this type, with its invariants and identity." Typical cases: `def enqueue(job: Job)`, where `Job` is your domain type and you want it to *be* a `Job`, not merely look like one.
+
+Rule of thumb: if you'd be happy with a mock object that has the right methods, use a Protocol. If you genuinely need the real class, don't.
+
+</details>

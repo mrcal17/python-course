@@ -1,0 +1,81 @@
+---
+kind: section
+title: "Cycle detection"
+order: 4
+moduleSlug: "19-graphs"
+---
+
+Detecting whether a graph contains a cycle sounds like one problem. It's two: undirected graphs and directed graphs need different algorithms, because what counts as a cycle is different.
+
+### Undirected graphs: DFS plus parent tracking
+
+In an undirected graph, every edge goes both ways. When you DFS from A to B, the edge A-B is in the adjacency list of *both* nodes. So when you arrive at B and iterate its neighbors, you'll see A sitting there. That isn't a cycle — it's the same edge you just came in on. Naively, you'd flag every undirected edge as a cycle.
+
+The fix is to remember the *parent* — the node you just came from — and ignore it when scanning neighbors:
+
+```python
+def has_cycle_undirected(graph):
+    visited = set()
+    def dfs(node, parent):
+        visited.add(node)
+        for neighbor in graph[node]:
+            if neighbor not in visited:
+                if dfs(neighbor, node):
+                    return True
+            elif neighbor != parent:
+                return True     # found another way to a visited node -> cycle
+        return False
+    for start in graph:
+        if start not in visited:
+            if dfs(start, None):
+                return True
+    return False
+```
+
+The logic: you hit a visited node. If it's your parent, it's the edge you just used — not a cycle. Otherwise you've found a second path to something already in the DFS tree, which means a loop exists.
+
+This relies on every edge being stored symmetrically — `B in graph[A]` and `A in graph[B]`. If storage is directed but you want to treat it as undirected, either add the reverse edges first or augment the adjacency lookup with an undirected view.
+
+The outer loop exists because graphs can be disconnected. Without it you'd only check the connected component containing the first node.
+
+### Directed graphs: WHITE/GRAY/BLACK coloring
+
+Parent tracking doesn't help in directed graphs. A directed edge has a single direction; there's no "came in from" to subtract. And the cycles look different: `A -> B -> A` is a cycle even though `B -> A` and `A -> B` are legitimately different edges.
+
+Instead, use the three-state coloring from the last section. A cycle in a directed graph is exactly a **back edge** — an edge from a node to one of its DFS ancestors. An ancestor is any node still GRAY (in progress).
+
+```python
+WHITE, GRAY, BLACK = 0, 1, 2
+
+def has_cycle_directed(graph):
+    color = {n: WHITE for n in graph}
+    def dfs(node):
+        color[node] = GRAY
+        for neighbor in graph[node]:
+            if color[neighbor] == GRAY:
+                return True            # back edge: cycle
+            if color[neighbor] == WHITE and dfs(neighbor):
+                return True
+        color[node] = BLACK
+        return False
+    for node in graph:
+        if color[node] == WHITE:
+            if dfs(node):
+                return True
+    return False
+```
+
+The rule is short: GRAY-to-GRAY means cycle, GRAY-to-BLACK does not. A BLACK neighbor was fully finished before you got here, which means its entire sub-DFS completed without ever coming back up to you — so it's a cross or forward edge, not a cycle. A GRAY neighbor is currently somewhere above you in the active DFS stack, so the edge closes a loop.
+
+Missing the GRAY/BLACK distinction — using a plain visited set — would wrongly flag perfectly valid DAG edges as cycles. Consider `A -> B, A -> C, B -> C`: here `A -> C` is not a cycle, but when DFS returns from B, `C` is already in the visited set. You need to know whether C is *finished* (BLACK, no cycle) or *still open on the stack* (GRAY, cycle).
+
+### Why cycles matter
+
+Cycles are the thing that separates trees from graphs and separates safe-to-order from unsafe-to-order. A directed acyclic graph (DAG) can be topologically sorted; a graph with a cycle cannot. Dependency resolution on a graph with cycles is fundamentally ambiguous — each of A and B needs the other first. Deadlock detection in operating systems is literally cycle detection on a "who is waiting for whose lock" graph. Import cycles in Python are cycles in the module dependency graph.
+
+<details>
+<summary>Click to expand: does BFS detect cycles?</summary>
+
+Yes, but with extra bookkeeping, and usually less elegantly. For undirected graphs, BFS detects a cycle if you ever reach a node that's already visited via an edge that isn't the one you came in on — the same idea as the DFS parent check. For directed graphs, a plain BFS doesn't separate "still on the current exploration path" from "already finished," so the GRAY/BLACK version needs DFS's natural ancestor-on-stack property. In practice cycle detection is almost always written with DFS.
+
+</details>

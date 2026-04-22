@@ -1,0 +1,71 @@
+---
+kind: section
+title: "Versus map and filter"
+order: 6
+moduleSlug: "03-comprehensions"
+---
+
+Python inherited `map`, `filter`, and `reduce` from its early flirtation with functional programming. Guido has repeatedly said he would have removed all three if he could, and in fact `reduce` was demoted from a built-in in Python 3 and now lives in `functools`. The reason is straightforward: comprehensions and generator expressions do the same jobs, usually more readably, and with better composition.
+
+Compare like with like:
+
+```python
+# map + filter
+result = list(map(lambda x: x * x, filter(lambda x: x > 0, xs)))
+
+# comprehension
+result = [x * x for x in xs if x > 0]
+```
+
+The comprehension reads linearly, left-to-right, in the order an English speaker would describe the operation. The `map`/`filter` version reads *right-to-left*, because you have to mentally evaluate `filter(...)` first, then feed that into `map(...)`, then feed that into `list(...)`. Three nested function calls, two lambdas, and a list conversion — to say "squares of the positives."
+
+Lambdas are the main drag. Python's lambdas can only contain an expression, can't contain statements, can't have type annotations, and have a verbose syntax (`lambda x: ...`) relative to a comprehension's loop variable (`for x in xs`). The moment the body of your `map` argument gets more complicated than `x * x`, you're either writing an increasingly hairy lambda or extracting a `def` — and at that point a comprehension was always the right answer.
+
+**When `map` and `filter` still earn their keep:**
+
+*You already have the function.* If the transformation is a named function (a built-in, a method, something from a library), `map` reads cleanly because there's no lambda noise:
+
+```python
+>>> words = ["hello", "world", "python"]
+>>> list(map(str.upper, words))
+['HELLO', 'WORLD', 'PYTHON']
+
+>>> list(map(int, ["10", "20", "30"]))
+[10, 20, 30]
+```
+
+The comprehension equivalent — `[str.upper(w) for w in words]` or `[w.upper() for w in words]` — is not worse, but it's not clearly better either. Some Python programmers prefer `map(func, iterable)` specifically for this "apply a named function across a sequence" case; it's shorter and the subject is the function, not the loop. Both forms are fine. The rule is simply: once you'd have to write `lambda` to express the transformation, switch to a comprehension.
+
+*You want laziness without the generator expression.* Both `map` and `filter` return iterators in Python 3, so they're lazy by default. `map(f, xs)` and `(f(x) for x in xs)` are nearly equivalent in memory behavior. If you prefer the `map` spelling, use it; the generator expression is equivalent.
+
+**`reduce` is the genuine holdout.** Comprehensions cannot fold a sequence into a single accumulated value — they always produce a collection of the same cardinality as the input (modulo filtering). For genuine fold operations, `functools.reduce` does what no comprehension can:
+
+```python
+>>> from functools import reduce
+>>> reduce(lambda acc, x: acc * x, [1, 2, 3, 4], 1)
+24
+```
+
+That said, most of the time you don't need `reduce` either, because Python gives you the common folds as built-ins:
+
+- `sum(xs)` — fold with `+`
+- `math.prod(xs)` — fold with `*`
+- `min(xs)` / `max(xs)` — fold picking the extremum
+- `any(xs)` / `all(xs)` — fold with `or` / `and` (short-circuiting)
+- `"".join(xs)` — fold strings with concatenation
+
+For these, reach for the named function, not `reduce`. `reduce` is the right tool when you have a genuinely custom binary operation that doesn't have a built-in — and when you do, it's the one case where a `lambda` is idiomatic, because the operation is intrinsically a two-argument function.
+
+```python
+>>> from functools import reduce
+>>> # Chain-apply a list of transforms (custom fold, no built-in).
+>>> transforms = [str.lower, str.strip, lambda s: s.replace(" ", "_")]
+>>> reduce(lambda s, f: f(s), transforms, "  Hello World  ")
+'hello_world'
+```
+
+You can write that as a loop (`for f in transforms: s = f(s)`), and for clarity you probably should. But `reduce` is not *wrong*, and when the fold fits cleanly in one line — especially when there's no built-in alternative — it's legitimate Python.
+
+> **Note:** The shift from `map`/`filter`/`reduce` to comprehensions was also a shift away from gratuitous higher-order functions toward explicit iteration. In languages without list comprehensions (Java pre-streams, older C#), you see `map` and `filter` everywhere because they're the only game in town. In Python, the iteration is already a first-class expression — so you use it directly. The functional versions remain, but as specialists: `map` for "apply named function," `reduce` for "custom fold."
+
+The practical default for Python 3.12: comprehensions and generator expressions first, `map` second (only with a named function), `filter` almost never (the `if` clause of a comprehension is better), `reduce` only for custom folds.

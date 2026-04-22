@@ -1,0 +1,89 @@
+---
+kind: section
+title: "The descriptor protocol"
+order: 3
+moduleSlug: "13-properties-descriptors"
+---
+
+A **descriptor** is any object whose class defines one or more of three dunders: `__get__`, `__set__`, or `__delete__`. When you put an instance of such a class on another class as a class attribute, attribute access on *instances* of that other class gets rerouted through those dunders. That is the entire mechanism. `@property` is one descriptor. `@classmethod` is another. Functions themselves are descriptors (that's how `instance.method` produces a bound method — we'll hit that in section 5).
+
+The signatures:
+
+```python
+class MyDescriptor:
+    def __get__(self, instance, owner):
+        # called on attribute READ:  obj.x
+        # instance is the owning instance, or None if accessed on the class
+        # owner is the class itself
+        ...
+
+    def __set__(self, instance, value):
+        # called on attribute WRITE: obj.x = value
+        ...
+
+    def __delete__(self, instance):
+        # called on del obj.x
+        ...
+```
+
+The descriptor lives on the *class*, not the instance. When Python looks up `obj.x`, it finds `x` on `type(obj)`, notices the class attribute is a descriptor (has `__get__`), and calls `type(obj).__dict__['x'].__get__(obj, type(obj))` instead of just returning the class attribute directly.
+
+### Data vs non-data descriptors
+
+There are two flavors, and the distinction controls attribute-lookup precedence:
+
+- A **data descriptor** defines `__set__` or `__delete__` (usually both together with `__get__`). `@property` is a data descriptor.
+- A **non-data descriptor** defines only `__get__`. Plain functions are non-data descriptors. `@staticmethod` and `@classmethod` are non-data descriptors. `functools.cached_property` is a non-data descriptor.
+
+Why does it matter? Because of the **attribute lookup order**, which is the one rule you really have to commit to memory:
+
+1. **Data descriptor on the class (or a base class).** If one exists, it wins — its `__get__` is called and the instance's `__dict__` is ignored.
+2. **The instance's `__dict__`.** If no data descriptor applies, Python looks in `obj.__dict__` and returns the value if present.
+3. **Non-data descriptor on the class** (or any other class attribute, including non-descriptor ones). Its `__get__` is called if it's a descriptor, or the raw value is returned if not.
+4. If none of the above, Python raises `AttributeError` (possibly after calling `__getattr__` as a last-ditch hook, which we're ignoring here).
+
+Read that sequence twice. The whole point of the data/non-data split is **step 1 vs step 3**: data descriptors outrank the instance dict; non-data descriptors are outranked by it.
+
+This is why `@property` (data descriptor) catches every read and every write — the setter always runs, because no instance `__dict__` entry can shadow it. And it's why `cached_property` (non-data descriptor) caches transparently: on first access, `__get__` runs the expensive computation and *writes the result into the instance's `__dict__` under the same name*. On every subsequent access, step 2 finds the cached value and returns it — the descriptor's `__get__` is never called again. The magic is just "instance dict beats non-data descriptor."
+
+```python
+class Demo:
+    def __get__(self, instance, owner):
+        print("Demo.__get__ called")
+        return 42
+
+class UsesDemo:
+    x = Demo()   # non-data descriptor (only __get__)
+
+>>> u = UsesDemo()
+>>> u.x                         # reads through the descriptor
+Demo.__get__ called
+42
+>>> u.__dict__['x'] = "shadow"  # stuff a value directly into the instance dict
+>>> u.x                         # now the instance dict wins
+'shadow'
+```
+
+Now give `Demo` a `__set__` to make it a data descriptor, and the instance dict no longer wins:
+
+```python
+class DemoData:
+    def __get__(self, instance, owner):
+        print("DemoData.__get__")
+        return 42
+    def __set__(self, instance, value):
+        print(f"DemoData.__set__({value!r})")
+
+class UsesData:
+    x = DemoData()
+
+>>> u = UsesData()
+>>> u.__dict__['x'] = "shadow"
+>>> u.x                         # data descriptor still wins
+DemoData.__get__
+42
+```
+
+> **Note:** When a descriptor is accessed on the *class* rather than an instance (`UsesDemo.x`, not `u.x`), `instance` is `None`. Most descriptors handle this by either returning `self` (so `UsesDemo.x` gives you the descriptor object back, useful for introspection) or doing the same work as the instance case. `@property`'s `__get__` returns the property itself when `instance is None`, which is why `SomeClass.my_prop` gives you a `property` object rather than calling the getter.
+
+The next section builds a descriptor from scratch so you can see all of this in motion.

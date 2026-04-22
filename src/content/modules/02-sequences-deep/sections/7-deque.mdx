@@ -1,0 +1,72 @@
+---
+kind: section
+title: "collections.deque"
+order: 7
+moduleSlug: "02-sequences-deep"
+---
+
+`collections.deque` ("deck") is a double-ended queue — a mutable sequence where `append`, `pop`, `appendleft`, and `popleft` are all O(1). The motivation is straightforward: `list` is great at the right end but bad at the left. `list.append(x)` is amortized O(1); `list.insert(0, x)` is O(n) because every existing element has to shift down one slot. Likewise `list.pop()` is O(1) but `list.pop(0)` is O(n). Whenever your access pattern treats the front of the sequence as first-class — FIFO queues, sliding windows over a stream — a `list` will quietly turn an O(n) algorithm into an O(n²) one.
+
+```python
+>>> from collections import deque
+>>> d = deque([1, 2, 3])
+>>> d.append(4)
+>>> d.appendleft(0)
+>>> d
+deque([0, 1, 2, 3, 4])
+>>> d.pop()
+4
+>>> d.popleft()
+0
+>>> d
+deque([1, 2, 3])
+```
+
+A deque also supports indexed access (`d[0]`, `d[-1]`) and iteration, so for many purposes it's a drop-in for a list. The catch is that indexed access in the *middle* is O(n), not O(1), because a deque is implemented as a doubly-linked list of fixed-size blocks. You trade middle-speed for end-speed; if you need fast random access use a list.
+
+**The `maxlen` argument.** This is the feature that sells deques for a lot of problems. Passing `maxlen=N` creates a bounded deque: when it reaches capacity, further appends push out the opposite end.
+
+```python
+>>> window = deque(maxlen=3)
+>>> for x in [10, 20, 30, 40, 50]:
+...     window.append(x)
+...     print(list(window))
+[10]
+[10, 20]
+[10, 20, 30]
+[20, 30, 40]
+[30, 40, 50]
+```
+
+That's a sliding window in four lines. The "last N items seen" pattern — running averages, rate-limit buckets, tail-of-log buffers, frame-history in animation — is a natural fit. Without `maxlen`, you'd write an `if len(buf) > N: buf.popleft()` after every append and probably forget half the time; with `maxlen`, the deque enforces the invariant for you.
+
+**`rotate`.** Shifts the deque by `n` positions; positive rotates right (last element becomes first), negative rotates left.
+
+```python
+>>> d = deque([1, 2, 3, 4, 5])
+>>> d.rotate(2)
+>>> d
+deque([4, 5, 1, 2, 3])
+>>> d.rotate(-1)
+>>> d
+deque([5, 1, 2, 3, 4])
+```
+
+Useful for round-robin scheduling, Caesar ciphers, anything where a cyclic reorder is the cheapest expression of the operation. Rotation is O(k) in the offset, not O(n) in the length — it just rebinds internal block pointers.
+
+**When deque beats list, concretely.**
+
+- **FIFO queue:** use `deque` and `popleft()`. A `list` with `pop(0)` is O(n) per dequeue and turns a simple BFS into O(n²).
+- **Bounded history:** `deque(maxlen=N)` is the cleanest way to keep the last N of anything.
+- **Undo stacks that also need pruning old entries:** mutate at both ends.
+- **Rolling computations:** combined with `maxlen`, great for running window statistics.
+
+**When list is still the right call.**
+
+- Random access by index, especially middle indices.
+- Slice operations. `deque` doesn't support slicing directly — you'd convert to `list(d)` first.
+- When you need the full set of sequence operations, including slice assignment.
+
+> **Note:** `deque` is a *sequence* in the sense that it supports indexing, iteration, `len`, and membership, but it's not a full `list` replacement. If your code deeply relies on `a[i:j]` slices, using a `deque` will surprise you. The usual pattern is: use a `deque` internally when its O(1) endpoints help, convert to a list at the boundary if the caller wants slicing.
+
+The capstone this module puts you in the shoes of the deque's implementers — you'll build a small fixed-capacity ring buffer with the same overwrite-on-full behavior as `deque(maxlen=N)`, implementing the sequence protocol by hand.

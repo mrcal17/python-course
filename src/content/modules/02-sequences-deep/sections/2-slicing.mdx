@@ -1,0 +1,73 @@
+---
+kind: section
+title: "Slicing and slice objects"
+order: 2
+moduleSlug: "02-sequences-deep"
+---
+
+Slicing looks like syntax sugar, but it's just `__getitem__` taking a different kind of argument. When you write `obj[1:4]`, Python doesn't do anything mysterious; it constructs a `slice(1, 4, None)` object and hands it to `__getitem__`. That's why the `FrenchDeck` in Module 1 got slicing "for free" — passing the slice straight through to the underlying list was all the work.
+
+```python
+>>> s = slice(1, 4)
+>>> s
+slice(1, 4, None)
+>>> s.start, s.stop, s.step
+(1, 4, None)
+>>> "abcdef"[s]
+'bcd'
+```
+
+The triple `(start, stop, step)` is the whole grammar. Most of what feels like slicing folklore falls out of knowing what each one means.
+
+**Start is inclusive, stop is exclusive.** `a[2:5]` yields indices 2, 3, 4. This is the same half-open convention `range(2, 5)` uses, and it has the nice property that the length of the result is `stop - start` (assuming no clipping and step 1), and that `a[:i] + a[i:] == a` for any `i`.
+
+**Any of the three can be `None`, meaning "open."** `None` for start means "from the beginning"; `None` for stop means "until the end"; `None` for step means "default, which is 1." The colon-shorthand form maps to `None`: `a[:]` is `a[slice(None, None, None)]`, which returns a shallow copy.
+
+```python
+>>> a = [10, 20, 30, 40, 50]
+>>> a[:3]
+[10, 20, 30]
+>>> a[2:]
+[30, 40, 50]
+>>> a[:]
+[10, 20, 30, 40, 50]
+>>> a[:] is a
+False
+```
+
+**Negative indices count from the end.** `a[-1]` is the last element, `a[-3:]` is the last three. This works in slices, in individual indexing, everywhere `__getitem__` is called with an int. It's implemented by the sequence: Python doesn't translate negative indices for you, the sequence does (usually by adding `len(self)`). A class you write with `__getitem__` can opt in by handling negatives yourself or by delegating to a built-in sequence that does.
+
+**Out-of-range slice bounds silently clip.** `[1, 2, 3][0:1000]` is `[1, 2, 3]`, not an error. This is the opposite of integer indexing, where `[1, 2, 3][1000]` raises `IndexError`. The asymmetry is intentional: slices are "whatever exists in this range," integer indexing is "fetch me position k."
+
+**On mutable sequences, slicing works in assignment too.** You can assign *into* a slice. The right-hand side must be iterable, but it does not need to be the same length as the slice — the list resizes:
+
+```python
+>>> a = [10, 20, 30, 40, 50]
+>>> a[1:4] = [200, 300]
+>>> a
+[10, 200, 300, 50]
+>>> a[1:1] = [99, 98]       # insert without replacing
+>>> a
+[10, 99, 98, 200, 300, 50]
+>>> del a[2:4]              # deletion via slice
+>>> a
+[10, 99, 300, 50]
+```
+
+Slice assignment is what `a[:] = new_values` is for: it mutates `a` in place, unlike `a = new_values` which rebinds the name. If other names reference the same list, they see the change.
+
+> **Note:** `a[:]` makes a shallow copy when used on the right-hand side but is a full-range slice assignment on the left-hand side. Two very different operations; the context (read vs write) decides. This is one of those Python details that reads clearly once you know it and confuses everyone once before that.
+
+The slice object is a real object and you can store it, pass it around, and reuse it. That's occasionally useful for DSL-ish code:
+
+```python
+>>> HEADER = slice(0, 4)
+>>> BODY = slice(4, None)
+>>> packet = b"\x01\x02\x03\x04HELLO WORLD"
+>>> packet[HEADER]
+b'\x01\x02\x03\x04'
+>>> packet[BODY]
+b'HELLO WORLD'
+```
+
+Your own `__getitem__` can dispatch on `isinstance(key, slice)` if you want to give slices special treatment — say, returning another instance of your class rather than a raw list. We'll see that pattern in the capstone next module.

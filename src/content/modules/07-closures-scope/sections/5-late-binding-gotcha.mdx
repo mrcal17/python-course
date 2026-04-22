@@ -1,0 +1,105 @@
+---
+kind: section
+title: "The late-binding loop-variable gotcha"
+order: 5
+moduleSlug: "07-closures-scope"
+---
+
+Here is one of the most reported surprises in Python:
+
+```python
+funcs = [lambda: i for i in range(3)]
+[f() for f in funcs]
+# [2, 2, 2]
+```
+
+Three lambdas, each "obviously" should return 0, 1, 2. All three return 2. Why?
+
+Because closures capture **names**, not values. Each lambda closes over the same `i` — the loop variable in the enclosing comprehension. The comprehension finishes with `i` bound to 2, and by the time any `f()` is actually called, the lambdas all look up that same `i` and find 2. The capture happens at definition time, but the *lookup* happens at call time. "Late binding" is the name for this — the value is read late, when the closure is finally called.
+
+Same bug in `for`-loop form, which is where people usually meet it:
+
+```python
+funcs = []
+for i in range(3):
+    funcs.append(lambda: i)
+
+[f() for f in funcs]
+# [2, 2, 2]
+```
+
+Same reason. All three lambdas close over the same `i`. The loop updates that `i` three times, and by the time you call them it holds 2.
+
+## The fix: default arguments
+
+The classic idiom is to capture `i` as a default argument:
+
+```python
+funcs = [lambda i=i: i for i in range(3)]
+[f() for f in funcs]
+# [0, 1, 2]
+```
+
+`lambda i=i: i` evaluates the default expression **at function-definition time** and stashes the resulting value in the function's defaults — separate from the closure machinery entirely. Each lambda now has its own `i` as a parameter, pre-filled with the current loop value. No shared cell, no late binding, done.
+
+This pattern looks a bit funny the first time you see it. The `i=i` reads as "parameter named `i`, default value equal to the enclosing `i` at the moment this lambda is created." You could rename the parameter to make it less confusing:
+
+```python
+funcs = [lambda value=i: value for i in range(3)]
+```
+
+But `i=i` is idiomatic and short, and once your eye learns the pattern it's the form you'll recognize.
+
+## Other fixes
+
+Sometimes default args don't fit — for example, if the caller passes real arguments you don't want to clash with. Alternatives:
+
+```python
+# Factory function: the closure captures the parameter of make_func, which is per-call.
+def make_func(i):
+    return lambda: i
+
+funcs = [make_func(i) for i in range(3)]
+# [0, 1, 2]
+```
+
+```python
+# functools.partial: same idea, binds i immediately.
+from functools import partial
+def _return(i): return i
+funcs = [partial(_return, i) for i in range(3)]
+```
+
+```python
+# For the specific case of iterating a known list, don't use the index at all — enumerate or map.
+funcs = [lambda x=x: x for x in range(3)]
+```
+
+Each of these works because it takes the value out of the shared loop variable and into a per-function binding — a parameter, a factory frame, or a partially applied argument.
+
+## Genuine uses
+
+Before you conclude the late-binding rule is always a bug, it isn't. There are closures that genuinely want to track the **latest** value of an enclosing variable:
+
+```python
+def make_state_reader():
+    current = None
+    def set_(v):
+        nonlocal current
+        current = v
+    def get():
+        return current  # sees the latest value — this is the point
+    return set_, get
+
+set_v, get_v = make_state_reader()
+set_v(42)
+get_v()  # 42
+set_v(99)
+get_v()  # 99
+```
+
+Here `get()` deliberately reads `current` late, because "late" means "whatever the current state is." That's exactly the behavior you want, and it's exactly what the capstone exercises.
+
+So the rule isn't *"avoid late binding."* The rule is *"know which behavior you want."* Capture by default-argument when you want the value at definition time; leave it as a plain closure when you want the value at call time.
+
+> **Warning:** If you're writing loops that build lambdas or callbacks, assume you'll hit this gotcha the first few times you do it. The symptoms — every callback doing the same thing, usually the last thing — are distinctive. When you see them, look for `lambda: some_loop_var` and rewrite with a default argument.

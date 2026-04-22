@@ -1,0 +1,117 @@
+---
+kind: section
+title: "ParamSpec and Self"
+order: 6
+moduleSlug: "23-generics-variance"
+---
+
+Two more tools that fill in the gaps of the generics system. `ParamSpec` captures the full *parameter list* of a callable — useful when writing decorators that should preserve the wrapped function's signature exactly. `Self` is a special type that means "the current class" — useful for methods that return a fresh instance of their own class (copy methods, fluent builders, factory classmethods).
+
+## `ParamSpec`: capturing a function's parameters
+
+The problem ParamSpec solves: how do you type a decorator that preserves its wrapped function's signature?
+
+```python
+from functools import wraps
+
+def log_calls(fn):
+    @wraps(fn)
+    def wrapper(*args, **kwargs):
+        print(f"calling {fn.__name__}")
+        return fn(*args, **kwargs)
+    return wrapper
+
+@log_calls
+def add(x: int, y: int) -> int:
+    return x + y
+```
+
+`add` still takes `(int, int)` and returns `int`. But how do you *type* `log_calls` so the checker knows that? Writing `def log_calls(fn: Callable) -> Callable` loses all signature info — after decoration, `add(1, 2)` has type `Any`. Writing `Callable[[int, int], int] -> Callable[[int, int], int]` only works for this one signature.
+
+`ParamSpec` captures the parameter list as a variable:
+
+```python
+from typing import ParamSpec, TypeVar, Callable
+from functools import wraps
+
+P = ParamSpec("P")
+R = TypeVar("R")
+
+def log_calls(fn: Callable[P, R]) -> Callable[P, R]:
+    @wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        print(f"calling {fn.__name__}")
+        return fn(*args, **kwargs)
+    return wrapper
+```
+
+Read the signature: `Callable[P, R]` is a function with parameter list `P` and return type `R`. The decorator returns a `Callable[P, R]` — same parameters, same return type. Inside, `*args: P.args` and `**kwargs: P.kwargs` are how you annotate the forwarded arguments. Now a decorated `add(x: int, y: int) -> int` still has that exact signature after decoration, and the checker will flag `add("a", "b")` correctly.
+
+PEP 695 lets you inline it too:
+
+```python
+def log_calls[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    @wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        print(f"calling {fn.__name__}")
+        return fn(*args, **kwargs)
+    return wrapper
+```
+
+The `**P` in the type parameter list declares `P` as a ParamSpec (note the double asterisk — that's PEP 695's spelling, not `*P`).
+
+> **Note:** `ParamSpec` is the right tool specifically for *parameter-preserving* decorators. If your decorator changes the signature (adds a parameter, removes one, wraps the return in a list), `ParamSpec` doesn't quite fit, and you fall back to more explicit `Callable[[...], ...]` annotations for each case.
+
+## `Self`: "the current class"
+
+How do you type a method that returns a new instance of the same class, without hard-coding the class name?
+
+```python
+class Stack[T]:
+    def copy(self):          # ← what's the return type?
+        new = Stack[T]()
+        new._items = list(self._items)
+        return new
+```
+
+One bad option: `-> "Stack[T]"`. It works, but in a subclass it's wrong — `IntStack.copy()` would be typed as returning `Stack[int]`, not `IntStack`.
+
+The right tool is `typing.Self` (Python 3.11+):
+
+```python
+from typing import Self
+
+class Stack[T]:
+    def copy(self) -> Self:
+        new = type(self)()
+        new._items = list(self._items)
+        return new
+```
+
+`-> Self` means "the class of `self` at the call site." So `Stack[int]().copy()` returns `Stack[int]`; a subclass `IntStack().copy()` returns `IntStack`. The type adapts automatically.
+
+`type(self)()` (not `Stack[T]()`) in the body matches the `Self` promise at runtime — you construct the actual class, not the declared one. Without that, a subclass's `.copy()` would return the parent class, breaking the `Self` contract.
+
+`Self` is especially useful for fluent builders, where method chaining relies on each method returning the same concrete type:
+
+```python
+class QueryBuilder:
+    def where(self, cond: str) -> Self:
+        self._conds.append(cond)
+        return self
+
+    def limit(self, n: int) -> Self:
+        self._limit = n
+        return self
+```
+
+Now `MyQueryBuilder().where("x = 1").limit(10)` is typed as `MyQueryBuilder` — not as the parent `QueryBuilder` — and both calls resolve against the subclass's methods.
+
+> **Aside:** Before `Self` existed (pre-3.11), the standard workaround was a `TypeVar` bound to the class: `SelfT = TypeVar("SelfT", bound="Stack")`, then `def copy(self: SelfT) -> SelfT:`. You'll still see this in older codebases; it's what `Self` is a clean spelling for.
+
+<details>
+<summary>Click to expand: `Self` vs `T` when `T` is a class parameter</summary>
+
+If your class is `class Stack[T]:`, then `T` is the *element type*, not the class type. `Self` is a separate thing — it refers to `Stack[T]` as a whole, including its current type parameter. So a method on `Stack[int]` that returns `Self` returns `Stack[int]`, not `int`. Don't confuse "what type parameters does this class have" (those come in via `[T]`) with "what's the type of this instance" (that's `Self`).
+
+</details>

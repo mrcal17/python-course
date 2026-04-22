@@ -1,0 +1,63 @@
+---
+kind: section
+title: "Tuning pool sizes"
+order: 6
+moduleSlug: "26-concurrent-futures"
+---
+
+The `max_workers` argument controls how many concurrent workers the executor holds. Both executors default to something sensible when you omit it, but the defaults are different for a reason.
+
+### The defaults
+
+`ThreadPoolExecutor(max_workers=None)` defaults to `min(32, os.cpu_count() + 4)`. The rationale: threads are cheap, most thread pools are used for I/O work, and a few extra threads beyond the CPU count let you overlap waiting-on-network tasks with one another. The cap at 32 is a hedge against people with 64-core workstations accidentally spawning 68 threads for what is really a 10-task workload.
+
+`ProcessPoolExecutor(max_workers=None)` defaults to `os.cpu_count()`. Processes are *not* cheap — each one is a full Python interpreter — and CPU-bound parallel work hits diminishing returns the moment you have more workers than cores. One worker per core is the sensible default; going higher almost always hurts.
+
+You will override these defaults when your workload has a specific shape. Some common cases:
+
+- **Hitting a rate-limited API** — set `max_workers` to whatever the API's concurrency cap is (often 4-10). More workers will just get you 429s.
+- **CPU-bound with hyper-threading that helps** — some numerical workloads do benefit from `2 * os.cpu_count()` processes. Measure.
+- **Single noisy worker per task** — if each task is itself multi-threaded (say it spawns subprocesses or uses NumPy, which releases the GIL and grabs multiple cores), one worker is enough and more will fight for cores.
+
+### Why "more is not better"
+
+A surprise for people coming from languages without a GIL: doubling the worker count often makes the total time *longer*. Three reasons:
+
+1. **Context switching overhead.** Each worker still competes with the others for whatever shared resources exist — CPU, I/O bandwidth, the GIL in the thread case. Past a certain point, the interpreter spends more time switching than working.
+2. **Downstream contention.** If the work hits a database, a disk, a remote API, or a lock in your own code, that resource has a throughput ceiling. Ten workers saturating a disk will finish the batch at the same rate as three workers saturating a disk — while also generating ten times the queuing and eight times the wasted wakeups.
+3. **Memory pressure.** Especially for process pools: ten processes each loading the same 500MB model is 5GB of RAM for no parallelism benefit over four processes.
+
+The rule of thumb: **start at the default, measure, and change only if there's a specific reason**. Blindly raising `max_workers` to 64 "to go faster" is the standard way to make things slower and harder to debug.
+
+### `initializer` and `initargs`
+
+Both executors accept an `initializer` callable and an `initargs` tuple. Each worker calls `initializer(*initargs)` exactly once, right after the worker starts, before it processes any tasks. This is the place for per-worker setup that you don't want to repeat on every task:
+
+```python
+import sqlite3
+
+_connection = None
+
+def init_worker(db_path):
+    global _connection
+    _connection = sqlite3.connect(db_path)
+
+def query(sql):
+    return _connection.execute(sql).fetchall()
+
+with ThreadPoolExecutor(max_workers=4, initializer=init_worker, initargs=("app.db",)) as executor:
+    results = list(executor.map(query, queries))
+```
+
+Each worker thread gets its own `_connection`, opened once. Without the initializer, either every task opens its own connection (slow) or all tasks share one connection (not thread-safe for most drivers). The initializer is the clean split.
+
+Same pattern applies to:
+
+- Seeded random number generators — give each worker process a distinct seed so parallel simulations don't all produce the same "random" draws.
+- Loading large model files — one load per worker, not per task.
+- Per-worker log handlers.
+- Anything expensive and reusable.
+
+If the initializer raises, the pool is marked broken and subsequent `submit` calls raise `BrokenThreadPool` or `BrokenProcessPool`. That's deliberate: if your workers can't initialize, you want the error loud, not silent.
+
+> **Note:** `initializer` runs per *worker*, not per *task*. A worker handles many tasks over its lifetime — that's the whole point of pooling. Don't put per-task setup in the initializer or you'll do it once and never again.

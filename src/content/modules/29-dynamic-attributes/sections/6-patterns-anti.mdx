@@ -1,0 +1,73 @@
+---
+kind: section
+title: "Patterns and anti-patterns"
+order: 6
+moduleSlug: "29-dynamic-attributes"
+---
+
+A handful of patterns recur across real Python codebases. Knowing them — and knowing when they go wrong — is the point of the module.
+
+**Pattern 1: JSON-to-object wrapper.** A nested dict becomes an object graph, and attribute access walks the tree. This is the capstone for this module, and it's genuinely useful — `response.user.address.city` reads far better than `response["user"]["address"]["city"]`, and it's one `__getattr__` method away.
+
+```python
+class Wrapped:
+    def __init__(self, data):
+        self._data = data
+    def __getattr__(self, name):
+        try:
+            value = self._data[name]
+        except KeyError:
+            raise AttributeError(name) from None
+        return Wrapped(value) if isinstance(value, dict) else value
+```
+
+The pattern shows up everywhere: config libraries (`settings.database.host`), API client responses, test fixtures built from YAML or JSON, parser output trees. Most Python programmers write one at least once.
+
+**Pattern 2: Proxy / decorator object.** An object that wraps another object and forwards most attribute access to it, optionally intercepting some calls. Here `__getattr__` forwards misses to the wrapped target:
+
+```python
+class LoggingProxy:
+    def __init__(self, target):
+        self._target = target
+    def __getattr__(self, name):
+        print(f"accessing {name}")
+        return getattr(self._target, name)
+```
+
+`LoggingProxy(some_service).fetch()` logs `"accessing fetch"`, then dispatches `fetch` to the wrapped service. This is the mechanism behind mock objects, caching wrappers, retry decorators on service classes, and lazy-loading stand-ins like Django's `SimpleLazyObject`.
+
+**Anti-pattern 1: namespace collision.** Your `__getattr__` is a *fallback*, and only fires when a name isn't otherwise found. If a JSON response has a key called `items`, and your `Wrapped` class also exposes an `items()` method, the method always wins — `wrapped.items` returns the bound method, not the list from the JSON. Worse, users don't always notice.
+
+```python
+class Wrapped:
+    def keys(self):
+        return list(self._data.keys())
+    def __getattr__(self, name):
+        ...
+
+w = Wrapped({"keys": ["real", "data"]})
+w.keys       # bound method, not ["real", "data"]
+```
+
+Two fixes: (a) don't add extra methods to a wrapper class — keep its public surface small so the dynamic surface has room; or (b) provide a subscript fallback (`w["keys"]`) so users always have a way to get at colliding names.
+
+**Anti-pattern 2: reserved-word keys.** JSON allows keys like `"class"`, `"for"`, or `"def"`, all of which are Python keywords and can't be used as attribute names at all. `w.class` is a `SyntaxError` before `__getattr__` even gets a chance. Again, subscript fallback (`w["class"]`) is the standard escape hatch — the capstone implements exactly this.
+
+**Anti-pattern 3: reaching for `__getattr__` when a `property` would be clearer.** If you have one or two computed attributes, write them as `@property`. That's what properties are for:
+
+```python
+class Rect:
+    def __init__(self, w, h):
+        self.w, self.h = w, h
+    @property
+    def area(self):
+        return self.w * self.h
+```
+
+Writing this via `__getattr__` — `if name == "area": return self.w * self.h` — is technically equivalent but strictly worse: `area` no longer shows up in `dir()`, IDE autocomplete can't see it, error messages get fuzzier, and readers have to scan a dispatch block to find out which attributes exist. Use `__getattr__` when the set of names is **data-driven** (read from a dict, an API response, a database row). Use `@property` when the set of names is **fixed and known at code-write time**.
+
+**Anti-pattern 4: silently swallowing errors.** If your `__getattr__` catches too broadly and returns a default for anything, typos in attribute names become silent bugs. `user.emal` returns `None` instead of raising `AttributeError`, and you find out in production. Always raise `AttributeError` for names you genuinely don't know about.
+
+> **Note:** `types.SimpleNamespace` exists in the standard library and does the one-level version of the wrapper pattern — `SimpleNamespace(x=1, y=2).x == 1` — with a decent `__repr__` and no recursion. When you want *one* level of dict-to-attribute and don't need nesting, reach for it first. The capstone problem is what you write when `SimpleNamespace` isn't enough because the data is arbitrarily nested.
+
+The meta-rule for the whole module: attribute hooks are powerful, and power cuts both ways. Prefer `@property` for fixed, computed attributes. Prefer `__getattr__` (not `__getattribute__`) for dynamic fallback. Always raise `AttributeError` on miss. Always go through `super()` or `object.__getattribute__` when you need to bypass your own override. Follow those, and you'll stay out of the recursion traps and the silent-bug pits.

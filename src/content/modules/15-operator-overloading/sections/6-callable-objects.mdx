@@ -1,0 +1,154 @@
+---
+kind: section
+title: "Callable objects: __call__"
+order: 6
+moduleSlug: "15-operator-overloading"
+---
+
+In Python, `f(x)` is `f.__call__(x)`. For functions this is built in; for your own classes, implement `__call__` and instances behave like functions:
+
+```python
+class Multiplier:
+    def __init__(self, factor: float) -> None:
+        self.factor = factor
+
+    def __call__(self, x: float) -> float:
+        return x * self.factor
+
+>>> double = Multiplier(2)
+>>> double(5)
+10
+>>> triple = Multiplier(3)
+>>> triple(5)
+15
+```
+
+`double` is an *object*, but you use it with function-call syntax. `callable(double)` returns `True`. You can pass it to `map`, `filter`, `sorted(key=...)`, anywhere a function is expected.
+
+### Why not a closure?
+
+A closure gets you the same thing with less ceremony:
+
+```python
+def multiplier(factor):
+    def inner(x):
+        return x * factor
+    return inner
+
+double = multiplier(2)
+```
+
+For a tiny one-function case, the closure is shorter and clearer. So when is a class with `__call__` worth it?
+
+**When you need state you can inspect or modify.** A closure's state is trapped inside the inner function — you can see it through `__closure__` with effort, but you can't change it from outside. A class instance exposes its state as attributes. You can set `multiplier.factor = 4` on a `Multiplier` instance; you can't easily change the closed-over `factor` of a closure.
+
+**When there are multiple related methods, not just call.** If your "function" needs `reset()`, `history()`, `serialize()`, a class is the natural home:
+
+```python
+class MovingAverage:
+    def __init__(self, window: int) -> None:
+        self.window = window
+        self._values: list[float] = []
+
+    def __call__(self, x: float) -> float:
+        self._values.append(x)
+        if len(self._values) > self.window:
+            self._values.pop(0)
+        return sum(self._values) / len(self._values)
+
+    def reset(self) -> None:
+        self._values.clear()
+
+    def history(self) -> list[float]:
+        return list(self._values)
+
+>>> avg = MovingAverage(3)
+>>> avg(10)
+10.0
+>>> avg(20)
+15.0
+>>> avg(30)
+20.0
+>>> avg.history()
+[10, 20, 30]
+>>> avg.reset()
+```
+
+Used as a function (`avg(x)`), *and* introspectable as an object (`avg.history()`). You could fake this with a closure plus a dictionary of helper functions, but it's contorted.
+
+**When you want a meaningful `__repr__`.** A class can describe itself:
+
+```python
+class Multiplier:
+    def __init__(self, factor):
+        self.factor = factor
+    def __call__(self, x):
+        return x * self.factor
+    def __repr__(self):
+        return f"Multiplier({self.factor})"
+
+>>> Multiplier(3)
+Multiplier(3)
+```
+
+A closure has a `__repr__` that's effectively `<function multiplier.<locals>.inner at 0x...>` — useless in logs, in debuggers, and when printing lists of callbacks.
+
+### Classic examples
+
+**Parametrizable callbacks.** A GUI library wants a callback; you want to pass a pre-configured one:
+
+```python
+button.on_click(PostLog("user clicked save"))
+```
+
+where `PostLog` is a callable class that carries the log template.
+
+**Stateful predicates.** A filter that knows how many times it's been called:
+
+```python
+class CountingFilter:
+    def __init__(self, pred):
+        self.pred = pred
+        self.seen = 0
+    def __call__(self, x):
+        self.seen += 1
+        return self.pred(x)
+
+cf = CountingFilter(lambda n: n > 10)
+filtered = list(filter(cf, [1, 15, 3, 20]))
+print(cf.seen)   # 4
+```
+
+A closure could count, but you couldn't read the count from outside.
+
+**Strategy objects.** Scikit-learn, Keras, PyTorch all use callables heavily — losses, optimizers, activation functions. The `__call__` is the main verb; the attributes are hyperparameters.
+
+> **Note:** Functions *are* objects in Python — they have attributes, they can be passed around, they have `__name__` and `__doc__`. A class with `__call__` is not more "object-like" than a function; both are first-class. The class option is worth it when you need the extra surface (multiple methods, inspectable state, a custom `__repr__`) and not before.
+
+<details>
+<summary>Click to expand: decorators are callables too</summary>
+
+A decorator is just a function (or class) that takes a function and returns a callable. A class-based decorator uses `__call__`:
+
+```python
+class Counter:
+    def __init__(self, func):
+        self.func = func
+        self.count = 0
+    def __call__(self, *args, **kwargs):
+        self.count += 1
+        return self.func(*args, **kwargs)
+
+@Counter
+def greet(name):
+    return f"hello, {name}"
+
+>>> greet("world")
+'hello, world'
+>>> greet.count
+1
+```
+
+The `@Counter` syntax calls `Counter(greet)` and rebinds `greet` to the instance. Now `greet(...)` invokes `__call__`, which bumps the counter and delegates to the original function. This is how you build decorators that need to remember state between calls — they're callables with extra attributes.
+
+</details>

@@ -1,0 +1,114 @@
+---
+kind: section
+title: "Anti-patterns"
+order: 6
+moduleSlug: "37-exceptions-depth"
+---
+
+These are the recurring mistakes. Most are easy to spot once named; the hardest part is noticing them in your own code during review.
+
+**Bare `except:`.** This catches `BaseException`, which includes `KeyboardInterrupt`, `SystemExit`, and `GeneratorExit`. The result is a program that won't die on Ctrl-C and won't exit cleanly on `sys.exit`. The fix is almost always `except Exception:`, which leaves the signals alone.
+
+```python
+# BAD
+try:
+    risky()
+except:
+    pass
+
+# GOOD
+try:
+    risky()
+except Exception:
+    log.exception("risky failed")
+```
+
+The static analyzers flag this (`bare-except`, `E722`); listen to them.
+
+**`except Exception: pass`.** This is the silent-swallow. The code detected an error, decided it was unworthy of attention, and threw it away with no trace. A bug that used to raise a loud `ValueError` now produces a subtly wrong result that shows up three days later in a report. Every production incident has one of these in its history.
+
+```python
+# BAD
+try:
+    update_record(row)
+except Exception:
+    pass     # now every kind of failure is invisible
+
+# BETTER (if you really can't do anything)
+try:
+    update_record(row)
+except Exception:
+    log.exception("update failed for row %s", row.id)
+
+# BEST (catch what you actually expected)
+try:
+    update_record(row)
+except (TimeoutError, ConnectionError) as e:
+    log.warning("transient error, will retry: %s", e)
+    queue_for_retry(row)
+```
+
+The middle form (log and move on) is acceptable if you really must continue — at least the error is recorded. The bottom form (catch exactly the expected classes) is the real fix.
+
+**Overcatching.** Even `except Exception:` is usually too wide. If you're catching at the level of `FileNotFoundError`, catch `FileNotFoundError`, not `OSError`, and not `Exception`. The point of a handler is to do something specific. If you can't describe what the handler is doing beyond "keep going," the handler is probably wrong.
+
+```python
+# BAD — this handler will also swallow bugs in load_config
+try:
+    path = resolve(name)
+    config = load_config(path)
+except Exception:
+    config = DEFAULT_CONFIG
+
+# GOOD — handle the one thing you anticipated
+try:
+    path = resolve(name)
+except FileNotFoundError:
+    config = DEFAULT_CONFIG
+else:
+    config = load_config(path)
+```
+
+Notice how `else` (section 1) pairs with narrow catching to keep the `try` block small and the handler focused.
+
+**Exceptions for flow control on hot paths.** Python idiom ("easier to ask forgiveness than permission," EAFP) prefers `try`/`except` over pre-checking. This is good style most of the time — checking-then-acting has race conditions, and `except` costs nothing when no exception fires. But raising an exception is genuinely expensive (typically a few microseconds on CPython). On a hot loop that raises every iteration, the cost is noticeable.
+
+```python
+# Slower if items raises often
+total = 0
+for item in items:
+    try:
+        total += int(item)
+    except ValueError:
+        pass
+
+# Faster if items raises often
+total = 0
+for item in items:
+    if item.isdigit():      # LBYL — look before you leap
+        total += int(item)
+```
+
+The profiler is the tie-breaker. Use EAFP by default — it's clearer and handles edge cases the pre-check might miss — but don't hesitate to switch to LBYL in a tight loop when exceptions turn out to be common.
+
+**Catching and re-raising without `from`.** If you wrap an exception without `raise X from e`, the traceback still shows the original via `__context__`, but the message reads "During handling of the above exception, another exception occurred" — which implies the handler was buggy, not that you deliberately wrapped. It works, but the signal is wrong.
+
+```python
+# MISLEADING — reads as "handler broke"
+try:
+    value = int(raw)
+except ValueError:
+    raise ConfigError("bad port")
+
+# CLEARER — reads as "deliberate translation"
+try:
+    value = int(raw)
+except ValueError as e:
+    raise ConfigError("bad port") from e
+```
+
+Section 4 covers chaining in detail; this is a reminder that the bare version is a small anti-pattern in its own right.
+
+**Using exception messages for control flow.** If you find yourself writing `except ValueError as e: if "port" in str(e):`, stop. Parsing error messages is fragile — messages change between Python versions, between library versions, between locales. If you need to branch on *which* error, you need a custom exception class (section 3) with attributes you can read directly.
+
+The shortest rule that covers all of these: **catch narrowly, catch early, swallow nothing silently.** Narrow means "the specific class." Early means "the smallest `try` block around exactly the suspect call" — use `else` to keep it small. And "swallow nothing silently" means: if you caught it, log it, or re-raise, or do something — but do not eat it and move on without a trace.

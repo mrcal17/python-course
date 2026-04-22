@@ -1,0 +1,73 @@
+---
+kind: section
+title: "Structured logging"
+order: 4
+moduleSlug: "40-logging-observability"
+---
+
+A plain log line is a string. Machines can grep it, but they can't reliably *query* it — writing a regex to pull `user_id=42` out of `"user 42 logged in from 1.2.3.4"` is a thankless job, and it breaks the moment the message format changes. The modern answer is **structured logging**: emit log records as JSON objects with named fields, not as pre-formatted sentences.
+
+```json
+{"ts": "2026-04-21T09:14:02", "level": "INFO", "logger": "mypkg.auth",
+ "message": "user logged in", "user_id": 42, "source_ip": "1.2.3.4"}
+```
+
+Now `user_id` is a real field. Your log aggregator (Loki, Datadog, CloudWatch, Elastic, whatever) indexes it and you can write `user_id:42` instead of regex-wrangling strings. This is the default shape of logs in any production environment built in the last ten years.
+
+### Adding structured context in stdlib logging
+
+Every log call accepts an `extra` dict. The keys in that dict become attributes of the `LogRecord`, available to your formatter:
+
+```python
+log.info("user logged in", extra={"user_id": 42, "source_ip": "1.2.3.4"})
+```
+
+That alone doesn't change the output — the default formatter still produces `user logged in`. You need a formatter that knows to include the extras. The standard-library `Formatter` uses a fixed format string, so you'd have to spell out `%(user_id)s` in the format, which only works if the field is always present. For flexible structured output, you write (or install) a JSON formatter.
+
+### A minimal JSON formatter
+
+You can write one in ~15 lines:
+
+```python
+import json, logging
+
+class JsonFormatter(logging.Formatter):
+    RESERVED = set(logging.LogRecord(
+        "", 0, "", 0, "", None, None, None).__dict__.keys()) | {"message"}
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload = {
+            "ts": self.formatTime(record),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        # Anything the caller passed via extra= shows up as a record attr
+        for k, v in record.__dict__.items():
+            if k not in self.RESERVED:
+                payload[k] = v
+        return json.dumps(payload)
+```
+
+Now attach this formatter to a handler and every record, including its `extra=` context, becomes a JSON line. In production this typically goes to stdout (or a file) and is picked up by a log shipper — which brings us to:
+
+### stdout-JSON is the modern default
+
+In containerized environments (Kubernetes, Docker, anything with a log-driver) the convention is:
+
+1. Your program writes JSON-per-line to stdout.
+2. The container runtime captures stdout into a file or stream.
+3. A log shipper (Fluent Bit, Vector, Promtail, the cloud provider's agent) reads the stream, parses the JSON, and forwards it to wherever it's indexed.
+
+There's no `FileHandler`, no rotation, no syslog. Your program's job is to write structured lines and exit when killed. Everything else is infrastructure. This is a dramatic simplification from the old pattern of "write to `/var/log/myapp.log`, rotate it nightly, rsync it somewhere", and it's the norm you should plan for.
+
+### Third-party options
+
+Two libraries do the structured-logging work for you if you don't want to hand-roll a formatter:
+
+- **`python-json-logger`** — a drop-in `JsonFormatter` you plug into stdlib `logging`. Minimal API change, keeps the rest of your logging setup identical. Good if you're already using `logging` and just want JSON output.
+- **`structlog`** — a full redesign of the logging API around "key-value pairs first, rendering last". You call `log.info("user_login", user_id=42)` and `structlog` assembles the record. More ergonomic, but you're buying into a different API. Plays nicely with stdlib `logging` as a backend.
+
+Both are popular, both good. Pick `python-json-logger` if you want the smallest diff; pick `structlog` if you're starting fresh and want the better API.
+
+> **Aside:** The `extra=` kwarg has a sharp edge. Any key in `extra` becomes a `LogRecord` attribute, and if you pick a name that collides with a built-in attribute (`message`, `asctime`, `name`, `levelno`, ...), `logging` raises a `KeyError` at format time. Prefix your keys (`ctx_user_id` instead of `user_id`) or inspect for collisions if you're accepting user-supplied field names.

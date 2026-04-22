@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Decorators"
+order: 8
+---
+
+The textbook definition of a decorator is short enough to fit in a single line: a decorator is syntactic sugar for `f = decorator(f)`. The `@` on top of a function or class is just a prettier way of rebinding the name to the result of calling something on it. That's the whole mechanism. No metaclasses, no descriptors, no frame hacking — Python sees `@dec` above a `def`, compiles the function, passes it to `dec`, and stores whatever `dec` returned under the original name.
+
+That definition is accurate, and it dramatically understates what decorators are actually good for. Once you accept that a decorator can inspect the function it receives, wrap it in extra behavior, and hand back a replacement that's callable the same way, you get a remarkable amount of leverage for a small amount of code. A caching decorator memoizes any pure function. A retry decorator turns flaky network calls into robust ones. A logging decorator lets you trace every call to an API without touching the function bodies. Routing decorators (`@app.route("/users")`) register handlers. Validation decorators check types at the boundary. Authorization decorators gate access on `request.user.is_staff`. All of these are, structurally, the same pattern: take a callable, return a new callable that does something before, after, or around it. The wrapper is the feature; the decorator is the delivery mechanism.
+
+This module takes the pattern apart in layers. We start with the basic shape — a function that takes a function and returns a function — and show how `@` desugars. Next we deal with a real-world wart: naively wrapping a function loses its `__name__`, `__doc__`, and signature, which breaks debuggers, `help()`, and tools like pytest that read docstrings; `functools.wraps` fixes this in one line, and once you've been bitten by the alternative you never forget it. From there we add a layer — decorators that take *arguments* (`@retry(3)` vs. `@retry`) — which forces you to think clearly about three nested scopes and is the single most common source of decorator confusion. Stacking (`@a @b def f`) turns out to be unsurprising once you see it as function composition, but the order it applies in trips people up. Class decorators — both *applied to* classes and *implemented as* classes — round out the set.
+
+We finish with a tour of the stdlib decorators you'll use daily: `functools.lru_cache` / `cache`, `cached_property`, `singledispatch`, `total_ordering`, `contextlib.contextmanager`, and a quick recap of `classmethod`, `staticmethod`, and `property`. Many of these encode patterns you'd otherwise write by hand; knowing they exist saves real work. The capstone ties it together by asking you to build three production-shaped decorators — `@timed`, `@retry`, and `@cached_with_expiry` — that each use `functools.wraps`, preserve signatures, and stack cleanly.
+
+Use the table of contents below to work through each section.

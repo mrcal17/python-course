@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Graphs"
+order: 19
+---
+
+A graph is a tree with the two restrictions lifted. Trees have a root and forbid cycles; graphs give up both. Any node can be a starting point, and edges can loop back to form cycles, or skip sideways between siblings, or wander anywhere. The data structure itself is almost embarrassingly simple — in Python, five lines of `dict[node, set[node]]` will do — and the reason graphs have a deep theory is not that the representation is hard, but that *walking* them safely is. A tree traversal has a natural termination: you run out of children. A graph traversal can revisit a node forever unless you explicitly remember where you've been.
+
+That one extra concept — the **visited set** — is the beating heart of graph algorithms. BFS with a queue plus a visited set gives you shortest paths in an unweighted graph. DFS with a stack plus a visited set gives you cycle detection, topological sort, and reachability. Replace the queue with a min-heap and you have Dijkstra's shortest path for weighted graphs. Almost every "famous" graph algorithm is one of these three skeletons with a small twist — what you store per node, how you order the frontier, when you decide a node is "done." Once you see this, graph problems in interviews and real code stop being a pile of tricks and become one small kit applied with variations.
+
+Real systems are full of graphs that aren't labeled as such. The import dependency graph of a Python package is a graph — and detecting import cycles is exactly the DAG cycle check. Build systems (`make`, `bazel`, `setup.py`) topologically sort a dependency graph to decide what to rebuild. Spreadsheet cells form a graph between formulas and their inputs; circular references are cycles, and recalculation order is a topological sort. File systems with symlinks, deadlock detection in operating systems, route planners, package managers, foreign-key graphs in databases, the web — all graphs, all walked with some variation of BFS or DFS.
+
+This module teaches graphs bottom-up: representation (adjacency list, matrix, edge list — when each wins), BFS and its shortest-path guarantee, DFS and edge classification, cycle detection in undirected and directed cases, topological sort via Kahn's in-degree algorithm and DFS post-order, and finally Dijkstra for weighted shortest paths. The capstone is a `Graph` class with all of them wired up — a small, correct, from-scratch graph library that gives you a feel for how NetworkX-style tools work under the hood.
+
+Use the table of contents below to work through each section.

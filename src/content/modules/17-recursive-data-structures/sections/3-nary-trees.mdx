@@ -1,0 +1,99 @@
+---
+kind: section
+title: "N-ary trees"
+order: 3
+moduleSlug: "17-recursive-data-structures"
+---
+
+A binary tree caps each node at two children. That's the right shape for expressions with binary operators and for search trees that halve the search space at each step, but most real-world trees are not that orderly. A filesystem directory can hold any number of subdirectories and files. An HTML element can contain any number of child elements. A JSON object can have any number of key-value pairs whose values are themselves objects. The natural structure is a node with **a list (or dict) of children**, arbitrarily many, of the same node type.
+
+```python
+class Node:
+    def __init__(self, value) -> None:
+        self.value = value
+        self.children: list["Node"] = []
+```
+
+The children attribute is a plain Python `list` of the same class, which is all it takes to support trees of any branching factor. A leaf is a node whose `children` list is empty; the root is just a node nothing else points to.
+
+### Filesystem-like trees
+
+The obvious motivating example, and the one we'll build in this module's capstone, is a filesystem. Directories contain files and other directories; the nesting is arbitrary; the same `Directory` shape is used at every level.
+
+```python
+class Entry:
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+class File(Entry):
+    def __init__(self, name: str, size: int) -> None:
+        super().__init__(name)
+        self.size = size
+
+class Directory(Entry):
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.children: dict[str, Entry] = {}
+```
+
+Note the choice of `dict[str, Entry]` rather than `list[Entry]` for children here. A filesystem directory wants name-based lookup (`dir.children["README.md"]`), not positional indexing, and names must be unique within a directory — exactly the semantics a dict gives for free. A list of children is better when order matters and duplicates are allowed (e.g. DOM siblings: two `<p>` tags in order), or when you don't need lookup by name.
+
+### DOM-like and document-like trees
+
+An HTML or XML document is an n-ary tree where every node has a tag name, attributes, and a list of children — where each child is either another element or a text node. `xml.etree.ElementTree` from the standard library is exactly this:
+
+```python
+import xml.etree.ElementTree as ET
+
+root = ET.Element("html")
+body = ET.SubElement(root, "body")
+ET.SubElement(body, "p").text = "hello"
+ET.SubElement(body, "p").text = "world"
+print(ET.tostring(root, encoding="unicode"))
+# <html><body><p>hello</p><p>world</p></body></html>
+```
+
+Internally, each `Element` object holds `.tag`, `.attrib`, `.text`, `.tail`, and a list of child `Element` objects. It iterates over its children, supports indexing by position, and can be walked recursively with a short function. The whole module is a good example of how much mileage you get from "node with a list of children" as a base shape.
+
+### Parent pointers vs. pure-child-list
+
+There's a design choice every tree forces on you: does a node know its parent?
+
+A **pure child-list** tree stores only the downward pointers — each node holds its children, not its parent. This is the default shape and it has two nice properties: each node is referenced exactly once (by its parent's children list), and there are no reference cycles. Dropping the root lets every descendant be garbage-collected immediately, because every `parent → child` edge's reference count drops to zero in a single pass.
+
+```python
+class NodeNoParent:
+    def __init__(self, value) -> None:
+        self.value = value
+        self.children: list["NodeNoParent"] = []
+```
+
+The cost: if you're at an arbitrary node and you need to move up — walk to the root, print an absolute path, find a sibling — you can't. You'd have to walk the whole tree from the root just to find a given node's parent.
+
+A **tree with parent pointers** gives each node a `.parent` attribute referencing the node above it (or `None` for the root). Now upward traversal is O(1) per step and many operations become much easier:
+
+```python
+class NodeWithParent:
+    def __init__(self, value) -> None:
+        self.value = value
+        self.parent: "NodeWithParent | None" = None
+        self.children: list["NodeWithParent"] = []
+
+    def add_child(self, child: "NodeWithParent") -> None:
+        child.parent = self
+        self.children.append(child)
+
+    def path_to_root(self) -> list["NodeWithParent"]:
+        path = []
+        node = self
+        while node is not None:
+            path.append(node)
+            node = node.parent
+        return path[::-1]
+```
+
+The cost: every parent-child edge is now a two-way link, which forms a reference cycle between the parent and each of its children. Python handles this — its garbage collector detects cycles and reclaims them — but the memory isn't freed the moment a refcount drops to zero; it's freed on the next cyclic-GC pass. For a large tree this usually doesn't matter, but it's the kind of thing that can surprise you in tight-memory or latency-sensitive code.
+
+The cleaner fix is `weakref.ref`: store the parent pointer as a weak reference that doesn't count toward the refcount, so the cycle doesn't exist and GC can reclaim in one pass. That's the next section.
+
+> **Rule of thumb:** include parent pointers when you have a clear need for upward or sibling-based traversal (a filesystem wanting to print absolute paths; a GUI widget needing to bubble events to a container; a DOM node wanting to find its next sibling). Otherwise, skip them — you save memory, avoid the cycle question entirely, and the tree is still perfectly usable as long as you always enter it from the root.

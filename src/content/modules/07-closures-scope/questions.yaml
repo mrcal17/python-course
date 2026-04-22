@@ -1,0 +1,520 @@
+- id: q01
+  type: mcq
+  question: "In Python's LEGB name-resolution order, what does the 'E' stand for, and where does Python look at that step?"
+  choices:
+    - "'Exception' — Python checks for a name bound in an active `except` block."
+    - "'Enclosing' — Python checks the local scopes of any enclosing *functions*, from innermost outward."
+    - "'Exported' — Python checks names exported by any imported modules."
+    - "'External' — Python checks environment variables and command-line arguments."
+  answer: 1
+  explanation: "LEGB is Local, Enclosing, Global, Built-in. The E tier is the local scopes of any *enclosing function* frames, searched innermost-out. This is the tier that makes closures work — an inner function can see a name bound in the outer function it was defined inside."
+  section: "1-legb"
+  sectionTitle: "LEGB: the four scopes"
+
+- id: q02
+  type: mcq
+  question: "A function contains `x = 10` on some line. What does Python infer about the name `x` throughout the entire function body?"
+  choices:
+    - "`x` is local only on lines at or after the assignment; before that line it falls through to enclosing/global scope."
+    - "`x` is local for the entire function, including lines above the assignment — deciding locality is a compile-time property of the function as a whole."
+    - "`x` is global unless you write `local x` at the top of the function."
+    - "`x` is neither local nor global until actually assigned at runtime; Python decides dynamically per access."
+  answer: 1
+  explanation: "Python decides what is local at compile time by scanning the function body for assignments. The *whole function* treats `x` as local; there is no 'local after this line' — it's 'local everywhere, starting undefined.' This is why reading `x` above the assignment raises `UnboundLocalError` rather than falling through to an outer scope."
+  section: "2-assignment-creates-local"
+  sectionTitle: "Assignment creates a local binding"
+
+- id: q03
+  type: mcq
+  question: "What does the `nonlocal` keyword do?"
+  choices:
+    - "It marks a name as read-only from the enclosing function — useful to prevent accidental rebinding."
+    - "It tells Python that an assignment to the name should rebind the name in the *nearest enclosing function* scope (not module scope), rather than create a new local."
+    - "It makes a variable visible to all modules that import the current file."
+    - "It is an alias for `global` and does the same thing."
+  answer: 1
+  explanation: "`nonlocal x` tells the compiler that writes to `x` in this function should bind to the `x` in the innermost enclosing *function* scope. It cannot reach into module (global) scope — that's what `global` is for — and it raises `SyntaxError` if no enclosing function has a matching name."
+  section: "3-nonlocal-global"
+  sectionTitle: "nonlocal and global"
+
+- id: q04
+  type: mcq
+  question: "What best defines a closure in Python?"
+  choices:
+    - "Any function defined inside another function, regardless of what it references."
+    - "A function that references (captures) one or more variables from an enclosing function's scope; the captured variables remain alive even after the enclosing call has returned."
+    - "A class with a `__call__` method."
+    - "A function whose `return` statement has been 'closed' with a parenthesis."
+  answer: 1
+  explanation: "A closure is a function plus the variables it references from an enclosing scope. A nested function that doesn't reference any enclosing variable is *not* a closure — its `__closure__` attribute is `None`. Closures are how Python keeps the captured cells alive after the outer frame returns."
+  section: "4-closures"
+  sectionTitle: "Closures"
+
+- id: q05
+  type: mcq
+  question: "`funcs = [lambda: i for i in range(3)]; print([f() for f in funcs])` prints `[2, 2, 2]` instead of `[0, 1, 2]`. Why?"
+  choices:
+    - "The comprehension executes in a single frame, so only one lambda is actually created."
+    - "Each lambda closes over the *name* `i`, not its value at definition time. By the time the lambdas are called the comprehension has finished and `i` holds `2`, so all three look up `2`."
+    - "Python comprehensions iterate in reverse, so `i` ends at 2."
+    - "`lambda` is deprecated in comprehensions in Python 3.12."
+  answer: 1
+  explanation: "This is the classic late-binding gotcha. Closures capture names, not values. All three lambdas share a reference to the same `i` (the comprehension's loop variable). The comprehension finishes with `i == 2`, so every call looks up `i` and sees `2`. The fix is `lambda i=i: i`, which evaluates the default at definition time and stores the current value per-lambda."
+  section: "5-late-binding-gotcha"
+  sectionTitle: "The late-binding loop-variable gotcha"
+
+- id: q06
+  type: mcq
+  question: "Inside an inner function, you want to mutate a *list* that lives in the enclosing function's scope by appending an element. Which of the following is true?"
+  choices:
+    - "You must write `nonlocal the_list` before calling `the_list.append(x)`."
+    - "You must write `global the_list` before calling `the_list.append(x)`."
+    - "No keyword is needed — `the_list.append(x)` mutates the object the name refers to, it does not rebind the name."
+    - "This is impossible without converting to a class."
+  answer: 2
+  explanation: "`nonlocal` and `global` are only required to *rebind* a name (e.g. `the_list = []` or `count = count + 1`). Mutating a captured container in place (`.append`, `.pop`, `d[k] = v`) leaves the name pointing at the same object, so no keyword is needed. This is why closure-based caches, registries, and stores often work without `nonlocal` at all — the state is a dict or list you mutate."
+  section: "6-closures-for-state"
+  sectionTitle: "Closures as state containers"
+
+- id: q07
+  type: mcq
+  question: "Which scope-adjustment pair best matches its use?"
+  choices:
+    - "`global` for writing to an enclosing function's variable; `nonlocal` for writing to a module-level variable."
+    - "`global` for writing to a module-level variable; `nonlocal` for writing to an enclosing *function* scope's variable."
+    - "Both are interchangeable — they target the nearest non-local binding."
+    - "Neither is needed for reading; both are needed only for `del`."
+  answer: 1
+  explanation: "`global` reaches into module scope; `nonlocal` reaches into the nearest enclosing function scope. They are not interchangeable. For reading, neither is typically needed — LEGB lookup finds outer names automatically. The keywords are specifically for *rebinding*, because assignment defaults to creating a local."
+  section: "3-nonlocal-global"
+  sectionTitle: "nonlocal and global"
+
+- id: q08
+  type: mcq
+  question: "A nested function `inner` is defined inside `outer` but `inner` references no variables from `outer`. What is `inner.__closure__`?"
+  choices:
+    - "A tuple of cells, one per local variable in `outer`."
+    - "`None`, because `inner` captured nothing — it isn't actually a closure."
+    - "An empty tuple `()`."
+    - "It raises `AttributeError` — only module-level functions have `__closure__`."
+  answer: 1
+  explanation: "If a nested function references no enclosing name, Python does not create any cells for it and `__closure__` is `None`. The function is nested, but it's not a closure — 'closure' specifically means a function that has closed over one or more free variables. Also note: `co_freevars` will be the empty tuple `()` in this case, while `__closure__` is `None` (not `()`) — a small but real asymmetry."
+  section: "4-closures"
+  sectionTitle: "Closures"
+
+- id: q09
+  type: mcq
+  question: "A function `def g(): print(print)` works and prints `<built-in function print>`. Which LEGB tier resolved the name `print`?"
+  choices:
+    - "Local — `print` is automatically copied into every function's local scope."
+    - "Enclosing — `g` is nested inside the `print` function."
+    - "Global — `print` is defined at the top of every module."
+    - "Built-in — `print` lives in the built-ins module and is found when no L/E/G scope has the name."
+  answer: 3
+  explanation: "`print` isn't bound in `g`'s locals, in any enclosing function, or in the current module's globals. Python walks LEGB and finds it in the built-in scope — the last tier. This is how `len`, `range`, `Exception`, and the rest of the built-ins are available without explicit import."
+  section: "1-legb"
+  sectionTitle: "LEGB: the four scopes"
+
+- id: q10
+  type: mcq
+  question: "Which of these is the most appropriate use of a closure rather than a class?"
+  choices:
+    - "A long-lived service object with five methods and four attributes that users configure at construction time."
+    - "A decorator `retry(n)` that wraps another function and retries it up to `n` times on failure — one callable, one piece of configuration."
+    - "A domain model (`User`, `Order`, `Invoice`) where `__eq__`, `__repr__`, and `__hash__` are all meaningful."
+    - "A subclass hierarchy of vehicle types with shared behavior."
+  answer: 1
+  explanation: "A closure shines when you need one callable with small private state — decorators, callbacks, and factories are the paradigm cases. When you need multiple named methods, named attributes, introspection, or inheritance, a class is clearer. The decorator example (`retry(n)`) is the textbook closure use-case."
+  section: "4-closures"
+  sectionTitle: "Closures"
+
+- id: q11
+  type: predict-output
+  code: |
+    x = "global"
+    def outer():
+        x = "outer"
+        def inner():
+            x = "inner"
+            print(x)
+        inner()
+        print(x)
+    outer()
+    print(x)
+  accepted:
+    - "inner\nouter\nglobal"
+    - "inner\nouter\nglobal\n"
+  explanation: "Each scope has its own `x`. `inner` finds its local `x` first and prints `inner`. After `inner` returns, `outer`'s local `x` is untouched and prints `outer`. At module level, the global `x` is also untouched and prints `global`. Assignment in a nested function does *not* leak back to the enclosing scope unless `nonlocal` (or `global`) is used."
+  section: "1-legb"
+  sectionTitle: "LEGB: the four scopes"
+
+- id: q12
+  type: predict-output
+  code: |
+    x = 10
+    def f():
+        print(x)
+        x = 20
+        print(x)
+    try:
+        f()
+    except UnboundLocalError:
+        print("UnboundLocalError")
+  accepted:
+    - "UnboundLocalError"
+    - "UnboundLocalError\n"
+  explanation: "Because `x = 20` appears anywhere in the function, `x` is local for the entire body — decided at compile time. The first `print(x)` therefore tries to read the local `x` before it has been assigned and raises `UnboundLocalError`. The global `x = 10` is never consulted, because the compiler marked `x` as local."
+  section: "2-assignment-creates-local"
+  sectionTitle: "Assignment creates a local binding"
+
+- id: q13
+  type: predict-output
+  code: |
+    def make_counter():
+        count = 0
+        def bump():
+            nonlocal count
+            count += 1
+            return count
+        return bump
+
+    a = make_counter()
+    b = make_counter()
+    print(a(), a(), a())
+    print(b())
+    print(a())
+  accepted:
+    - "1 2 3\n1\n4"
+    - "1 2 3\n1\n4\n"
+  explanation: "Each call to `make_counter` creates a fresh `count` cell and a fresh `bump` closing over it. `a` and `b` are independent — `a`'s calls don't touch `b`'s state. After three `a()` calls, `a`'s `count` is 3; `b()` returns 1 from its own counter; the next `a()` returns 4 (3 + 1). This independence — one factory call per instance — is the core property of closure-based state."
+  section: "6-closures-for-state"
+  sectionTitle: "Closures as state containers"
+
+- id: q14
+  type: predict-output
+  code: |
+    funcs = []
+    for i in range(3):
+        funcs.append(lambda: i)
+    print([f() for f in funcs])
+
+    funcs_fixed = []
+    for i in range(3):
+        funcs_fixed.append(lambda i=i: i)
+    print([f() for f in funcs_fixed])
+  accepted:
+    - "[2, 2, 2]\n[0, 1, 2]"
+    - "[2, 2, 2]\n[0, 1, 2]\n"
+  explanation: "The first loop hits the late-binding gotcha: all three lambdas close over the same `i`, and by the time they're called `i == 2`. The second loop uses the `i=i` default-argument trick: the default expression is evaluated at definition time, so each lambda's `i` parameter is pre-filled with the loop value at that moment, giving the expected `[0, 1, 2]`."
+  section: "5-late-binding-gotcha"
+  sectionTitle: "The late-binding loop-variable gotcha"
+
+- id: q15
+  type: predict-output
+  code: |
+    def outer():
+        x = 1
+        def middle():
+            x = 2
+            def inner():
+                nonlocal x
+                x = 99
+            inner()
+            return x
+        return middle(), x
+
+    print(outer())
+  accepted:
+    - "(99, 1)"
+    - "(99, 1)\n"
+  explanation: "`nonlocal x` in `inner` binds to the *nearest enclosing function scope* that has `x` — which is `middle`, not `outer`. So `inner` sets `middle`'s `x` to 99; `middle` returns that 99. `outer`'s own `x` is untouched and stays 1. The result is `(99, 1)`. `nonlocal` always targets the innermost enclosing function with a matching binding, no further."
+  section: "3-nonlocal-global"
+  sectionTitle: "nonlocal and global"
+
+- id: q16
+  type: predict-output
+  code: |
+    def make_adder(n):
+        def add(x):
+            return x + n
+        return add
+
+    add5 = make_adder(5)
+    add7 = make_adder(7)
+    print(add5(10), add7(10))
+    print(add5.__code__.co_freevars)
+    print(add5.__closure__[0].cell_contents)
+  accepted:
+    - "15 17\n('n',)\n5"
+    - "15 17\n('n',)\n5\n"
+  explanation: "Two closures, each capturing its own `n`. `co_freevars` lists the names a function body references but doesn't define locally — here `('n',)`. `__closure__[0].cell_contents` reads the value stored in the cell for the first (only) free variable. For `add5` that's `5`; for `add7` it would be `7`. The cells are how the captured values survive after `make_adder` returns."
+  section: "4-closures"
+  sectionTitle: "Closures"
+
+- id: q17
+  type: predict-output
+  code: |
+    def make_store():
+        items = []
+        def add(x):
+            items.append(x)
+        def reset():
+            items = []  # no nonlocal
+        def view():
+            return list(items)
+        return add, reset, view
+
+    add, reset, view = make_store()
+    add(1); add(2); add(3)
+    print(view())
+    reset()
+    print(view())
+  accepted:
+    - "[1, 2, 3]\n[1, 2, 3]"
+    - "[1, 2, 3]\n[1, 2, 3]\n"
+  explanation: "`add` mutates the captured list in place — no keyword needed. But `reset` writes `items = []` without `nonlocal items`, which creates a *local* `items` inside `reset` and does nothing to the enclosing list. So the original list is unchanged and `view()` still returns `[1, 2, 3]`. Fix: add `nonlocal items` inside `reset`, or mutate in place with `items.clear()`."
+  section: "6-closures-for-state"
+  sectionTitle: "Closures as state containers"
+
+- id: q18
+  type: predict-output
+  code: |
+    def f():
+        def g():
+            return x
+        x = 10
+        return g()
+
+    print(f())
+  accepted:
+    - "10"
+    - "10\n"
+  explanation: "`g` is defined before `x` is assigned, but that's fine — the body of `g` isn't executed at definition time. When `g()` is actually *called* (after `x = 10` has run), the LEGB lookup finds `x` in `f`'s frame with value 10. Closures resolve free variables at call time, not definition time, which is why this works and also why the late-binding loop gotcha exists."
+  section: "4-closures"
+  sectionTitle: "Closures"
+
+- id: q19
+  type: fix-bug
+  prompt: "`make_balance` should return a closure that tracks a running balance via `deposit` and returns the current balance via `read`. The current implementation crashes with `UnboundLocalError` on the first `deposit` call. Fix it."
+  starter: |
+    def make_balance(start):
+        balance = start
+        def deposit(amount):
+            balance = balance + amount
+            return balance
+        def read():
+            return balance
+        return deposit, read
+  tests: |
+    def test_initial_read():
+        _, read = make_balance(100)
+        assert read() == 100
+    def test_single_deposit():
+        deposit, read = make_balance(100)
+        assert deposit(50) == 150
+        assert read() == 150
+    def test_multiple_deposits():
+        deposit, read = make_balance(0)
+        deposit(10); deposit(20); deposit(30)
+        assert read() == 60
+    def test_independent_accounts():
+        d1, r1 = make_balance(100)
+        d2, r2 = make_balance(200)
+        d1(5)
+        assert r1() == 105
+        assert r2() == 200
+  explanation: "`balance = balance + amount` inside `deposit` makes `balance` local to `deposit`, which means the right-hand-side read finds the (unbound) local and raises `UnboundLocalError`. Add `nonlocal balance` as the first line of `deposit` so the write targets the enclosing `balance` in `make_balance`. `read` works without `nonlocal` because it only *reads* — LEGB resolves the read to the enclosing scope automatically. Only writes need the keyword."
+  section: "3-nonlocal-global"
+  sectionTitle: "nonlocal and global"
+
+- id: q20
+  type: fix-bug
+  prompt: "`build_handlers` should produce one handler per event name. Calling any of the returned handlers prints `'handling <its own event>'`. But every handler prints the same event — the last one. Fix it."
+  starter: |
+    def build_handlers(event_names):
+        handlers = []
+        for name in event_names:
+            def handler():
+                print(f"handling {name}")
+            handlers.append(handler)
+        return handlers
+  tests: |
+    def test_each_handler_prints_its_own_name(capsys):
+        handlers = build_handlers(["click", "hover", "submit"])
+        for h in handlers:
+            h()
+        out = capsys.readouterr().out
+        assert "handling click" in out
+        assert "handling hover" in out
+        assert "handling submit" in out
+    def test_three_handlers_returned():
+        assert len(build_handlers(["a", "b", "c"])) == 3
+    def test_empty_input():
+        assert build_handlers([]) == []
+  explanation: "Classic late-binding bug: every `handler` closes over the same `name` — the loop variable. By the time you call them, `name` is `'submit'`, so every handler prints 'handling submit'. Fix by capturing `name` per-function. Two idiomatic fixes: (1) use a default arg — `def handler(name=name): print(f'handling {name}')`, or (2) use a factory — `def make(name): def handler(): print(f'handling {name}'); return handler` and append `make(name)` each iteration. Both give each handler its own binding."
+  section: "5-late-binding-gotcha"
+  sectionTitle: "The late-binding loop-variable gotcha"
+
+- id: q21
+  type: fix-bug
+  prompt: "`total` should accumulate across calls to `add`, but stays stuck at 0. Find and fix the scoping bug."
+  starter: |
+    total = 0
+
+    def add(n):
+        total = total + n
+        return total
+  tests: |
+    def test_first_add_updates_total():
+        import sys
+        mod = sys.modules[__name__]
+        mod.total = 0
+        assert add(5) == 5
+        assert mod.total == 5
+    def test_second_add_accumulates():
+        import sys
+        mod = sys.modules[__name__]
+        mod.total = 0
+        add(3)
+        add(4)
+        assert mod.total == 7
+    def test_add_zero_is_noop():
+        import sys
+        mod = sys.modules[__name__]
+        mod.total = 10
+        assert add(0) == 10
+        assert mod.total == 10
+  explanation: "`total = total + n` makes `total` local to `add`, so the read on the right-hand side hits an unbound local and raises `UnboundLocalError` — or, if you avoided the error, the assignment only ever updates a local that vanishes on return. Fix with `global total` as the first line of `add`, so the assignment targets the module-level name. (A cleaner design would avoid module-level mutable state entirely — pass `total` in, or wrap `add` and state in a factory that returns a closure — but the minimal fix to the given interface is `global`.)"
+  section: "3-nonlocal-global"
+  sectionTitle: "nonlocal and global"
+
+- id: q22
+  type: fix-bug
+  prompt: "`make_memo` should cache results of `fn` so that the second call with the same argument returns the cached value without calling `fn` again. Currently every call recomputes. Fix it."
+  starter: |
+    def make_memo(fn):
+        def wrapper(x):
+            cache = {}
+            if x in cache:
+                return cache[x]
+            result = fn(x)
+            cache[x] = result
+            return result
+        return wrapper
+  tests: |
+    def test_cache_hits_after_first_call():
+        calls = []
+        def slow(n):
+            calls.append(n)
+            return n * n
+        memo = make_memo(slow)
+        memo(3); memo(3); memo(3)
+        assert calls == [3]  # called once, not three times
+    def test_different_args_both_cached():
+        calls = []
+        def slow(n):
+            calls.append(n)
+            return n + 1
+        memo = make_memo(slow)
+        memo(1); memo(2); memo(1); memo(2)
+        assert calls == [1, 2]
+    def test_result_correct():
+        memo = make_memo(lambda n: n * 10)
+        assert memo(4) == 40
+        assert memo(4) == 40
+  explanation: "The bug: `cache = {}` is inside `wrapper`, so a fresh empty dict is created on every call — no cache ever survives. Move `cache = {}` up one scope, into `make_memo`, so the dict lives in the enclosing frame and is captured (mutated) by `wrapper` across calls. No `nonlocal` is needed because we only mutate (`cache[x] = result`), never rebind. Correct shape: `def make_memo(fn): cache = {}; def wrapper(x): ...; return wrapper`."
+  section: "6-closures-for-state"
+  sectionTitle: "Closures as state containers"
+
+- id: q23
+  type: refactor
+  prompt: "`make_multiplier` currently uses a module-level dict to track per-factor multipliers, which leaks state between calls and isn't thread-safe. Refactor it to use a closure: each call to `make_multiplier(factor)` should return a new function that multiplies its argument by that `factor`, without any module-level state. Remove the dict and the counter entirely."
+  starter: |
+    _factors = {}
+    _next_id = 0
+
+    def make_multiplier(factor):
+        global _next_id
+        my_id = _next_id
+        _next_id += 1
+        _factors[my_id] = factor
+        def multiply(x):
+            return x * _factors[my_id]
+        return multiply
+  tests: |
+    def test_basic_multiplier():
+        double = make_multiplier(2)
+        assert double(5) == 10
+        assert double(0) == 0
+    def test_multiple_independent_multipliers():
+        double = make_multiplier(2)
+        triple = make_multiplier(3)
+        assert double(10) == 20
+        assert triple(10) == 30
+    def test_factor_captured_per_call():
+        fs = [make_multiplier(i) for i in range(1, 5)]
+        assert [f(10) for f in fs] == [10, 20, 30, 40]
+    def test_negative_and_float():
+        m = make_multiplier(-1.5)
+        assert m(4) == -6.0
+  explanation: "A closure makes the ID/dict machinery unnecessary — `factor` is already the enclosing-scope variable you need to capture. The refactored form is: `def make_multiplier(factor):\n    def multiply(x):\n        return x * factor\n    return multiply`. Each call to `make_multiplier` creates a fresh `factor` binding and a fresh `multiply` closing over it. The module-level `_factors` dict and `_next_id` counter go away, and with them the `global` keyword, the manual IDs, and the implicit sharing. The final test also catches the late-binding bug — it passes here because `factor` is a *parameter* of `make_multiplier`, so each call gets its own frame with its own `factor`, unlike a loop variable."
+  section: "4-closures"
+  sectionTitle: "Closures"
+
+- id: q24
+  type: refactor
+  prompt: "`EventBus` is a one-method class with shared mutable state. Refactor it to a closure-based factory `make_event_bus()` that returns `(subscribe, publish)`. `subscribe(callback)` registers a callback; `publish(event)` calls every registered callback with the event. No classes, no module-level state. All tests must continue to pass without modification."
+  starter: |
+    class EventBus:
+        def __init__(self):
+            self.subscribers = []
+
+        def subscribe(self, callback):
+            self.subscribers.append(callback)
+
+        def publish(self, event):
+            for cb in self.subscribers:
+                cb(event)
+
+
+    def make_event_bus():
+        bus = EventBus()
+        return bus.subscribe, bus.publish
+  tests: |
+    def test_single_subscriber_receives_event():
+        subscribe, publish = make_event_bus()
+        received = []
+        subscribe(received.append)
+        publish("hello")
+        assert received == ["hello"]
+    def test_multiple_subscribers_all_fire():
+        subscribe, publish = make_event_bus()
+        a, b = [], []
+        subscribe(a.append)
+        subscribe(b.append)
+        publish("x")
+        assert a == ["x"] and b == ["x"]
+    def test_publish_with_no_subscribers_is_noop():
+        _, publish = make_event_bus()
+        publish("silent")  # should not raise
+    def test_two_buses_are_independent():
+        s1, p1 = make_event_bus()
+        s2, p2 = make_event_bus()
+        seen1, seen2 = [], []
+        s1(seen1.append)
+        s2(seen2.append)
+        p1("one")
+        p2("two")
+        assert seen1 == ["one"]
+        assert seen2 == ["two"]
+  explanation: "Closure refactor: `def make_event_bus():\n    subscribers = []\n    def subscribe(cb):\n        subscribers.append(cb)\n    def publish(event):\n        for cb in subscribers:\n            cb(event)\n    return subscribe, publish`. Both inner functions close over the same `subscribers` list. No `nonlocal` is needed — `subscribers.append(...)` mutates the list in place rather than rebinding the name. The independence test (two buses) passes because each call to `make_event_bus` creates a fresh `subscribers` binding in a fresh frame, so the two buses cannot see each other's subscribers — the exact same reason `make_counter()` produced independent counters earlier."
+  section: "6-closures-for-state"
+  sectionTitle: "Closures as state containers"
+
+- id: q25
+  type: short-answer
+  question: "Explain why `for i in range(3): funcs.append(lambda: i)` makes all the resulting lambdas return the same value, and describe two different fixes."
+  reference: "Closures in Python capture variable *names*, not values. All three `lambda: i` expressions create functions that, when called, will look up the name `i` in the enclosing scope at call time (late binding). The `for` loop uses a single `i` that is repeatedly rebound, and by the time you call any of the stored lambdas, the loop has finished with `i == 2`. All three lambdas look up that shared `i` and see `2`. Fix 1: default argument — `lambda i=i: i`. Default-argument expressions are evaluated at function-definition time (on each iteration) and stored in the function's defaults, so each lambda gets its own pre-bound `i`. Fix 2: factory function — `def make(i): return lambda: i` and append `make(i)` each iteration. The parameter `i` of `make` is a fresh binding per call, and each returned lambda closes over its own parameter cell instead of the loop variable. Both fixes work because they move the capture out of the shared loop variable and into a per-lambda binding."
+  explanation: "Key points the answer should hit: (1) closures capture names, not values; (2) the `for` loop rebinds a single `i`, so all lambdas share one cell; (3) lookup happens at call time (late binding), so all calls see the final value (2); (4) at least two valid fixes — the default-arg trick, a factory function, or `functools.partial` — with a sentence on *why* each works (because the binding is now per-lambda rather than shared). An answer that says 'use a default argument' without explaining why it fixes the bug is incomplete."
+  section: "5-late-binding-gotcha"
+  sectionTitle: "The late-binding loop-variable gotcha"

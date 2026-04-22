@@ -1,0 +1,90 @@
+---
+kind: section
+title: "split, chunk, and unbind"
+order: 6
+moduleSlug: "42-shape-manipulation"
+---
+
+The inverses of `cat` and `stack`. If `cat` glues a list of tensors together along an existing axis, then `split` and `chunk` break one tensor back into a list along that axis. If `stack` introduces a new axis, then `unbind` removes one.
+
+### `split(size, dim)` — by absolute size
+
+`torch.split(x, size, dim)` breaks `x` along `dim` into pieces of exactly `size` each (with a possibly shorter last piece if the length does not divide evenly). You pass the **chunk size**, not the chunk count.
+
+```python
+>>> x = torch.arange(10)
+>>> torch.split(x, 3, dim=0)
+(tensor([0, 1, 2]), tensor([3, 4, 5]), tensor([6, 7, 8]), tensor([9]))
+```
+
+10 divided into chunks of 3 gives three full chunks and one remainder of size 1. `split` returns a `tuple` of views (each sharing memory with the original), not a new tensor.
+
+You can also pass a **list of sizes** for unequal splits:
+
+```python
+>>> torch.split(x, [2, 5, 3], dim=0)
+(tensor([0, 1]), tensor([2, 3, 4, 5, 6]), tensor([7, 8, 9]))
+```
+
+The sizes must sum to the axis length. This is useful when a tensor packs several semantic regions into one axis — for instance, the QKV concat output of a fused linear layer, where the three pieces have sizes `(H * D, H * D, H * D)` along the feature axis.
+
+### `chunk(n, dim)` — by count
+
+`torch.chunk(x, n, dim)` breaks `x` along `dim` into **`n` roughly-equal pieces** — you pass the chunk **count**, and PyTorch picks the sizes. When the length divides evenly, all chunks have the same size; when it does not, the early chunks get one extra element and the tail may be shorter (or there may be fewer chunks than `n` if the axis is too short).
+
+```python
+>>> x = torch.arange(10)
+>>> torch.chunk(x, 3, dim=0)
+(tensor([0, 1, 2, 3]), tensor([4, 5, 6, 7]), tensor([8, 9]))
+>>> torch.chunk(x, 5, dim=0)
+(tensor([0, 1]), tensor([2, 3]), tensor([4, 5]), tensor([6, 7]), tensor([8, 9]))
+```
+
+With 10 elements into 3 chunks, PyTorch gives you `[4, 4, 2]`. With 10 into 5, `[2, 2, 2, 2, 2]`.
+
+A common pattern: the fused QKV linear layer. A Transformer block often projects to `3 * embed_dim` in a single linear, then splits:
+
+```python
+>>> qkv = torch.randn(8, 128, 3 * 64)        # (B, T, 3*D)
+>>> q, k, v = qkv.chunk(3, dim=-1)
+>>> q.shape, k.shape, v.shape
+(torch.Size([8, 128, 64]), torch.Size([8, 128, 64]), torch.Size([8, 128, 64]))
+```
+
+Three equal chunks along the last axis, unpacked into three tensors in one line.
+
+### `unbind(dim)` — the inverse of `stack`
+
+`x.unbind(dim)` removes an axis entirely and returns a tuple of slices along that axis. If `x.shape[dim] == N`, you get back `N` tensors, each with `dim` removed (so one fewer axis than the input).
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> x.unbind(dim=0)
+(tensor([0, 1, 2, 3]), tensor([4, 5, 6, 7]), tensor([8, 9, 10, 11]))
+>>> len(x.unbind(dim=0)), x.unbind(dim=0)[0].shape
+(3, torch.Size([4]))
+```
+
+`unbind(dim=0)` is equivalent to `[x[i] for i in range(x.size(0))]` — row by row — but without the Python loop. It is the exact inverse of `stack`: whatever you `stack`ed along a dim, `unbind` on that dim gets you back a tuple of the originals.
+
+```python
+>>> samples = [torch.randn(3, 4) for _ in range(5)]
+>>> batch = torch.stack(samples, dim=0)       # (5, 3, 4)
+>>> back = batch.unbind(dim=0)                # tuple of 5 tensors, each (3, 4)
+>>> all(torch.equal(a, b) for a, b in zip(samples, back))
+True
+```
+
+### Quick reference
+
+| Operation        | Keeps axis? | Input  | Output                        |
+| ---------------- | ----------- | ------ | ----------------------------- |
+| `cat(xs, dim)`   | yes         | list   | single tensor, larger on `dim` |
+| `stack(xs, dim)` | adds axis   | list   | single tensor, one more axis   |
+| `split(x, size)` | yes         | tensor | tuple, each chunk `size` long  |
+| `chunk(x, n)`    | yes         | tensor | tuple of `n` roughly-equal chunks |
+| `x.unbind(dim)`  | removes axis | tensor | tuple of slices, one less axis |
+
+When you see "I have a list, want one tensor" — `cat` or `stack`. When you see "I have one tensor, want a list (or tuple of fixed count)" — `split`, `chunk`, or `unbind`. Choose based on whether the axis count should change.
+
+> **Note:** `split`, `chunk`, and `unbind` all return tuples of **views** into the original tensor — no copy. The inverses `cat` and `stack` always copy. That asymmetry is common in PyTorch: splitting is cheap, joining is not.

@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Advanced Indexing"
+order: 44
+---
+
+Basic slicing in PyTorch is easy. `x[0]`, `x[1:5]`, `x[..., -1]` — once you've used NumPy for an afternoon these read like English. The trouble is that "basic slicing" is about 10% of what you actually do with tensors. The other 90% is pulling out the *right* subset of a batched structured tensor — the top-5 tokens per row, the correct class logit for each sample, the non-padding positions across a mini-batch, the attention mask for a specific head. None of that is expressible with `start:stop:step`. It's all advanced indexing: integer-array indexing, boolean masks, `gather`, `scatter`, `index_select`, `masked_select`.
+
+The reason this module exists as its own thing is that advanced indexing is where most real tensor code lives and where most shape bugs hide. A language model's cross-entropy loss is a `gather` followed by a mean. Beam search is `topk` plus `gather`. Attention with a causal mask is a `masked_fill`. Computing per-example gradients is fancy indexing with a batch index. If you cannot fluently write these without loops, you'll either spend half your time benchmarking Python for-loops over the batch dimension, or — worse — write something that runs but silently computes the wrong thing because you indexed with a broadcasted shape you didn't expect.
+
+The subtle point is that each indexing mode has a specific output shape rule, and those rules don't always compose the way you'd guess. `x[mask]` flattens; `torch.where(mask, a, b)` does not. `x[[0, 1], [2, 3]]` pairs indices elementwise (two elements); `x[[0, 1]][:, [2, 3]]` is the 2x2 submatrix. `gather(dim, index)` has output shape *equal to the index shape*, not the input shape. Mixing integer arrays with slices produces something people genuinely get wrong on whiteboard interviews. You need these committed to muscle memory.
+
+This module covers the six primary indexing tools in PyTorch: basic slicing (as a quick recap, including the view-vs-copy distinction that shows up everywhere), fancy integer-array indexing, boolean masks, `gather`/`scatter`, `index_select`/`masked_select`, and a tour of patterns — top-K with gather, per-sample token selection, scatter_add for sparse updates, and padding masks via multiplication rather than index removal. The capstone has you build a small classification-helpers library that implements all of these from first principles.
+
+You'll need `pip install torch` to run the capstone. The MDX predict-output questions may also use `torch`. Use the table of contents below to work through each section.

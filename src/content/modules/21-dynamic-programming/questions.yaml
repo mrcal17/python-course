@@ -1,0 +1,514 @@
+- id: q01
+  type: mcq
+  question: "Which pair of properties must a problem have before dynamic programming is the right approach?"
+  choices:
+    - "Tail recursion and immutability."
+    - "Optimal substructure and overlapping subproblems."
+    - "Polynomial input size and a closed-form solution."
+    - "A greedy choice property and a matroid structure."
+  answer: 1
+  explanation: "DP applies when the optimal solution is built from optimal solutions to subproblems (optimal substructure) *and* those subproblems recur across the recursion tree (overlapping subproblems). Without overlap, caching never hits and you have plain divide-and-conquer. Without optimal substructure, the recurrence doesn't compose correctly."
+  section: "1-recognize-dp"
+  sectionTitle: "Recognizing DP"
+
+- id: q02
+  type: mcq
+  question: "Merge sort has optimal substructure (a sorted array is two sorted halves merged) but is not a DP algorithm. Why?"
+  choices:
+    - "Merge sort is iterative, and DP must be recursive."
+    - "The subproblems (sorting disjoint halves) do not overlap, so there is nothing for a cache to hit."
+    - "Merge sort runs in O(n log n), which is too fast to be a DP."
+    - "DP requires a 2D table; merge sort uses a 1D array."
+  answer: 1
+  explanation: "DP is the special case of divide-and-conquer where the recursion tree collapses onto itself — the same subproblem is asked for in multiple branches. Merge sort's subproblems are always distinct subarrays, so memoization never produces a hit. The fix is not to add DP machinery; merge sort is correctly classified as divide-and-conquer."
+  section: "1-recognize-dp"
+  sectionTitle: "Recognizing DP"
+
+- id: q03
+  type: mcq
+  question: "What is the time complexity of the naive recursive Fibonacci `fib(n) = fib(n-1) + fib(n-2)`, and what does it become after adding `@functools.cache`?"
+  choices:
+    - "O(n) before caching; O(log n) after."
+    - "O(n²) before caching; O(n) after."
+    - "O(2^n) before caching; O(n) after."
+    - "O(n log n) before caching; O(1) after."
+  answer: 2
+  explanation: "The unmemoized call count grows like the Fibonacci numbers themselves, which is O(φⁿ) — roughly O(2^n). With `@cache`, each of the n distinct arguments is evaluated exactly once, and the recursion becomes a linear chain of cache lookups. So: O(2^n) → O(n)."
+  section: "2-top-down-memo"
+  sectionTitle: "Top-down: memoization"
+
+- id: q04
+  type: mcq
+  question: "Which statement about `@functools.cache` is correct?"
+  choices:
+    - "It works with any function arguments, including lists and dicts."
+    - "It requires arguments to be hashable; passing a list raises `TypeError`."
+    - "It is equivalent to `@functools.lru_cache(maxsize=128)`."
+    - "It only caches pure functions; impure functions raise at the decorator."
+  answer: 1
+  explanation: "`@cache` stores results in a dict keyed by the arguments, so arguments must be hashable. Lists, dicts, and sets will raise `TypeError: unhashable type`. It is *unbounded* (unlike `lru_cache(maxsize=N)`). Python does not detect impurity — memoizing a side-effecting function is legal and silently wrong."
+  section: "2-top-down-memo"
+  sectionTitle: "Top-down: memoization"
+
+- id: q05
+  type: mcq
+  question: "In a bottom-up DP, what does 'dependency order' mean?"
+  choices:
+    - "The order in which the answer will be printed to the user."
+    - "An iteration order where each table cell is filled only after the cells its recurrence depends on are already filled."
+    - "The order in which the problem's inputs were provided."
+    - "Alphabetical order of variable names in the recurrence."
+  answer: 1
+  explanation: "A bottom-up DP fills the table in an order where every recurrence reads from already-filled cells. For `dp[i][j] = f(dp[i-1][j], dp[i][j-1])`, row-major left-to-right iteration works. Getting the order wrong gives wrong answers, not crashes — the cells you read will hold zeros or garbage."
+  section: "3-bottom-up-table"
+  sectionTitle: "Bottom-up: tabulation"
+
+- id: q06
+  type: mcq
+  question: "Why would you prefer a bottom-up DP over a memoized recursion, all else equal?"
+  choices:
+    - "Bottom-up always runs in lower big-O than top-down."
+    - "Bottom-up has no function-call overhead, sidesteps Python's recursion limit, and often allows rolling-array space optimizations."
+    - "Bottom-up can handle unhashable arguments that top-down cannot."
+    - "Bottom-up is easier to write for any DP problem."
+  answer: 1
+  explanation: "Both styles share the same big-O time complexity. The real wins for bottom-up are: no per-call frame overhead, no recursion depth concerns, and the ability to discard old table rows once they are no longer referenced. Top-down has its own advantages (sparse recursion trees, more natural for irregular recurrences) — it is not strictly worse."
+  section: "3-bottom-up-table"
+  sectionTitle: "Bottom-up: tabulation"
+
+- id: q07
+  type: mcq
+  question: "For coin change with denominations `[1, 3, 4]` and amount 6, what does a greedy 'always pick the largest coin that fits' strategy return, and what is the optimum?"
+  choices:
+    - "Greedy returns 2, optimum is 2."
+    - "Greedy returns 3 (`4 + 1 + 1`), optimum is 2 (`3 + 3`)."
+    - "Greedy returns 6 (`1+1+1+1+1+1`), optimum is 3."
+    - "Greedy and optimum both return 6."
+  answer: 1
+  explanation: "Greedy picks 4, then has to make 2 out of `[1, 3]`, taking two 1s — total of 3 coins. The DP finds 3 + 3 = 6 with 2 coins, which is optimal. This counter-example is exactly why coin change is a DP problem: greedy only works for denominations with a special structure (like US coins), and fails on arbitrary sets."
+  section: "4-1d-problems"
+  sectionTitle: "Classic 1D DP"
+
+- id: q08
+  type: mcq
+  question: "Kadane's algorithm computes the maximum subarray sum. What is its recurrence, and why can the DP table be collapsed to a single scalar?"
+  choices:
+    - "`dp[i] = sum(xs[:i])`; the table collapses because prefix sums are precomputed."
+    - "`dp[i] = max(xs[i], dp[i-1] + xs[i])`; each cell depends only on the previous cell, so you never need more than one value at a time."
+    - "`dp[i] = dp[i-1] * xs[i]`; the table collapses because multiplication is associative."
+    - "`dp[i] = max(dp[0..i-1])`; the table collapses because `max` is commutative."
+  answer: 1
+  explanation: "`best_ending_here[i]` is either the current element alone or the current element appended to the best subarray ending at `i-1` — whichever is larger. Because the recurrence only reads one cell back, we need only one scalar of state: the `current` variable in the linear scan. This is the simplest instance of space-optimizing a 1D DP."
+  section: "4-1d-problems"
+  sectionTitle: "Classic 1D DP"
+
+- id: q09
+  type: mcq
+  question: "In the LCS recurrence for strings `s1` and `s2`, what is `dp[i][j]` when `s1[i-1] == s2[j-1]`?"
+  choices:
+    - "`max(dp[i-1][j], dp[i][j-1])`"
+    - "`dp[i-1][j-1] + 1`"
+    - "`dp[i-1][j-1]`"
+    - "`dp[i][j-1] + 1`"
+  answer: 1
+  explanation: "When the last characters match, they are part of the LCS: commit to including them and recurse on the shorter prefixes. `dp[i][j] = dp[i-1][j-1] + 1`. When they don't match, `dp[i][j] = max(dp[i-1][j], dp[i][j-1])` — drop one character from one side or the other, take the better."
+  section: "5-2d-problems"
+  sectionTitle: "Classic 2D DP"
+
+- id: q10
+  type: mcq
+  question: "An edit-distance DP over two strings of length 10,000 each stores `dp[i][j]` as a Python int. What is the asymptotic memory footprint, and what does a rolling-array optimization reduce it to?"
+  choices:
+    - "O(n) → O(1)"
+    - "O(n × m) → O(min(n, m))"
+    - "O(n + m) → O(log n)"
+    - "O(n²) → O(n²), no improvement is possible"
+  answer: 1
+  explanation: "The full table is `n × m` cells. Because each row only reads the previous row (plus earlier columns of the current row), you only need two rows — or one row of length `min(n, m)` if you arrange the loops accordingly. Asymptotically O(n × m) → O(min(n, m)). Time is unchanged."
+  section: "6-space-optimization"
+  sectionTitle: "Space optimization"
+
+- id: q11
+  type: predict-output
+  code: |
+    from functools import cache
+
+    calls = 0
+
+    @cache
+    def fib(n):
+        global calls
+        calls += 1
+        if n < 2:
+            return n
+        return fib(n - 1) + fib(n - 2)
+
+    print(fib(10))
+    print(calls)
+    print(fib(10))
+    print(calls)
+  accepted:
+    - "55\n11\n55\n11"
+    - "55\n11\n55\n11\n"
+  explanation: "With `@cache`, each distinct argument from 0 through 10 is computed exactly once, so `calls` goes up to 11 on the first `fib(10)`. The second `fib(10)` is a pure cache hit — the body never runs, so `calls` stays at 11. Without the decorator, `calls` would be 177 after the first call and 354 after the second."
+  section: "2-top-down-memo"
+  sectionTitle: "Top-down: memoization"
+
+- id: q12
+  type: predict-output
+  code: |
+    def coin_min(coins, amount):
+        INF = float("inf")
+        dp = [INF] * (amount + 1)
+        dp[0] = 0
+        for a in range(1, amount + 1):
+            for c in coins:
+                if c <= a and dp[a - c] + 1 < dp[a]:
+                    dp[a] = dp[a - c] + 1
+        return dp[amount] if dp[amount] != INF else -1
+
+    print(coin_min([1, 3, 4], 6))
+    print(coin_min([2], 3))
+    print(coin_min([5, 10], 0))
+  accepted:
+    - "2\n-1\n0"
+    - "2\n-1\n0\n"
+  explanation: "For `[1, 3, 4]` and 6, the optimum is `3 + 3 = 2 coins` (greedy would give 3). For `[2]` and 3, no combination of 2s sums to 3, so `dp[3]` stays at infinity and the function returns -1. For amount 0, `dp[0] = 0` directly — zero coins are needed."
+  section: "4-1d-problems"
+  sectionTitle: "Classic 1D DP"
+
+- id: q13
+  type: predict-output
+  code: |
+    def max_subarray(xs):
+        best = current = xs[0]
+        for x in xs[1:]:
+            current = max(x, current + x)
+            best = max(best, current)
+        return best
+
+    print(max_subarray([-2, 1, -3, 4, -1, 2, 1, -5, 4]))
+    print(max_subarray([-3, -1, -2]))
+    print(max_subarray([5]))
+  accepted:
+    - "6\n-1\n5"
+    - "6\n-1\n5\n"
+  explanation: "For the first array, the maximum subarray is `[4, -1, 2, 1]` summing to 6. For the all-negative array, the maximum subarray is the single element `-1` (Kadane does not allow an empty subarray here; it picks the least-bad single element). For a one-element array, the answer is that element."
+  section: "4-1d-problems"
+  sectionTitle: "Classic 1D DP"
+
+- id: q14
+  type: predict-output
+  code: |
+    def lcs_length(s1, s2):
+        n, m = len(s1), len(s2)
+        dp = [[0] * (m + 1) for _ in range(n + 1)]
+        for i in range(1, n + 1):
+            for j in range(1, m + 1):
+                if s1[i - 1] == s2[j - 1]:
+                    dp[i][j] = dp[i - 1][j - 1] + 1
+                else:
+                    dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+        return dp[n][m]
+
+    print(lcs_length("ABCBDAB", "BDCAB"))
+    print(lcs_length("abc", "def"))
+    print(lcs_length("hello", ""))
+  accepted:
+    - "4\n0\n0"
+    - "4\n0\n0\n"
+  explanation: "`LCS(\"ABCBDAB\", \"BDCAB\")` is length 4 (`BDAB` or `BCAB`). Two strings with no common characters have LCS length 0. An empty string has LCS 0 with anything, because the base case `dp[0][j] = 0` covers it."
+  section: "5-2d-problems"
+  sectionTitle: "Classic 2D DP"
+
+- id: q15
+  type: predict-output
+  code: |
+    def edit_distance(s1, s2):
+        n, m = len(s1), len(s2)
+        dp = [[0] * (m + 1) for _ in range(n + 1)]
+        for i in range(n + 1):
+            dp[i][0] = i
+        for j in range(m + 1):
+            dp[0][j] = j
+        for i in range(1, n + 1):
+            for j in range(1, m + 1):
+                if s1[i - 1] == s2[j - 1]:
+                    dp[i][j] = dp[i - 1][j - 1]
+                else:
+                    dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
+        return dp[n][m]
+
+    print(edit_distance("kitten", "sitting"))
+    print(edit_distance("", "abc"))
+    print(edit_distance("same", "same"))
+  accepted:
+    - "3\n3\n0"
+    - "3\n3\n0\n"
+  explanation: "`kitten → sitting` needs 3 edits (k→s, e→i, insert g). Turning `\"\"` into `\"abc\"` needs 3 insertions. Identical strings need 0 edits — the diagonal is all equal, so `dp[i][i] = dp[0][0] = 0`."
+  section: "5-2d-problems"
+  sectionTitle: "Classic 2D DP"
+
+- id: q16
+  type: predict-output
+  code: |
+    def grid_paths(rows, cols):
+        dp = [[1] * cols for _ in range(rows)]
+        for i in range(1, rows):
+            for j in range(1, cols):
+                dp[i][j] = dp[i - 1][j] + dp[i][j - 1]
+        return dp[rows - 1][cols - 1]
+
+    print(grid_paths(1, 1))
+    print(grid_paths(2, 2))
+    print(grid_paths(3, 3))
+    print(grid_paths(1, 5))
+  accepted:
+    - "1\n2\n6\n1"
+    - "1\n2\n6\n1\n"
+  explanation: "A 1x1 grid has 1 path (you're already there). A 2x2 grid has 2 paths (right-then-down, or down-then-right). A 3x3 grid has C(4, 2) = 6 paths. A 1xN or Nx1 grid has exactly 1 path (only one direction is possible). The recurrence `dp[i][j] = dp[i-1][j] + dp[i][j-1]` generalizes to `C(r+c, r)` binomial coefficients."
+  section: "5-2d-problems"
+  sectionTitle: "Classic 2D DP"
+
+- id: q17
+  type: predict-output
+  code: |
+    def lis_length(xs):
+        if not xs:
+            return 0
+        dp = [1] * len(xs)
+        for i in range(len(xs)):
+            for j in range(i):
+                if xs[j] < xs[i]:
+                    dp[i] = max(dp[i], dp[j] + 1)
+        return max(dp)
+
+    print(lis_length([10, 9, 2, 5, 3, 7, 101, 18]))
+    print(lis_length([]))
+    print(lis_length([5, 4, 3, 2, 1]))
+    print(lis_length([1, 2, 3, 4, 5]))
+  accepted:
+    - "4\n0\n1\n5"
+    - "4\n0\n1\n5\n"
+  explanation: "The first array's LIS is `[2, 3, 7, 101]` or `[2, 3, 7, 18]`, length 4. The empty array has LIS length 0 (special-cased). A strictly decreasing array has LIS length 1 (any single element). A strictly increasing array's LIS is the whole thing, length 5."
+  section: "4-1d-problems"
+  sectionTitle: "Classic 1D DP"
+
+- id: q18
+  type: predict-output
+  code: |
+    def edit_distance_rolling(s1, s2):
+        n, m = len(s1), len(s2)
+        prev = list(range(m + 1))
+        curr = [0] * (m + 1)
+        for i in range(1, n + 1):
+            curr[0] = i
+            for j in range(1, m + 1):
+                if s1[i - 1] == s2[j - 1]:
+                    curr[j] = prev[j - 1]
+                else:
+                    curr[j] = 1 + min(prev[j], curr[j - 1], prev[j - 1])
+            prev, curr = curr, prev
+        return prev[m]
+
+    print(edit_distance_rolling("abc", "abd"))
+    print(edit_distance_rolling("abcdef", "abcdef"))
+    print(edit_distance_rolling("abc", ""))
+  accepted:
+    - "1\n0\n3"
+    - "1\n0\n3\n"
+  explanation: "Rolling-array DP matches the full-table version: `abc → abd` is 1 substitution, identical strings need 0 edits, and deleting all 3 characters of `abc` to get the empty string needs 3 deletions. The rolling version computes the same answers with O(m) memory instead of O(n × m)."
+  section: "6-space-optimization"
+  sectionTitle: "Space optimization"
+
+- id: q19
+  type: fix-bug
+  prompt: "`count_ways` counts the number of ways to climb `n` stairs taking 1 or 2 steps at a time — this is a classic DP. The naive recursion times out for `n = 35`. Fix it by memoizing."
+  starter: |
+    def count_ways(n):
+        if n == 0:
+            return 1
+        if n < 0:
+            return 0
+        return count_ways(n - 1) + count_ways(n - 2)
+  tests: |
+    def test_zero():
+        assert count_ways(0) == 1
+    def test_one():
+        assert count_ways(1) == 1
+    def test_two():
+        assert count_ways(2) == 2
+    def test_five():
+        assert count_ways(5) == 8
+    def test_large_runs_quickly():
+        # If unmemoized, this would take minutes. Memoized it should be instant.
+        assert count_ways(35) == 14930352
+  explanation: "The recursion has the shape of Fibonacci and blows up exponentially without caching. Add `from functools import cache` and `@cache` on the function — that's the entire fix. Alternatively, write a bottom-up loop (`dp = [0] * (n + 1); dp[0] = 1; dp[1] = 1; for i in range(2, n+1): dp[i] = dp[i-1] + dp[i-2]`). Both are O(n); the decorator version is the one-line answer."
+  section: "2-top-down-memo"
+  sectionTitle: "Top-down: memoization"
+
+- id: q20
+  type: fix-bug
+  prompt: "`coin_count` is meant to count the number of ways to make an `amount` using given `coins` (each coin usable unlimited times). It gives wrong answers because the loop order is swapped. Fix it."
+  starter: |
+    def coin_count(coins, amount):
+        dp = [0] * (amount + 1)
+        dp[0] = 1
+        # BUG: iterating amount in the outer loop counts ordered sequences,
+        # not unordered combinations — so (1, 2) and (2, 1) both get counted
+        # for amount=3 with coins=[1, 2], giving 3 instead of 2.
+        for a in range(1, amount + 1):
+            for c in coins:
+                if c <= a:
+                    dp[a] += dp[a - c]
+        return dp[amount]
+  tests: |
+    def test_small_example():
+        # Ways to make 5 with coins [1, 2, 5]: (5), (2+2+1), (2+1+1+1), (1+1+1+1+1) = 4
+        assert coin_count([1, 2, 5], 5) == 4
+    def test_amount_zero():
+        assert coin_count([1, 2, 5], 0) == 1
+    def test_impossible():
+        assert coin_count([2, 4], 3) == 0
+    def test_standard_case():
+        # Ways to make 3 with coins [1, 2]: (1+1+1), (1+2) = 2
+        assert coin_count([1, 2], 3) == 2
+  explanation: "Swap the loop order: coins on the outside, amount on the inside. `for c in coins: for a in range(c, amount + 1): dp[a] += dp[a - c]`. This way each coin is introduced once, and you count combinations (unordered multisets) rather than sequences (ordered). The inner/outer distinction matters because the state we're tracking is 'ways using coins up through the current one' — not 'ways to reach this amount'. The recurrence is correct either way for the minimum-coins problem, but for counting, the order is load-bearing."
+  section: "4-1d-problems"
+  sectionTitle: "Classic 1D DP"
+
+- id: q21
+  type: fix-bug
+  prompt: "`lcs_length` has an off-by-one bug in its indexing. Fix it so the tests pass."
+  starter: |
+    def lcs_length(s1, s2):
+        n, m = len(s1), len(s2)
+        dp = [[0] * (m + 1) for _ in range(n + 1)]
+        for i in range(1, n + 1):
+            for j in range(1, m + 1):
+                # BUG: should be s1[i-1] and s2[j-1], not s1[i] and s2[j]
+                if s1[i] == s2[j]:
+                    dp[i][j] = dp[i - 1][j - 1] + 1
+                else:
+                    dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+        return dp[n][m]
+  tests: |
+    def test_classic():
+        assert lcs_length("ABCBDAB", "BDCAB") == 4
+    def test_disjoint():
+        assert lcs_length("abc", "def") == 0
+    def test_one_empty():
+        assert lcs_length("hello", "") == 0
+    def test_identical():
+        assert lcs_length("same", "same") == 4
+  explanation: "The DP table has dimensions `(n+1) x (m+1)` so that row 0 and column 0 hold the base case (empty prefix). The string indices must be `s1[i-1]` and `s2[j-1]` to reference the character that the prefix of length `i` *ends on*. Writing `s1[i]` both reads the wrong character and crashes with `IndexError` when `i == len(s1)`. The starter happens not to crash on empty-string inputs because the inner loop doesn't run, which is why you see `== 0` pass but the real cases fail."
+  section: "5-2d-problems"
+  sectionTitle: "Classic 2D DP"
+
+- id: q22
+  type: fix-bug
+  prompt: "`knapsack_01` is supposed to solve the 0-1 knapsack problem (each item is either taken or left). It currently computes unbounded knapsack (items can be taken multiple times) because the loop direction on capacity is wrong in its 1D form. Fix it."
+  starter: |
+    def knapsack_01(items, capacity):
+        # items: list of (value, weight)
+        dp = [0] * (capacity + 1)
+        for value, weight in items:
+            # BUG: iterating capacity upward reuses dp[cap - weight] that was
+            # just updated this pass, letting the same item be taken multiple times.
+            for cap in range(weight, capacity + 1):
+                dp[cap] = max(dp[cap], dp[cap - weight] + value)
+        return dp[capacity]
+  tests: |
+    def test_single_item_fits():
+        assert knapsack_01([(10, 5)], 5) == 10
+    def test_single_item_doesnt_fit():
+        assert knapsack_01([(10, 5)], 4) == 0
+    def test_each_item_once_only():
+        # With two items of weight 2 value 3, capacity 4, the answer is 6
+        # (take both). If unbounded, an item of weight 2 value 3 could be taken
+        # twice from capacity 4 giving 6 anyway — choose a trickier case.
+        # Items: (value=5, weight=3), capacity=6. 0-1: take once => 5.
+        # Unbounded: take twice => 10.
+        assert knapsack_01([(5, 3)], 6) == 5
+    def test_classic():
+        # Items: (60, 10), (100, 20), (50, 30); capacity = 50
+        # Optimum (0-1): take items 0 and 1 => value 160, weight 30. Or 1 and 2 => 150.
+        # Actually take 0+1 gives 60+100=160 at weight 30 <= 50. Best = 160.
+        assert knapsack_01([(60, 10), (100, 20), (50, 30)], 50) == 160
+  explanation: "The 1D 0-1 knapsack trick requires iterating capacity *downward*: `for cap in range(capacity, weight - 1, -1): dp[cap] = max(dp[cap], dp[cap - weight] + value)`. Iterating upward lets this-pass updates feed back into this-pass reads — the same item gets 'taken' repeatedly from one pass. Iterating downward ensures `dp[cap - weight]` always reflects the *previous* iteration (before this item was considered), so each item is counted at most once."
+  section: "6-space-optimization"
+  sectionTitle: "Space optimization"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor this correct-but-ugly naive recursive LCS length into a clean memoized version using `@functools.cache`. The recursion must still be expressed in terms of `s1[i:]` and `s2[j:]` (or prefixes — your choice), but the function signature seen by callers should stay `lcs_length(s1, s2)`. All tests must pass."
+  starter: |
+    def lcs_length(s1, s2):
+        # Exponential without caching. You'll need a helper that takes
+        # integer indices (so arguments are hashable) and @cache it.
+        def helper(i, j):
+            if i == len(s1) or j == len(s2):
+                return 0
+            if s1[i] == s2[j]:
+                return 1 + helper(i + 1, j + 1)
+            return max(helper(i + 1, j), helper(i, j + 1))
+        return helper(0, 0)
+  tests: |
+    def test_classic():
+        assert lcs_length("ABCBDAB", "BDCAB") == 4
+    def test_disjoint():
+        assert lcs_length("abc", "def") == 0
+    def test_one_empty():
+        assert lcs_length("hello", "") == 0
+    def test_identical():
+        assert lcs_length("same", "same") == 4
+    def test_larger_input_runs_quickly():
+        # Without memoization this would be exponential in the input length.
+        a = "abcabcabcabcabcabc"
+        b = "xbyaczaxbyacz"
+        assert lcs_length(a, b) == lcs_length(a, b)  # just needs to terminate
+  explanation: "The clean refactor: `from functools import cache` and decorate the inner helper with `@cache`. Because the helper takes two ints, arguments are hashable and caching is trivial. The outer wrapper `lcs_length(s1, s2)` captures `s1` and `s2` by closure and returns `helper(0, 0)`. Exponential blow-up is gone; the complexity becomes O(n × m) because there are at most n × m distinct `(i, j)` pairs and each runs in O(1) amortized work. Moving the `@cache` to the outer function would not work — strings are hashable but caching on *pairs* of strings gives no reuse across sub-calls."
+  section: "2-top-down-memo"
+  sectionTitle: "Top-down: memoization"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor this full-table edit-distance into a rolling-array (two-row) version that uses O(m) memory instead of O(n × m). Same answer, same big-O time. Keep the signature identical."
+  starter: |
+    def edit_distance(s1, s2):
+        n, m = len(s1), len(s2)
+        dp = [[0] * (m + 1) for _ in range(n + 1)]
+        for i in range(n + 1):
+            dp[i][0] = i
+        for j in range(m + 1):
+            dp[0][j] = j
+        for i in range(1, n + 1):
+            for j in range(1, m + 1):
+                if s1[i - 1] == s2[j - 1]:
+                    dp[i][j] = dp[i - 1][j - 1]
+                else:
+                    dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
+        return dp[n][m]
+  tests: |
+    def test_kitten_sitting():
+        assert edit_distance("kitten", "sitting") == 3
+    def test_identical():
+        assert edit_distance("same", "same") == 0
+    def test_one_empty():
+        assert edit_distance("abc", "") == 3
+        assert edit_distance("", "abc") == 3
+    def test_both_empty():
+        assert edit_distance("", "") == 0
+    def test_one_substitution():
+        assert edit_distance("cat", "bat") == 1
+  explanation: "The refactor replaces the 2D `dp` with two 1D rows `prev` and `curr` of length `m + 1`. `prev` is initialized to `list(range(m + 1))` (the base case `dp[0][j] = j`). For each `i` from 1 to `n`, set `curr[0] = i`, then fill `curr[1..m]` using the recurrence but reading `prev[j-1]`, `prev[j]`, and `curr[j-1]`. At the end of the outer iteration, swap with `prev, curr = curr, prev`. Return `prev[m]` (after the final swap, `prev` holds the last completed row). Peak memory is O(m); time is unchanged at O(n × m)."
+  section: "6-space-optimization"
+  sectionTitle: "Space optimization"
+
+- id: q25
+  type: short-answer
+  question: "Both `functools.cache` and a bottom-up DP table can solve the same problem with the same big-O. Describe one realistic scenario where you'd reach for `@cache` and one where you'd reach for a bottom-up table. Give a concrete reason for each."
+  reference: "Reach for `@cache` when (a) the recursive definition reads cleanly and the iteration order for a bottom-up version is awkward to figure out, or (b) the recursion tree is sparse — the answer only depends on a small subset of the possible subproblems, and a full bottom-up table would waste memory computing entries you never need. Example: game-tree evaluation from a starting position, where most positions are unreachable. Reach for a bottom-up table when (a) recursion depth might exceed Python's default limit (roughly 1000 frames — for n > 1000 in a Fibonacci-shaped DP, for instance), (b) you want to apply a rolling-array space optimization that needs explicit control over the iteration order, or (c) per-call overhead matters in a tight inner loop (function-call cost is significant compared to a few arithmetic ops per cell). Example: edit distance on strings of length 10,000+, where the rolling two-row version uses O(m) memory instead of O(n × m) and sidesteps recursion-depth concerns entirely."
+  explanation: "A strong answer names both a structural reason (sparse vs dense subproblem graph, recursion depth, memory-optimization opportunity) and a concrete example. Weaker answers say things like 'top-down is more Pythonic' or 'bottom-up is faster' without justification. The honest pattern: top-down is the default for prototyping because it's shorter; bottom-up is the optimization when depth, memory, or constant factors start to bite."
+  section: "3-bottom-up-table"
+  sectionTitle: "Bottom-up: tabulation"

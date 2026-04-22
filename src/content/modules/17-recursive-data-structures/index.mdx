@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Recursive Data Structures"
+order: 17
+---
+
+Lists and dicts will carry most of your programs. They are the two containers Python optimizes hardest and the two most programmers reach for by default, and that default is correct more often than not — a flat list is the right answer for a queue of jobs, a dict is the right answer for a lookup table, and reaching past them is usually a mistake. But "most" is not "all." A surprising number of real problems want a shape that flat containers can't express cleanly: a filesystem with directories inside directories, an HTML document with elements inside elements, an arithmetic expression with operators applied to sub-expressions, a routing table expressed as a prefix tree, the abstract syntax tree your own code is parsed into before Python runs it. These are **trees**, and slightly more generally, **graphs** — data structures defined recursively, where a node is "a value plus some smaller structures of the same kind."
+
+The code that walks these structures is also recursive, which is why this module builds on Module 9. There we argued that recursion is the right tool exactly when the data has recursive shape; here we build the data. The two simplest recursive structures are the linked list (a node points to another node of the same type, chained) and the binary tree (a node points to a left and a right node of the same type, branching). Once you can build and traverse those confidently, larger structures — n-ary trees, DAGs, arbitrary graphs — are variations on the same theme rather than new ideas.
+
+We'll start with linked lists, which Python almost never uses in practice (`list` already has O(1) append, and the CPython overhead per node eats the asymptotic wins) but which every serious programmer should understand, because the pattern shows up in every other language and in every low-level data structure. From there we move to binary trees — the shape for expression evaluators, decision trees, binary search trees — then generalize to n-ary trees for filesystem-like and document-like structures. Then two sharper topics: parent pointers and the reference cycles they create, and how Python's cyclic garbage collector handles them (and when `weakref` is the cleaner tool). We close with a practical question you'll face every time you build one of these: should a node be a class, a tuple, a dict, or just a nested `dict` of JSON? The trade-offs are real and the right answer depends on what you're optimizing for.
+
+The capstone is an in-memory filesystem tree — `File`, `Directory`, `FSTree` — with path-based lookup, recursive size, a `walk` iterator in the shape of `os.walk`, and parent pointers implemented via `weakref` so the tree doesn't leak when you drop the root. Every method on it is either naturally recursive or a short traversal, and the whole thing is the skeleton of how Python's own `pathlib` and `xml.etree.ElementTree` are shaped internally.
+
+Use the table of contents below to work through each section.

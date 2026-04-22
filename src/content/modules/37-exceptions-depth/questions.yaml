@@ -1,0 +1,638 @@
+- id: q01
+  type: mcq
+  question: "In a `try/except/else/finally` statement, when does the `else` block run?"
+  choices:
+    - "Always, regardless of whether the `try` block raised."
+    - "Only if the `try` block raised an exception."
+    - "Only if the `try` block completed without raising."
+    - "Only if an `except` clause matched."
+  answer: 2
+  explanation: "`else` runs exactly when `try` succeeded — no exception was raised and no `except` clause matched. This lets you keep the `try` block tiny (just the suspect call) and put follow-up work in `else`, where unrelated exceptions from that follow-up propagate uncaught."
+  section: "1-try-except-else-finally"
+  sectionTitle: "try/except/else/finally"
+
+- id: q02
+  type: mcq
+  question: "Why is `except:` (bare) almost always the wrong thing to write?"
+  choices:
+    - "It's a syntax error on Python 3.12."
+    - "It catches `BaseException`, which includes `KeyboardInterrupt` and `SystemExit` — so Ctrl-C and `sys.exit()` stop working."
+    - "It is slower than `except Exception:`."
+    - "It only catches the first exception in a function."
+  answer: 1
+  explanation: "Bare `except:` is equivalent to `except BaseException:`. `BaseException` is the parent of `Exception`, `KeyboardInterrupt`, `SystemExit`, and `GeneratorExit`. Catching it means the user's Ctrl-C is absorbed, calls to `sys.exit()` don't exit, and generators can't be closed. Use `except Exception:` instead — that leaves the signals alone."
+  section: "2-exception-hierarchy"
+  sectionTitle: "Exception hierarchy"
+
+- id: q03
+  type: mcq
+  question: "What is the difference between `raise X from e` and just `raise X` inside an `except` block?"
+  choices:
+    - "They are identical — both set `__cause__` on the new exception."
+    - "`raise X from e` sets `__cause__` (explicit: 'caused by'); bare `raise X` sets `__context__` (implicit: 'happened while handling'). The traceback message differs between the two."
+    - "`raise X from e` suppresses the original exception entirely; bare `raise X` keeps it chained."
+    - "`raise X from e` is only valid inside async code."
+  answer: 1
+  explanation: "`from e` sets `__cause__` and produces a traceback that reads 'The above exception was the direct cause of...'. Bare `raise X` inside a handler sets `__context__` and reads 'During handling of the above exception, another exception occurred.' Both keep the original visible, but `from e` signals deliberate translation while the bare form signals that the exception happened *during* another handler (often a bug hint)."
+  section: "4-chaining"
+  sectionTitle: "Exception chaining"
+
+- id: q04
+  type: mcq
+  question: "You want to process a batch of items, collecting errors without aborting, and report all failures at the end. What is the idiomatic way (Python 3.11+)?"
+  choices:
+    - "Catch each error, append to a list, then print the list."
+    - "Catch each error, append to a list, then raise `ExceptionGroup(\"batch failures\", errors)` if the list is non-empty. Callers can handle the group with `except*`."
+    - "Raise the first error immediately; batch processing is not supported."
+    - "Use `asyncio.gather` with `return_exceptions=True`."
+  answer: 1
+  explanation: "`ExceptionGroup` was introduced in 3.11 precisely for this pattern: concurrent or sequential code that produces multiple independent failures. The caller uses `except*` to dispatch per-class, or `except ExceptionGroup` to handle the whole thing. Before 3.11, you had to invent a custom multi-error class or pick one failure to surface."
+  section: "5-exception-groups"
+  sectionTitle: "Exception groups (3.11+)"
+
+- id: q05
+  type: mcq
+  question: "Which `except` clause order is correct?"
+  choices:
+    - "`except LookupError:` first, then `except KeyError:`."
+    - "`except KeyError:` first, then `except LookupError:`."
+    - "Order does not matter — Python picks the best match."
+    - "You may not have both on the same `try`."
+  answer: 1
+  explanation: "Python walks `except` clauses top-to-bottom and takes the first match. `KeyError` is a subclass of `LookupError`, so if `LookupError` comes first it will match and the `KeyError` clause is dead code. Always put the narrower class first."
+  section: "2-exception-hierarchy"
+  sectionTitle: "Exception hierarchy"
+
+- id: q06
+  type: mcq
+  question: "You define a custom `InvoiceValidationError`. The caller wants to branch on *which field* failed validation. What's the best way to expose that?"
+  choices:
+    - "Include the field name in the exception's string message and `str(e).split(':')` in the handler."
+    - "Store the field name as an attribute on the exception (e.g., `self.field = field` in `__init__`) and read `e.field` in the handler."
+    - "Define a separate exception class for every possible field (e.g., `AmountFieldError`, `CurrencyFieldError`)."
+    - "Use a global variable to track the last failed field."
+  answer: 1
+  explanation: "Storing structured context as attributes on the exception is the idiomatic way. Parsing the string message is fragile (messages change). Defining one class per field doesn't scale. Globals are an error-in-waiting in any multi-threaded or reentrant code. `e.field` is programmatic and readable."
+  section: "3-custom-exceptions"
+  sectionTitle: "Custom exceptions"
+
+- id: q07
+  type: mcq
+  question: "What does `finally` do when the `try` block contains a `return` statement?"
+  choices:
+    - "`finally` is skipped — `return` exits the function immediately."
+    - "`finally` runs before the function returns. A `return` inside `finally` would override the `try`'s return value."
+    - "`finally` runs after the function returns, so its side effects are invisible to the caller."
+    - "The behavior is undefined."
+  answer: 1
+  explanation: "`finally` always runs on exit from the `try` statement, whether by falling off the end, by exception, by `return`, by `break`, or by `continue`. If `finally` itself returns, that return wins — which is almost always a bug (it can silently swallow an in-flight exception from the `try` block)."
+  section: "1-try-except-else-finally"
+  sectionTitle: "try/except/else/finally"
+
+- id: q08
+  type: mcq
+  question: "A public library function internally calls a third-party driver. The driver raises its own `DriverTimeoutError`. What should the library's public API raise?"
+  choices:
+    - "Let `DriverTimeoutError` propagate — the caller can handle it."
+    - "Catch `DriverTimeoutError` and `pass` so the function returns silently."
+    - "Catch `DriverTimeoutError` and re-raise as the library's own `MyLibError` (or subclass), using `raise MyLibError(...) from e` to preserve the cause."
+    - "Catch `DriverTimeoutError` and raise `MyLibError` without `from`, so the driver's exception is hidden."
+  answer: 2
+  explanation: "Crossing an abstraction boundary is exactly when to rewrap. Callers of your library should only have to catch your library's exception classes — not the internal driver's, which might be swapped out. `from e` keeps the original visible in the traceback for debugging while the public contract stays your own hierarchy. `from None` would be appropriate only if the driver's exception really is noise that would mislead the reader."
+  section: "7-reraising"
+  sectionTitle: "Reraising and cleanup"
+
+- id: q09
+  type: mcq
+  question: "What is `EAFP` and what trade-off does it have with `LBYL`?"
+  choices:
+    - "'Easier to ask forgiveness than permission' — write the operation and catch on failure. It's the Python default. Trade-off: raising an exception is expensive, so on hot loops where failures are common, `LBYL` (pre-check) can be faster."
+    - "'Early-abort for performance' — skip exceptions entirely to go faster."
+    - "`EAFP` is only for file I/O; `LBYL` is for everything else."
+    - "They are synonyms."
+  answer: 0
+  explanation: "EAFP is the Python style: try the operation, catch the exception if it fails. LBYL (Look Before You Leap) pre-checks with an `if`. EAFP is usually clearer, avoids race conditions between the check and the action, and costs nothing when no exception fires. But raising an exception has a real cost (microseconds), so a hot loop where exceptions are common — not rare — is sometimes faster with LBYL. The profiler decides."
+  section: "6-anti-patterns"
+  sectionTitle: "Anti-patterns"
+
+- id: q10
+  type: mcq
+  question: "Inside an `except` block you want to log the failure and let it propagate unchanged. What's the cleanest code?"
+  choices:
+    - "`log.warning(str(e)); raise e`"
+    - "`log.exception('failed'); raise`"
+    - "`print(traceback.format_exc()); raise Exception(e)`"
+    - "`raise` then `log.info(...)` after — but the log is unreachable."
+  answer: 1
+  explanation: "`log.exception(msg)` is a logging-library one-liner that logs at ERROR level and attaches the current exception's traceback automatically. Bare `raise` re-raises the current exception unchanged (preserves the traceback cleanly). Together they are the observe-and-propagate pattern. `raise e` is equivalent on 3.12 but bare `raise` is the established idiom."
+  section: "7-reraising"
+  sectionTitle: "Reraising and cleanup"
+
+- id: q11
+  type: predict-output
+  code: |
+    def f(x):
+        try:
+            if x == 0:
+                raise ValueError("zero")
+            return "ok"
+        except ValueError:
+            return "caught"
+        else:
+            return "else"
+        finally:
+            print("finally")
+
+    print(f(1))
+    print(f(0))
+  accepted:
+    - "finally\nok\nfinally\ncaught"
+    - "finally\nok\nfinally\ncaught\n"
+  explanation: "For `f(1)`: the `try` block returns `'ok'`. `finally` runs on the way out, printing `finally`. Then the return completes, so the outer `print` shows `ok`. Note that when `try` returns, `else` is skipped (because `else` only runs if `try` *completes without returning or raising*). For `f(0)`: `ValueError` raises, the handler returns `'caught'`, `finally` prints on the way out, and `caught` is returned."
+  section: "1-try-except-else-finally"
+  sectionTitle: "try/except/else/finally"
+
+- id: q12
+  type: predict-output
+  code: |
+    def load(raw):
+        try:
+            return int(raw)
+        except ValueError as e:
+            raise RuntimeError("load failed") from e
+
+    try:
+        load("abc")
+    except RuntimeError as r:
+        print(type(r.__cause__).__name__)
+        print(r.__context__ is r.__cause__)
+        print(r.__suppress_context__)
+  accepted:
+    - "ValueError\nTrue\nTrue"
+    - "ValueError\nTrue\nTrue\n"
+  explanation: "`raise ... from e` sets `__cause__` to the `ValueError`. Python also sets `__context__` to the same `ValueError` (implicit chaining always records the in-flight exception inside a handler). Crucially, `from e` also sets `__suppress_context__` to `True` — that's what switches the traceback printer to use the cause's 'direct cause of' wording and avoids double-printing the context. `from None` does the same suppression but leaves `__cause__` at `None`."
+  section: "4-chaining"
+  sectionTitle: "Exception chaining"
+
+- id: q13
+  type: predict-output
+  code: |
+    try:
+        raise ExceptionGroup("multi", [ValueError("a"), TypeError("b"), ValueError("c")])
+    except* ValueError as eg:
+        print("values:", len(eg.exceptions))
+    except* TypeError as eg:
+        print("types:", len(eg.exceptions))
+  accepted:
+    - "values: 2\ntypes: 1"
+    - "values: 2\ntypes: 1\n"
+  explanation: "`except*` splits the group by class. The first clause matches the two `ValueError`s (a and c) and receives them as a sub-group. The second clause matches the single `TypeError` (b). Unlike regular `except`, both clauses can run — the group is partitioned, not short-circuited on first match."
+  section: "5-exception-groups"
+  sectionTitle: "Exception groups (3.11+)"
+
+- id: q14
+  type: predict-output
+  code: |
+    def counter():
+        events = []
+        try:
+            events.append("try")
+            raise ValueError
+        except ValueError:
+            events.append("except")
+            return events
+        finally:
+            events.append("finally")
+
+    print(counter())
+  accepted:
+    - "['try', 'except', 'finally']"
+    - "['try', 'except', 'finally']\n"
+  explanation: "The `try` block appends `'try'`, then raises. The handler appends `'except'` and queues a `return events`. Before the function actually returns, `finally` runs and appends `'finally'` — because `events` is a mutable list and we already captured a reference, the caller sees all three entries. `finally` runs on the way out even when `return` is pending."
+  section: "1-try-except-else-finally"
+  sectionTitle: "try/except/else/finally"
+
+- id: q15
+  type: predict-output
+  code: |
+    class BadKey(Exception):
+        pass
+
+    def lookup(d, k):
+        try:
+            return d[k]
+        except KeyError:
+            raise BadKey(k) from None
+
+    try:
+        lookup({}, "x")
+    except BadKey as e:
+        print(e.__cause__)
+        print(e.__context__ is None)
+        print(e.__suppress_context__)
+  accepted:
+    - "None\nFalse\nTrue"
+    - "None\nFalse\nTrue\n"
+  explanation: "`from None` sets `__cause__` to `None` and `__suppress_context__` to `True`. The `__context__` attribute is *still* set to the original `KeyError` (implicit chaining always happens inside a handler), but the `suppress_context` flag tells the traceback printer to ignore it. The user sees only `BadKey` in the traceback."
+  section: "4-chaining"
+  sectionTitle: "Exception chaining"
+
+- id: q16
+  type: predict-output
+  code: |
+    def doit():
+        try:
+            raise ValueError("x")
+        except ValueError:
+            try:
+                raise TypeError("y")
+            except TypeError as e:
+                print(type(e.__context__).__name__)
+
+    doit()
+  accepted:
+    - "ValueError"
+    - "ValueError\n"
+  explanation: "When the inner `TypeError` is raised while a `ValueError` is being handled, Python sets the `TypeError`'s `__context__` to the outer `ValueError` — implicit chaining. Inside the inner handler, `e.__context__` is the outer `ValueError`, so `type(...).__name__` is `'ValueError'`. No `from` was used, so `__cause__` would be `None`."
+  section: "4-chaining"
+  sectionTitle: "Exception chaining"
+
+- id: q17
+  type: predict-output
+  code: |
+    class AError(Exception): pass
+    class BError(AError): pass
+    class CError(Exception): pass
+
+    def check(e):
+        try:
+            raise e
+        except AError:
+            return "A"
+        except CError:
+            return "C"
+        except Exception:
+            return "other"
+
+    print(check(BError()))
+    print(check(CError()))
+    print(check(ValueError()))
+  accepted:
+    - "A\nC\nother"
+    - "A\nC\nother\n"
+  explanation: "`except` matches by `isinstance`. `BError` is a subclass of `AError`, so the first clause catches it — output `A`. `CError` matches the second clause — `C`. `ValueError` is not a subclass of `AError` or `CError`, but is a subclass of `Exception` — `other`. The order matters: if `except Exception:` came first it would catch everything and the specific clauses would be dead."
+  section: "2-exception-hierarchy"
+  sectionTitle: "Exception hierarchy"
+
+- id: q18
+  type: predict-output
+  code: |
+    class ItemError(Exception):
+        def __init__(self, index, reason):
+            super().__init__(f"item {index}: {reason}")
+            self.index = index
+            self.reason = reason
+
+    errs = []
+    for i, v in enumerate([1, "x", 3, "y"]):
+        try:
+            _ = v + 1
+        except TypeError as e:
+            errs.append(ItemError(i, str(e)))
+
+    eg = ExceptionGroup("batch", errs)
+    print(len(eg.exceptions))
+    print(eg.exceptions[0].index, eg.exceptions[1].index)
+    print(isinstance(eg, Exception))
+  accepted:
+    - "2\n1 3\nTrue"
+    - "2\n1 3\nTrue\n"
+  explanation: "Items at index 1 and 3 are strings; `str + int` raises `TypeError` for both. The list collects two `ItemError`s with indexes 1 and 3. `ExceptionGroup` wraps them. `ExceptionGroup` is a subclass of `Exception` (since all members are `Exception` instances), so `isinstance(eg, Exception)` is `True`."
+  section: "5-exception-groups"
+  sectionTitle: "Exception groups (3.11+)"
+
+- id: q19
+  type: fix-bug
+  prompt: "`load_port` should catch only the `ValueError` from `int()` and translate it to a `ConfigError` with the original chained. Currently the `try` block is too wide and the handler uses bare `raise X` instead of `raise X from e`. Fix both."
+  starter: |
+    class ConfigError(Exception):
+        pass
+
+    def load_port(raw):
+        try:
+            value = int(raw)
+            if value < 0:
+                raise ValueError("negative")
+            return {"port": value}
+        except ValueError:
+            raise ConfigError(f"bad port: {raw!r}")
+  tests: |
+    def test_valid_port_returns_dict():
+        assert load_port("80") == {"port": 80}
+
+    def test_invalid_string_raises_config_error():
+        raised = None
+        try:
+            load_port("abc")
+        except ConfigError as e:
+            raised = e
+        assert raised is not None
+        assert isinstance(raised.__cause__, ValueError)
+
+    def test_negative_port_raises_config_error_with_cause():
+        raised = None
+        try:
+            load_port("-5")
+        except ConfigError as e:
+            raised = e
+        assert raised is not None
+        # Original ValueError should be chained, not suppressed.
+        assert raised.__cause__ is not None
+        assert isinstance(raised.__cause__, ValueError)
+  explanation: "Two fixes. First, add `from e`: `except ValueError as e: raise ConfigError(...) from e` — this sets `__cause__` so the test can verify the chain. Second, narrow the `try` body: put only `value = int(raw)` in the `try`, and move the `if value < 0: raise ValueError(...)` into an `else` block (or a separate statement below). Without the narrowing, the internally-raised `ValueError(\"negative\")` is caught by the same handler — which is actually fine here since we want both cases to become `ConfigError`. But the pattern to internalize is: the `try` block contains only the call that can raise, and the handler chains with `from e`."
+  section: "4-chaining"
+  sectionTitle: "Exception chaining"
+
+- id: q20
+  type: fix-bug
+  prompt: "`safe_process` silently swallows every exception, so real bugs vanish. Also, its bare `except:` catches `KeyboardInterrupt`. Tighten it: catch only `ValueError` and `KeyError`, log (print) the error, and return `None` on handled errors. Let everything else propagate."
+  starter: |
+    def safe_process(data):
+        try:
+            return data["key"].upper() + str(int(data["num"]))
+        except:
+            pass
+  tests: |
+    def test_valid_data_returns_result():
+        assert safe_process({"key": "hi", "num": "5"}) == "HI5"
+
+    def test_missing_key_returns_none():
+        assert safe_process({"num": "5"}) is None
+
+    def test_bad_number_returns_none():
+        assert safe_process({"key": "hi", "num": "abc"}) is None
+
+    def test_unexpected_exception_propagates():
+        # data is not a dict -> TypeError, which is NOT in our allowlist
+        raised = None
+        try:
+            safe_process(None)
+        except TypeError as e:
+            raised = e
+        assert raised is not None
+  explanation: "Replace the bare `except:` with `except (KeyError, ValueError) as e: print(f'handled: {e}'); return None`. Bare `except:` catches `BaseException` (including `KeyboardInterrupt` and `SystemExit`) and the `pass` silently drops the error. Narrowing to `(KeyError, ValueError)` means only those two anticipated failures are handled; a `TypeError` (e.g. `None['key']`) now propagates correctly to surface real bugs. Printing the error is the minimum — in real code use `logging.exception(...)`."
+  section: "6-anti-patterns"
+  sectionTitle: "Anti-patterns"
+
+- id: q21
+  type: fix-bug
+  prompt: "`BookStore` defines three specific exception classes but they do not share a base, so callers have to catch all three individually. Refactor so a caller can write `except BookStoreError:` and catch any of the three. Do not change what the functions raise — only add a base class and reparent the existing classes."
+  starter: |
+    class BookNotFoundError(Exception):
+        pass
+
+    class BookAlreadyCheckedOutError(Exception):
+        pass
+
+    class BookValidationError(Exception):
+        pass
+
+    class BookStore:
+        def __init__(self):
+            self._books = {"42": {"title": "hgttg", "checked_out": False}}
+
+        def checkout(self, book_id):
+            if book_id not in self._books:
+                raise BookNotFoundError(book_id)
+            if self._books[book_id]["checked_out"]:
+                raise BookAlreadyCheckedOutError(book_id)
+            self._books[book_id]["checked_out"] = True
+
+        def validate_title(self, title):
+            if not title:
+                raise BookValidationError("empty title")
+            return title
+  tests: |
+    def test_base_class_exists():
+        # Solution must introduce BookStoreError as a new base class.
+        assert "BookStoreError" in globals()
+
+    def test_not_found_is_bookstore_error():
+        assert issubclass(BookNotFoundError, BookStoreError)
+
+    def test_already_checked_out_is_bookstore_error():
+        assert issubclass(BookAlreadyCheckedOutError, BookStoreError)
+
+    def test_validation_is_bookstore_error():
+        assert issubclass(BookValidationError, BookStoreError)
+
+    def test_catch_base_catches_specific():
+        store = BookStore()
+        caught_as_base = None
+        try:
+            store.checkout("nope")
+        except BookStoreError as e:
+            caught_as_base = e
+        assert isinstance(caught_as_base, BookNotFoundError)
+
+    def test_specific_still_works():
+        store = BookStore()
+        raised = None
+        try:
+            store.checkout("nope")
+        except BookNotFoundError as e:
+            raised = e
+        assert raised is not None
+  explanation: "Introduce `class BookStoreError(Exception): pass` as a package-level base, and reparent the three specific classes: `class BookNotFoundError(BookStoreError): pass`, etc. Callers can now write `except BookStoreError:` to catch any, or `except BookNotFoundError:` for the specific one — `isinstance`/`issubclass` handles the dispatch. This is the small-upfront-investment pattern from section 3: shipping a base class means adding new specific exception types later doesn't break existing catch-all handlers."
+  section: "3-custom-exceptions"
+  sectionTitle: "Custom exceptions"
+
+- id: q22
+  type: fix-bug
+  prompt: "`run_all` tries to run every job but aborts on the first failure because it doesn't catch at all. Fix it: run every job, collect any exceptions, and if any failed, raise `ExceptionGroup('job failures', errors)` at the end. If all jobs succeed, return the list of results."
+  starter: |
+    def run_all(jobs):
+        results = []
+        for job in jobs:
+            results.append(job())
+        return results
+  tests: |
+    def test_all_succeed_returns_results():
+        assert run_all([lambda: 1, lambda: 2, lambda: 3]) == [1, 2, 3]
+
+    def test_one_fails_raises_exception_group():
+        def bad():
+            raise ValueError("nope")
+        raised = None
+        try:
+            run_all([lambda: 1, bad, lambda: 3])
+        except ExceptionGroup as eg:
+            raised = eg
+        assert raised is not None
+        assert len(raised.exceptions) == 1
+        assert isinstance(raised.exceptions[0], ValueError)
+
+    def test_multiple_fail_all_collected():
+        def a(): raise ValueError("a")
+        def b(): raise TypeError("b")
+        raised = None
+        try:
+            run_all([a, b])
+        except ExceptionGroup as eg:
+            raised = eg
+        assert raised is not None
+        assert len(raised.exceptions) == 2
+
+    def test_except_star_partitions():
+        def a(): raise ValueError("a")
+        def b(): raise TypeError("b")
+        value_count = 0
+        type_count = 0
+        try:
+            run_all([a, b])
+        except* ValueError as eg:
+            value_count = len(eg.exceptions)
+        except* TypeError as eg:
+            type_count = len(eg.exceptions)
+        assert value_count == 1
+        assert type_count == 1
+  explanation: "Wrap the job call in `try/except Exception`, append exceptions to an `errors` list, and after the loop `if errors: raise ExceptionGroup('job failures', errors)`. Do NOT catch `BaseException` — you still want `KeyboardInterrupt` to abort the batch. The `except*` test verifies the group is partitionable by class, which is the whole payoff of using a group instead of a custom multi-error class."
+  section: "5-exception-groups"
+  sectionTitle: "Exception groups (3.11+)"
+
+- id: q23
+  type: refactor
+  prompt: "`parse_config` has overly wide `try` blocks and uses a bare `except:` that swallows everything including `KeyboardInterrupt`. Refactor to use `try/except/else` with a narrow `try` body for each step, and catch only the specific exceptions anticipated. The function should raise a custom `ConfigError` (already defined) that chains (`from e`) the original exception. Keep the return contract the same."
+  starter: |
+    class ConfigError(Exception):
+        pass
+
+    def parse_config(raw_port, raw_items):
+        try:
+            port = int(raw_port)
+            items = raw_items.split(",")
+            parsed_items = [x.strip() for x in items]
+            if port < 0:
+                raise ValueError("port negative")
+            return {"port": port, "items": parsed_items}
+        except:
+            return None
+  tests: |
+    def test_valid_inputs_parse():
+        assert parse_config("80", "a,b,c") == {"port": 80, "items": ["a", "b", "c"]}
+
+    def test_bad_port_raises_config_error_with_cause():
+        raised = None
+        try:
+            parse_config("abc", "a,b")
+        except ConfigError as e:
+            raised = e
+        assert raised is not None
+        assert isinstance(raised.__cause__, ValueError)
+
+    def test_negative_port_raises_config_error():
+        raised = None
+        try:
+            parse_config("-1", "a,b")
+        except ConfigError as e:
+            raised = e
+        assert raised is not None
+
+    def test_non_string_items_raises_config_error():
+        raised = None
+        try:
+            parse_config("80", None)  # None has no .split
+        except ConfigError as e:
+            raised = e
+        assert raised is not None
+        assert isinstance(raised.__cause__, AttributeError)
+  explanation: "The refactored version narrows the `try` around each suspect call and chains with `from e`. One reasonable shape:\n\n```\ntry:\n    port = int(raw_port)\nexcept ValueError as e:\n    raise ConfigError(f'bad port: {raw_port!r}') from e\nif port < 0:\n    raise ConfigError(f'port must be non-negative, got {port}')\ntry:\n    items = raw_items.split(',')\nexcept AttributeError as e:\n    raise ConfigError('items must be a string') from e\nparsed_items = [x.strip() for x in items]\nreturn {'port': port, 'items': parsed_items}\n```\n\nKey improvements: each `try` wraps exactly one suspect call, each handler names the specific exception class it expects, and each translation uses `from e` to preserve the cause. Bare `except: return None` is gone — it was eating `KeyboardInterrupt` and hiding every real bug as a silent `None`."
+  section: "6-anti-patterns"
+  sectionTitle: "Anti-patterns"
+
+- id: q24
+  type: refactor
+  prompt: "`Counter.increment` catches too broadly and re-raises by constructing a new exception without chaining. Refactor so: (1) the `try` catches only `KeyError`; (2) when incrementing a non-existent counter it raises a custom `CounterNotFoundError` (already defined) with `from e` to preserve the cause; (3) the method uses `try/except/else` so the `self._log_increment(name)` call only runs on successful increment and its exceptions are not masked."
+  starter: |
+    class CounterNotFoundError(Exception):
+        pass
+
+    class Counter:
+        def __init__(self):
+            self._data = {}
+            self.log = []
+
+        def create(self, name):
+            self._data[name] = 0
+
+        def _log_increment(self, name):
+            # This could itself raise; we do NOT want it caught below.
+            self.log.append(name)
+
+        def increment(self, name):
+            try:
+                self._data[name] += 1
+                self._log_increment(name)
+                return self._data[name]
+            except Exception:
+                raise CounterNotFoundError(name)
+  tests: |
+    def test_increment_existing_counter():
+        c = Counter()
+        c.create("x")
+        assert c.increment("x") == 1
+        assert c.increment("x") == 2
+
+    def test_increment_missing_raises_not_found_with_cause():
+        c = Counter()
+        raised = None
+        try:
+            c.increment("missing")
+        except CounterNotFoundError as e:
+            raised = e
+        assert raised is not None
+        assert isinstance(raised.__cause__, KeyError)
+
+    def test_log_runs_on_success():
+        c = Counter()
+        c.create("x")
+        c.increment("x")
+        c.increment("x")
+        assert c.log == ["x", "x"]
+
+    def test_log_does_not_run_on_failure():
+        c = Counter()
+        raised = None
+        try:
+            c.increment("missing")
+        except CounterNotFoundError:
+            raised = True
+        assert raised is True
+        assert c.log == []
+
+    def test_logger_exception_not_masked():
+        # If _log_increment itself raises, it should propagate unchanged,
+        # not be wrapped as CounterNotFoundError.
+        c = Counter()
+        c.create("x")
+        def boom(name):
+            raise RuntimeError("log broken")
+        c._log_increment = boom
+        raised = None
+        try:
+            c.increment("x")
+        except RuntimeError as e:
+            raised = e
+        assert raised is not None
+        # Importantly NOT CounterNotFoundError, because the log call is outside the try.
+  explanation: "Refactored:\n\n```\ndef increment(self, name):\n    try:\n        self._data[name] += 1\n    except KeyError as e:\n        raise CounterNotFoundError(name) from e\n    else:\n        self._log_increment(name)\n        return self._data[name]\n```\n\nThree things changed. (1) `except KeyError` is now specific — it no longer also catches every other exception. (2) `from e` preserves the original `KeyError` as `__cause__` for debugging. (3) The successful-path code — the log call and the return — moved into `else`, so any exception from `_log_increment` propagates unchanged instead of being incorrectly translated to `CounterNotFoundError`. This is the classic use of `else` to avoid accidentally-wide handlers."
+  section: "1-try-except-else-finally"
+  sectionTitle: "try/except/else/finally"
+
+- id: q25
+  type: short-answer
+  question: "Explain the difference between `__context__` and `__cause__` on an exception, and why Python prints 'During handling of the above exception, another exception occurred' versus 'The above exception was the direct cause of the following exception'. When would you use `raise X from None`?"
+  reference: "`__context__` is set implicitly: whenever a new exception is raised while another one is being handled, Python records the in-flight exception as `__context__` of the new one. The traceback renders this as 'During handling of the above exception, another exception occurred' — it's a factual, incidental relationship. `__cause__` is set explicitly by `raise X from e`. The traceback renders this as 'The above exception was the direct cause of the following exception' — it's a deliberate statement of causality, typically used when wrapping or translating an error across an abstraction boundary (e.g., rewrapping a driver error as a library error). `raise X from None` sets `__cause__` to `None` and sets `__suppress_context__` to `True`, causing the traceback printer to hide the original exception entirely. Use `from None` when the original exception is an internal implementation detail that would confuse the reader — for example, when translating an internal `KeyError` in a dict-backed attribute lookup into a public `AttributeError`, the `KeyError` would mislead users who don't know about the internal dict. Use it sparingly: chaining usually helps debugging, and suppressing it can bury the real cause."
+  explanation: "Good answers must distinguish implicit vs explicit chaining (context vs cause), correctly identify which traceback message goes with which, and give a plausible `from None` use case. Partial credit: naming the attributes but not explaining when to use each; confusing the two messages. A strong answer also notes that `from None` does not remove `__context__` — it sets `__suppress_context__=True`, meaning the attribute is still there but the traceback formatter skips it."
+  section: "4-chaining"
+  sectionTitle: "Exception chaining"

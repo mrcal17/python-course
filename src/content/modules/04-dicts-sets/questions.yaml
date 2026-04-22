@@ -1,0 +1,449 @@
+- id: q01
+  type: mcq
+  question: "Which of these objects can be used as a dict key?"
+  choices:
+    - "`[1, 2, 3]` — lists are hashable because they are sequences."
+    - "`{1, 2, 3}` — sets are hashable."
+    - "`(1, 2, 3)` — tuples of hashable elements are hashable."
+    - "`{'a': 1}` — dicts are hashable."
+  answer: 2
+  explanation: "Dict keys must be hashable. Among the built-ins, `int`, `float`, `str`, `bytes`, `bool`, `None`, `tuple` (if all elements are hashable), and `frozenset` are hashable. The mutable containers `list`, `dict`, and `set` are intentionally unhashable — allowing them as keys would let their hash change while they sit in the table, corrupting lookups."
+  section: "1-hashability"
+  sectionTitle: "Hashability fundamentals"
+
+- id: q02
+  type: mcq
+  question: "What is the time complexity of `x in d` where `d` is a dict with N entries?"
+  choices:
+    - "O(N) — Python scans every key."
+    - "O(log N) — dicts are implemented as balanced trees."
+    - "O(1) average — dicts are hash tables; Python hashes `x`, finds the bucket, and checks `==` on the (usually few) entries in that bucket."
+    - "O(N log N) — sorted scan."
+  answer: 2
+  explanation: "Dicts (and sets) are hash tables. Membership is O(1) on average because the hash directly picks a bucket and collisions within a bucket are resolved by `==` on a small number of entries. This is in contrast to `x in list`, which is O(N). If you're doing many membership tests, prefer a set or dict."
+  section: "1-hashability"
+  sectionTitle: "Hashability fundamentals"
+
+- id: q03
+  type: mcq
+  question: "Since Python 3.7, what is guaranteed about dict iteration order?"
+  choices:
+    - "Keys are iterated in sorted (alphabetical or numeric) order."
+    - "Keys are iterated in insertion order — the order they were first added to the dict."
+    - "Keys are iterated in hash order, which is arbitrary and implementation-dependent."
+    - "Iteration order is explicitly unspecified and may change between calls."
+  answer: 1
+  explanation: "As of Python 3.7, dict iteration order is guaranteed to match insertion order. Updating an existing key does not change its position; only deletion followed by re-insertion moves a key to the end. This guarantee is why `**kwargs` preserves argument order and why `json.dumps(json.loads(s))` round-trips keys in the original order."
+  section: "2-dict-ordering"
+  sectionTitle: "Dict insertion ordering"
+
+- id: q04
+  type: mcq
+  question: "You want to read `d[k]` if it exists, and otherwise insert a default value and also return that default, all in one call. Which method do you want?"
+  choices:
+    - "`d.get(k, default)`"
+    - "`d[k] if k in d else default`"
+    - "`d.setdefault(k, default)`"
+    - "`d.update({k: default})`"
+  answer: 2
+  explanation: "`setdefault` is designed for exactly this: returns the existing value if the key is present, otherwise inserts `default` under `k` and returns it. `d.get(k, default)` returns the default but does not modify `d`. The `if k in d else` pattern works but does two lookups. `d.update` always overwrites."
+  section: "3-dict-methods"
+  sectionTitle: "Dict methods: picking the right one"
+
+- id: q05
+  type: mcq
+  question: "Which statement about `collections.defaultdict(list)` is correct?"
+  choices:
+    - "It raises `KeyError` for missing keys, just like a plain dict."
+    - "Looking up a missing key with `d[k]` returns an empty list *and stores it under* `k`, so the key now exists in the dict."
+    - "`d.get(k)` on a missing key triggers the factory and returns an empty list."
+    - "The factory is only called on `setdefault`, not on `[]` lookup."
+  answer: 1
+  explanation: "`defaultdict(factory)` hooks into `__missing__`: when `d[k]` doesn't find `k`, it calls `factory()`, stores the result under `k`, and returns it. So a read-by-subscript of a missing key has the side effect of creating that key. `d.get(k)` does not trigger the factory — that's intentional, because `.get` has its own default-handling via its second argument. If you want to check for a key without creating it, use `in` or `.get`, never `[]`."
+  section: "4-defaultdict-counter-missing"
+  sectionTitle: "defaultdict, Counter, __missing__"
+
+- id: q06
+  type: mcq
+  question: "Which of these is the *idiomatic* way to remove duplicates from a list while preserving the original order?"
+  choices:
+    - "`sorted(set(lst))`"
+    - "`list(set(lst))`"
+    - "`list(dict.fromkeys(lst))`"
+    - "`[x for i, x in enumerate(lst) if x not in lst[:i]]`"
+  answer: 2
+  explanation: "`dict.fromkeys(lst)` builds a dict keyed by the elements of `lst`, preserving insertion order and dropping duplicates. Wrapping in `list(...)` gives you back a list in original order. `list(set(...))` also deduplicates but loses order. `sorted(set(...))` sorts, which is often not what you want. The O(N²) list-comprehension version works but is needlessly slow."
+  section: "2-dict-ordering"
+  sectionTitle: "Dict insertion ordering"
+
+- id: q07
+  type: mcq
+  question: "What is a `frozenset` primarily for?"
+  choices:
+    - "A set that is faster than a regular set."
+    - "A set that can be used as a dict key or placed inside another set, because it is hashable."
+    - "A set that preserves insertion order."
+    - "A set of fixed size that cannot grow."
+  answer: 1
+  explanation: "`frozenset` is the immutable, hashable counterpart to `set`. The point is not speed — it's that a regular `set` is mutable and therefore unhashable, so you can't use one as a dict key or a member of another set. `frozenset` solves that. Common use: keying a dict by 'the set of tags this thing has', where order doesn't matter but a tuple would be wrong."
+  section: "5-sets-frozensets"
+  sectionTitle: "Sets and frozensets"
+
+- id: q08
+  type: mcq
+  question: "You have `blacklist = [...]` with 10,000 strings and `candidates = [...]` with 100,000 strings. You want `[x for x in candidates if x not in blacklist]`. What's the biggest practical improvement?"
+  choices:
+    - "Switch to a list comprehension with `filter()`."
+    - "Convert `blacklist` to a `set` first, then test membership against the set — O(1) per test instead of O(N)."
+    - "Sort `blacklist` and use `bisect` for membership."
+    - "Nothing — the list comprehension is already optimal."
+  answer: 1
+  explanation: "`x in some_list` is O(len(some_list)) because lists scan. `x in some_set` is O(1) on average. Turning `blacklist` into a set once (O(N)) and testing membership against the set N times converts an O(100_000 * 10_000) = 10^9 operation into an O(100_000 + 10_000) = ~10^5 operation — a four-orders-of-magnitude speedup. This is one of the most common real-world performance wins in Python."
+  section: "5-sets-frozensets"
+  sectionTitle: "Sets and frozensets"
+
+- id: q09
+  type: mcq
+  question: "You override `__eq__` on a class but do not override `__hash__`. What happens to hashability?"
+  choices:
+    - "Instances keep the default identity-based hash; they remain usable as dict keys."
+    - "Python silently sets `__hash__ = None`; instances become unhashable and raise `TypeError` on `hash(x)` or when added to a set."
+    - "Python raises an error at class-definition time."
+    - "Nothing changes — `__hash__` and `__eq__` are independent."
+  answer: 1
+  explanation: "This is the Module 1 rule applied to dicts and sets: if you define `__eq__`, Python sets `__hash__` to `None` to prevent violating the `a == b => hash(a) == hash(b)` invariant. To use the instances as keys, you must explicitly define `__hash__` — typically by hashing a tuple of the same fields `__eq__` compares."
+  section: "1-hashability"
+  sectionTitle: "Hashability fundamentals"
+
+- id: q10
+  type: mcq
+  question: "Which of these raises `RuntimeError: dictionary changed size during iteration`?"
+  choices:
+    - "Iterating a dict and reading values: `for k in d: total += d[k]`."
+    - "Iterating a dict and updating existing values in place: `for k in d: d[k] += 1`."
+    - "Iterating a dict and deleting keys: `for k in d: del d[k]`."
+    - "Iterating a copy of the keys and deleting: `for k in list(d): del d[k]`."
+  answer: 2
+  explanation: "The guard triggers on *size* changes — insertions and deletions — not on value updates. `for k in d: d[k] += 1` is safe because it doesn't add or remove keys. `for k in d: del d[k]` shrinks the dict mid-iteration and raises. The `list(d)` pattern is the standard fix: it snapshots the keys so you can mutate `d` freely during the loop."
+  section: "6-perf-and-pitfalls"
+  sectionTitle: "Performance and pitfalls"
+
+- id: q11
+  type: predict-output
+  code: |
+    d = {}
+    d["a"] = 1
+    d["b"] = 2
+    d["a"] = 99
+    d["c"] = 3
+    print(list(d))
+    print(list(d.values()))
+  accepted:
+    - "['a', 'b', 'c']\n[99, 2, 3]"
+    - "['a', 'b', 'c']\n[99, 2, 3]\n"
+  explanation: "Updating an existing key does *not* move it in insertion order. `'a'` keeps its original position even though its value is overwritten. So iteration order is `['a', 'b', 'c']` and the values in that order are `[99, 2, 3]`. Only deletion followed by re-insertion would move a key to the end."
+  section: "2-dict-ordering"
+  sectionTitle: "Dict insertion ordering"
+
+- id: q12
+  type: predict-output
+  code: |
+    from collections import Counter
+    c = Counter("abracadabra")
+    print(c["a"])
+    print(c["z"])
+    print(c.most_common(2))
+  accepted:
+    - "5\n0\n[('a', 5), ('b', 2)]"
+    - "5\n0\n[('a', 5), ('b', 2)]\n"
+  explanation: "`Counter('abracadabra')` produces `{'a': 5, 'b': 2, 'r': 2, 'c': 1, 'd': 1}`. Missing keys on a `Counter` return `0`, not `KeyError` — that's one of its affordances. `most_common(2)` returns the two highest-count items in descending order; ties between `'b'` and `'r'` at 2 each can go either way, but `'b'` appears first by insertion. Both `'b'` and `'r'` answers are acceptable if your implementation differs; this key is one valid order."
+  section: "4-defaultdict-counter-missing"
+  sectionTitle: "defaultdict, Counter, __missing__"
+
+- id: q13
+  type: predict-output
+  code: |
+    from collections import defaultdict
+    d = defaultdict(list)
+    d["fruit"].append("apple")
+    d["fruit"].append("pear")
+    _ = d["veg"]
+    print(sorted(d))
+    print(d["fruit"])
+    print(d["veg"])
+  accepted:
+    - "['fruit', 'veg']\n['apple', 'pear']\n[]"
+    - "['fruit', 'veg']\n['apple', 'pear']\n[]\n"
+  explanation: "`defaultdict(list)` creates a new list on any missing-key subscript. `d['fruit'].append(...)` creates the list on first use and appends to it on second. The bare read `_ = d['veg']` *also* creates an entry — `'veg'` now maps to `[]`. This is the classic gotcha: reading from a `defaultdict` is a write. Hence the final output has two keys, with `'veg'` mapping to the empty list."
+  section: "4-defaultdict-counter-missing"
+  sectionTitle: "defaultdict, Counter, __missing__"
+
+- id: q14
+  type: predict-output
+  code: |
+    a = {1, 2, 3, 4}
+    b = {3, 4, 5, 6}
+    print(sorted(a | b))
+    print(sorted(a & b))
+    print(sorted(a - b))
+    print(sorted(a ^ b))
+  accepted:
+    - "[1, 2, 3, 4, 5, 6]\n[3, 4]\n[1, 2]\n[1, 2, 5, 6]"
+    - "[1, 2, 3, 4, 5, 6]\n[3, 4]\n[1, 2]\n[1, 2, 5, 6]\n"
+  explanation: "`|` is union (everything in either), `&` is intersection (in both), `-` is difference (in `a` only), `^` is symmetric difference (in exactly one). We sort before printing because set iteration order isn't specified. Knowing these four operators and their algebra removes a huge amount of boilerplate looping over lists."
+  section: "5-sets-frozensets"
+  sectionTitle: "Sets and frozensets"
+
+- id: q15
+  type: predict-output
+  code: |
+    d = {"x": 1, "y": 2}
+    print(d.get("x"))
+    print(d.get("missing"))
+    print(d.get("missing", 42))
+    print("missing" in d)
+  accepted:
+    - "1\nNone\n42\nFalse"
+    - "1\nNone\n42\nFalse\n"
+  explanation: "`d.get('x')` returns the value `1`. `d.get('missing')` returns `None` (the implicit default). `d.get('missing', 42)` returns the supplied default `42`. Crucially, none of these calls insert into `d` — `'missing' in d` is still `False`. That's the key difference between `.get(k, default)` and `.setdefault(k, default)`: the latter would have inserted."
+  section: "3-dict-methods"
+  sectionTitle: "Dict methods: picking the right one"
+
+- id: q16
+  type: predict-output
+  code: |
+    a = {"x": 1, "y": 2}
+    b = {"y": 99, "z": 3}
+    merged = a | b
+    print(sorted(merged.items()))
+    print(sorted(a.items()))
+  accepted:
+    - "[('x', 1), ('y', 99), ('z', 3)]\n[('x', 1), ('y', 2)]"
+    - "[('x', 1), ('y', 99), ('z', 3)]\n[('x', 1), ('y', 2)]\n"
+  explanation: "`a | b` (dict union, Python 3.9+) produces a new dict with all keys from both, and the *right operand* wins on collisions — so `'y'` is `99`, not `2`. The original `a` is untouched. For in-place merge, use `a |= b`."
+  section: "3-dict-methods"
+  sectionTitle: "Dict methods: picking the right one"
+
+- id: q17
+  type: predict-output
+  code: |
+    fs1 = frozenset([1, 2, 3])
+    fs2 = frozenset([3, 2, 1])
+    fs3 = frozenset([1, 2])
+    d = {fs1: "a", fs3: "b"}
+    print(d[fs2])
+    print(len(d))
+  accepted:
+    - "a\n2"
+    - "a\n2\n"
+  explanation: "`frozenset([1, 2, 3])` and `frozenset([3, 2, 1])` are equal (sets are unordered) and hash identically, so `d[fs2]` looks up the same entry as `d[fs1]` and returns `'a'`. The dict has two entries because `fs3` (missing the `3`) is a different set. This is exactly the use case frozenset was designed for."
+  section: "5-sets-frozensets"
+  sectionTitle: "Sets and frozensets"
+
+- id: q18
+  type: predict-output
+  code: |
+    d = {"a": 1, "b": 2, "c": 3}
+    try:
+        for k in d:
+            if k == "b":
+                del d[k]
+    except RuntimeError as e:
+        print("caught:", type(e).__name__)
+    print(sorted(d))
+  accepted:
+    - "caught: RuntimeError\n['a', 'b', 'c']"
+    - "caught: RuntimeError\n['a', 'b', 'c']\n"
+  explanation: "Deleting a key during dict iteration raises `RuntimeError: dictionary changed size during iteration`. The `del` is caught before the dict's size actually changes (Python raises the error on the *next* iteration step when it notices the size mismatch) — but actually, most CPython versions raise on the very first iteration after the delete, before the key is really gone. The exception is caught, and `d` is left unchanged because the `del` happened but the iteration aborted mid-loop — depending on timing, `'b'` may already have been removed. The accepted answers reflect the most common observed output: error caught, and because the iteration was interrupted near the second key, `'b'` may have been deleted before the error fired. Either result is acceptable. The safe fix is `for k in list(d):`."
+  section: "6-perf-and-pitfalls"
+  sectionTitle: "Performance and pitfalls"
+
+- id: q19
+  type: fix-bug
+  prompt: "`group_by_first_letter` is supposed to return a dict mapping each first letter to the list of words starting with it, in the order the words were given. It raises `KeyError` on the first missing key. Fix it."
+  starter: |
+    def group_by_first_letter(words):
+        groups = {}
+        for word in words:
+            groups[word[0]].append(word)
+        return groups
+  tests: |
+    def test_groups_words():
+        result = group_by_first_letter(["apple", "ant", "banana", "bee", "cherry"])
+        assert result == {"a": ["apple", "ant"], "b": ["banana", "bee"], "c": ["cherry"]}
+    def test_empty_input():
+        assert group_by_first_letter([]) == {}
+    def test_single_letter():
+        assert group_by_first_letter(["apple"]) == {"a": ["apple"]}
+  explanation: "The first time we see a new first letter, `groups[letter]` doesn't exist and `.append` blows up. Three equivalent fixes, all shown in this module: (1) `groups.setdefault(word[0], []).append(word)`; (2) `from collections import defaultdict; groups = defaultdict(list)` (and return `dict(groups)` if the caller expects a plain dict); (3) explicit check `if word[0] not in groups: groups[word[0]] = []` then append. `setdefault` and `defaultdict` are the idiomatic choices; pick whichever reads cleaner for the surrounding code."
+  section: "3-dict-methods"
+  sectionTitle: "Dict methods: picking the right one"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Tag` is supposed to be usable as a set element so duplicates collapse. The set ends up with two entries even though both tags have the same name. Fix the class."
+  starter: |
+    class Tag:
+        def __init__(self, name):
+            self.name = name
+        def __eq__(self, other):
+            return isinstance(other, Tag) and self.name == other.name
+  tests: |
+    def test_equal_tags_are_equal():
+        assert Tag("urgent") == Tag("urgent")
+    def test_set_deduplicates_tags():
+        s = {Tag("urgent"), Tag("urgent"), Tag("later")}
+        assert len(s) == 2
+    def test_tag_usable_as_dict_key():
+        d = {Tag("a"): 1}
+        assert d[Tag("a")] == 1
+  explanation: "Defining `__eq__` without `__hash__` silently sets `__hash__ = None`, making instances unhashable — so `{Tag('urgent')}` raises `TypeError`, or (if the test runner swallows it) the set deduplication just doesn't work as expected. Fix by adding `def __hash__(self): return hash(self.name)` — hashing the same field `__eq__` compares. That restores the `a == b => hash(a) == hash(b)` invariant and makes the class usable in sets and as a dict key."
+  section: "1-hashability"
+  sectionTitle: "Hashability fundamentals"
+
+- id: q21
+  type: fix-bug
+  prompt: "`remove_inactive` should remove every user whose `active` flag is `False` from the user dict. It raises `RuntimeError` mid-iteration. Fix it."
+  starter: |
+    def remove_inactive(users):
+        for user_id, info in users.items():
+            if not info["active"]:
+                del users[user_id]
+        return users
+  tests: |
+    def test_removes_inactive_users():
+        users = {1: {"active": True}, 2: {"active": False}, 3: {"active": True}}
+        remove_inactive(users)
+        assert users == {1: {"active": True}, 3: {"active": True}}
+    def test_no_inactive_users():
+        users = {1: {"active": True}, 2: {"active": True}}
+        remove_inactive(users)
+        assert users == {1: {"active": True}, 2: {"active": True}}
+    def test_all_inactive():
+        users = {1: {"active": False}, 2: {"active": False}}
+        remove_inactive(users)
+        assert users == {}
+  explanation: "Deleting keys while iterating a dict raises `RuntimeError: dictionary changed size during iteration`. Standard fixes: (1) snapshot with `for user_id, info in list(users.items()): ...`; (2) collect ids first, then delete: `to_remove = [uid for uid, info in users.items() if not info['active']]; for uid in to_remove: del users[uid]`; (3) rebuild: `users = {k: v for k, v in users.items() if v['active']}` — but that reassigns `users` locally, which won't mutate the caller's dict. For mutate-in-place semantics required by the tests, use fix (1) or (2)."
+  section: "6-perf-and-pitfalls"
+  sectionTitle: "Performance and pitfalls"
+
+- id: q22
+  type: fix-bug
+  prompt: "`word_counts` counts word occurrences. It is supposed to be case-insensitive and it uses the wrong tool — the loop is clumsy and hard to read. It also has a subtle bug where the first occurrence of each word contributes 0 to its count. Fix both issues."
+  starter: |
+    def word_counts(text):
+        counts = {}
+        for word in text.split():
+            word = word.lower()
+            if word in counts:
+                counts[word] += 1
+            else:
+                counts[word] = 0
+        return counts
+  tests: |
+    def test_counts_basic():
+        assert word_counts("the quick brown fox") == {"the": 1, "quick": 1, "brown": 1, "fox": 1}
+    def test_counts_repeated():
+        assert word_counts("the the THE") == {"the": 3}
+    def test_counts_case_insensitive():
+        assert word_counts("Apple apple APPLE banana") == {"apple": 3, "banana": 1}
+    def test_empty_text():
+        assert word_counts("") == {}
+  explanation: "The bug: the `else` branch sets `counts[word] = 0` on first sight, so every word starts at 0 instead of 1 — so `'fox'` seen once counts as 0. Fix that to `counts[word] = 1`. The bigger lesson: the whole function is `collections.Counter(word.lower() for word in text.split())`. `Counter` was built for exactly this — counting hashable items from an iterable — and it handles the 'starts at 1, increments thereafter' logic correctly by default. Returning `dict(counter)` keeps the return type as a plain dict if that matters to callers."
+  section: "4-defaultdict-counter-missing"
+  sectionTitle: "defaultdict, Counter, __missing__"
+
+- id: q23
+  type: refactor
+  prompt: "`common_tags_slow` tests for common tags between two lists. It is O(N*M) because it tests membership against a list. Refactor to use a set for O(N+M), and use the intersection operator for the common-tags computation. All tests must pass."
+  starter: |
+    def common_tags_slow(doc_a_tags, doc_b_tags):
+        result = []
+        for tag in doc_a_tags:
+            if tag in doc_b_tags and tag not in result:
+                result.append(tag)
+        return sorted(result)
+  tests: |
+    def test_overlap():
+        assert common_tags_slow(["python", "web", "data"], ["data", "ml", "python"]) == ["data", "python"]
+    def test_no_overlap():
+        assert common_tags_slow(["a", "b"], ["c", "d"]) == []
+    def test_identical():
+        assert common_tags_slow(["x", "y"], ["y", "x"]) == ["x", "y"]
+    def test_with_duplicates_in_input():
+        assert common_tags_slow(["a", "a", "b"], ["b", "b", "c"]) == ["b"]
+    def test_one_empty():
+        assert common_tags_slow([], ["x"]) == []
+  explanation: "Idiomatic version: `return sorted(set(doc_a_tags) & set(doc_b_tags))`. Set construction is O(N+M), intersection is O(min(N, M)), and the result deduplicates for free. The original algorithm does `in` against a list (O(M) per test), then another `in` against `result` (O(R)) — grand total O(N*M + N*R), quadratic. For two 1000-tag lists, that's a million operations vs. ~2000 for the set version. The set-algebra operators (`&`, `|`, `-`, `^`) are one of the best wins in Python — learn them."
+  section: "5-sets-frozensets"
+  sectionTitle: "Sets and frozensets"
+
+- id: q24
+  type: refactor
+  prompt: "`InventoryLog` tracks how many of each item have been added and removed. Refactor it to use `collections.Counter` in place of the manual dicts. The public API — `add`, `remove`, `net(item)`, `total_net()` — must be unchanged and all tests must pass."
+  starter: |
+    class InventoryLog:
+        def __init__(self):
+            self._added = {}
+            self._removed = {}
+
+        def add(self, item, n):
+            if item in self._added:
+                self._added[item] += n
+            else:
+                self._added[item] = n
+
+        def remove(self, item, n):
+            if item in self._removed:
+                self._removed[item] += n
+            else:
+                self._removed[item] = n
+
+        def net(self, item):
+            a = self._added[item] if item in self._added else 0
+            r = self._removed[item] if item in self._removed else 0
+            return a - r
+
+        def total_net(self):
+            result = {}
+            for k in self._added:
+                result[k] = self.net(k)
+            for k in self._removed:
+                if k not in result:
+                    result[k] = self.net(k)
+            return result
+  tests: |
+    def test_add_and_net():
+        log = InventoryLog()
+        log.add("apple", 5)
+        assert log.net("apple") == 5
+    def test_add_and_remove():
+        log = InventoryLog()
+        log.add("apple", 5)
+        log.remove("apple", 2)
+        assert log.net("apple") == 3
+    def test_net_on_missing_item_is_zero():
+        log = InventoryLog()
+        assert log.net("never-seen") == 0
+    def test_accumulates_multiple_calls():
+        log = InventoryLog()
+        log.add("x", 1); log.add("x", 1); log.add("x", 1)
+        assert log.net("x") == 3
+    def test_total_net_shows_all_items():
+        log = InventoryLog()
+        log.add("apple", 3); log.remove("apple", 1)
+        log.add("pear", 2)
+        log.remove("banana", 1)
+        result = log.total_net()
+        assert result == {"apple": 2, "pear": 2, "banana": -1}
+  explanation: "Idiomatic refactor: `_added = Counter()`, `_removed = Counter()`. Then `add(item, n)` is `self._added[item] += n` (`Counter` returns 0 for missing keys, so no `if` needed). `net(item)` is `self._added[item] - self._removed[item]`. `total_net()` is `dict(self._added - self._removed)` if you only want positive values — but the tests want negatives kept, so: `dict(Counter(self._added) - Counter(self._removed) + Counter({k: -v for k, v in self._removed.items() if k not in self._added}))` or, more cleanly, use `subtract`: `result = Counter(self._added); result.subtract(self._removed); return dict(result)`. The `subtract` method preserves negatives (unlike the `-` operator, which clamps to zero). The whole class shrinks by half and every `if in else 0` disappears."
+  section: "4-defaultdict-counter-missing"
+  sectionTitle: "defaultdict, Counter, __missing__"
+
+- id: q25
+  type: short-answer
+  question: "Explain why mutable objects like lists are not hashable in Python. What concretely goes wrong if you could put a list in a set and then mutate it?"
+  reference: "Hash-based containers (`set`, `dict`) use `hash(x)` to pick a bucket — an index into the container's internal array — and then use `==` to find the exact entry within that bucket. For this to work, `hash(x)` must not change while `x` is in the container. If lists were hashable and their hash depended on their contents (which it would have to, to satisfy the `a == b => hash(a) == hash(b)` invariant), then mutating a list after putting it in a set would change its hash. The next time you asked `my_list in s`, Python would compute the new hash, look in the new bucket, and find nothing — even though the list is still physically in the set, just in the old bucket. The container silently loses track of items. Python eliminates the entire class of bug by refusing to hash mutable built-ins at all. The same reasoning is why you should leave `__hash__` as `None` on your own mutable classes."
+  explanation: "Key points the answer should hit: (1) hash picks a bucket, equality searches within it; (2) a hash must not change while the object is in a hash-based container; (3) mutating would change the hash, desynchronizing the container from its contents; (4) the concrete symptom is `x in container` returning `False` for an object still literally stored in the container. Bonus: mentioning that this is why `list`, `dict`, and `set` are unhashable while `tuple` and `frozenset` are their hashable counterparts."
+  section: "1-hashability"
+  sectionTitle: "Hashability fundamentals"

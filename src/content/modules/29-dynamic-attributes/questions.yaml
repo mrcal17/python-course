@@ -1,0 +1,545 @@
+- id: q01
+  type: mcq
+  question: "When is `__getattr__` called on an object?"
+  choices:
+    - "On every attribute access, before any other lookup."
+    - "Only when the normal attribute lookup (instance dict, class dict, descriptors) has already failed."
+    - "Only when you explicitly call `obj.__getattr__(name)`."
+    - "Only for dunder attribute access like `obj.__repr__`."
+  answer: 1
+  explanation: "`__getattr__` is a fallback. Python only calls it after the normal lookup (data descriptors on the type, instance `__dict__`, non-data descriptors / class attrs) has failed to find the name. That is what makes it safe to add to a class that already has regular methods — those keep working, and `__getattr__` only kicks in for missing names."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"
+
+- id: q02
+  type: mcq
+  question: "What does `hasattr(obj, 'x')` actually do?"
+  choices:
+    - "Looks at `obj.__dict__` to check if the key exists."
+    - "Tries to access `obj.x`; returns `True` if it succeeds, `False` if it raises `AttributeError`."
+    - "Calls `obj.__contains__('x')`."
+    - "Returns `True` for any name listed in `dir(obj)`."
+  answer: 1
+  explanation: "`hasattr` is defined in terms of `getattr`: it attempts the access and catches `AttributeError`. That is why a `__getattr__` that raises `KeyError` (or any other exception) breaks `hasattr` — the wrong exception propagates out instead of being caught. Always translate internal lookup failures into `AttributeError`."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"
+
+- id: q03
+  type: mcq
+  question: "Why is writing `self.x` inside `__getattribute__` typically a bug?"
+  choices:
+    - "It's slow — Python re-scans the MRO on every access."
+    - "It causes infinite recursion, because `self.x` itself calls `__getattribute__`."
+    - "It raises `AttributeError` even when `x` exists."
+    - "It silently skips descriptors on the class."
+  answer: 1
+  explanation: "Every attribute access goes through `__getattribute__`, including `self.x` (or `self.__dict__`) inside your override. To read an attribute without re-entering your own method, call `object.__getattribute__(self, name)` or `super().__getattribute__(name)` instead."
+  section: "2-getattribute-intercept"
+  sectionTitle: "__getattribute__ as intercept"
+
+- id: q04
+  type: mcq
+  question: "Which hook fires when you write `obj.x = 5`?"
+  choices:
+    - "`__getattr__`"
+    - "`__setattr__`"
+    - "`__getattribute__`"
+    - "`__init__`"
+  answer: 1
+  explanation: "`__setattr__` is the hook for all attribute assignments. Python translates `obj.x = 5` into `type(obj).__setattr__(obj, 'x', 5)`. There is no 'fallback' version — it always fires, unlike `__getattr__` which only fires on a failed read."
+  section: "3-setattr-delattr"
+  sectionTitle: "__setattr__ and __delattr__"
+
+- id: q05
+  type: mcq
+  question: "Inside a custom `__setattr__`, what is the idiomatic way to actually store the attribute?"
+  choices:
+    - "`self.__dict__[name] = value`"
+    - "`self.name = value`"
+    - "`super().__setattr__(name, value)` or `object.__setattr__(self, name, value)`"
+    - "`setattr(self, name, value)`"
+  answer: 2
+  explanation: "Calling `super().__setattr__(name, value)` runs the default storage path, which writes to `self.__dict__` *and* respects data descriptors on the class. `self.__dict__[name] = value` works but bypasses any descriptor that should have claimed the name. `self.name = value` and `setattr(self, name, value)` both recurse into your own `__setattr__` — infinite loop."
+  section: "3-setattr-delattr"
+  sectionTitle: "__setattr__ and __delattr__"
+
+- id: q06
+  type: mcq
+  question: "Why customize `__dir__`?"
+  choices:
+    - "To make `obj.x` faster by precomputing a lookup table."
+    - "To control the names that tools like IPython autocomplete, Jupyter's inspector, and the built-in `dir()` advertise for the object."
+    - "To register the class with the type system."
+    - "To make `hasattr` work with dynamic attributes."
+  answer: 1
+  explanation: "`dir(obj)` drives tab-completion and object-explorer panels. For an object with dynamic attributes (via `__getattr__`), the default `dir` can't know those names exist — overriding `__dir__` to return them makes the dynamic surface discoverable to humans and tools. It does not affect whether `obj.x` actually works; that's the job of `__getattr__`/`__getattribute__`."
+  section: "4-dir-ipython"
+  sectionTitle: "__dir__ and discoverability"
+
+- id: q07
+  type: mcq
+  question: "Which of these wins during attribute lookup: a data descriptor on the class, or an entry in the instance's `__dict__` with the same name?"
+  choices:
+    - "The instance `__dict__` entry — instance always beats class."
+    - "The data descriptor — data descriptors are consulted before the instance dict."
+    - "Whichever was defined first in source order."
+    - "Python raises an `AmbiguousAttributeError`."
+  answer: 1
+  explanation: "Python's attribute lookup order is: (1) data descriptors on the type, (2) instance `__dict__`, (3) non-data descriptors / class attrs, (4) `__getattr__`. A data descriptor (one with `__set__` or `__delete__`, including `@property`) is consulted before the instance dict, which is why `@property` reliably wins over a same-named key in `__dict__`. Non-data descriptors (functions, for instance) lose to the instance dict — that's how you can shadow a method by assigning to the instance."
+  section: "5-attribute-order"
+  sectionTitle: "Attribute lookup order"
+
+- id: q08
+  type: mcq
+  question: "You want to add one computed attribute, `area`, to a `Rectangle` class. Which approach is best?"
+  choices:
+    - "Override `__getattr__` and check `if name == 'area': return self.w * self.h`."
+    - "Override `__getattribute__` and handle `area` there."
+    - "Define `area` as a `@property`."
+    - "Store `area` in `__init__` and update it whenever `w` or `h` changes."
+  answer: 2
+  explanation: "For a small, fixed set of computed attributes, `@property` is the clear choice: it shows up in `dir()`, gets IDE autocomplete, is easy to read, and does exactly what you need. Reaching for `__getattr__` or `__getattribute__` here is over-engineered. The attribute hooks are for cases where the set of names is *data-driven* (e.g. read from a dict or API response), not for one or two named computed fields."
+  section: "6-patterns-anti"
+  sectionTitle: "Patterns and anti-patterns"
+
+- id: q09
+  type: mcq
+  question: "A `JsonWrapper` uses `__getattr__` to expose dict keys as attributes. The data has a key `'items'`. The user writes `w.items` and gets a method reference instead of the list they expected. Why?"
+  choices:
+    - "`__getattr__` silently converts lists to method objects."
+    - "`__getattr__` is a fallback; the `items` method on the class wins over the dynamic attribute because the method is found before `__getattr__` is tried."
+    - "`items` is a Python reserved word."
+    - "`__getattr__` refuses to return list-typed values."
+  answer: 1
+  explanation: "`__getattr__` only fires when normal lookup fails. If the wrapper class defines an `items()` method (or inherits one), the method is found in step 3 of the lookup pipeline and `__getattr__` is never called. This is the classic 'namespace collision' problem. Fixes: keep the wrapper's public API tiny, or provide a subscript fallback (`w['items']`) that always goes to the data."
+  section: "6-patterns-anti"
+  sectionTitle: "Patterns and anti-patterns"
+
+- id: q10
+  type: mcq
+  question: "A JSON response has the key `'class'`. Why can't you write `wrapped.class` to access it, and what's the standard workaround?"
+  choices:
+    - "`class` is a Python keyword so `wrapped.class` is a `SyntaxError`. The standard workaround is a subscript fallback like `wrapped['class']`."
+    - "`class` is reserved for type annotations. Use `wrapped.cls` instead."
+    - "`class` is always stripped from JSON input. Nothing can be done."
+    - "`wrapped.class` works fine — the question is based on a false premise."
+  answer: 0
+  explanation: "Python keywords cannot appear in attribute-access syntax; `wrapped.class` is a parse-time error before any runtime machinery runs. The standard fix is to implement `__getitem__` as a fallback so `wrapped['class']` works. The capstone follows exactly this pattern."
+  section: "6-patterns-anti"
+  sectionTitle: "Patterns and anti-patterns"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Router:
+        def __init__(self):
+            self._data = {"a": 1, "b": 2}
+        def __getattr__(self, name):
+            try:
+                return self._data[name]
+            except KeyError:
+                raise AttributeError(name) from None
+
+    r = Router()
+    print(r.a)
+    print(hasattr(r, "missing"))
+    r.a = 100
+    print(r.a)
+  accepted:
+    - "1\nFalse\n100"
+    - "1\nFalse\n100\n"
+  explanation: "`r.a` misses on the instance and class, so `__getattr__` fires and returns `self._data['a']` which is `1`. `hasattr(r, 'missing')` attempts the access, `__getattr__` raises `AttributeError`, and `hasattr` catches it and returns `False` — this works because the code translates `KeyError` into `AttributeError`. After `r.a = 100`, `a` lives in `r.__dict__`; the next read finds it there in step 2 of lookup and never calls `__getattr__`, so `r.a` is `100`."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Bad:
+        def __init__(self):
+            self._data = {"x": 42}
+        def __getattr__(self, name):
+            return self._data[name]
+
+    b = Bad()
+    print(b.x)
+    try:
+        result = hasattr(b, "missing")
+        print("hasattr said:", result)
+    except Exception as e:
+        print("hasattr raised:", type(e).__name__)
+  accepted:
+    - "42\nhasattr raised: KeyError"
+    - "42\nhasattr raised: KeyError\n"
+  explanation: "`b.x` works because `__getattr__` returns `self._data['x']`. But `hasattr(b, 'missing')` calls `__getattr__('missing')`, which hits `self._data['missing']` — a `KeyError`. `hasattr` only catches `AttributeError`, so the `KeyError` escapes. This is exactly the bug that makes 'raise `AttributeError` on miss' a protocol requirement."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Loud:
+        def __getattribute__(self, name):
+            print(f"get {name}")
+            return object.__getattribute__(self, name)
+
+    l = Loud()
+    l.x = 5
+    _ = l.x
+  accepted:
+    - "get x"
+    - "get x\n"
+  explanation: "`__getattribute__` fires on every read — but not on writes. `l.x = 5` calls `__setattr__`, not `__getattribute__`, and `__setattr__` is not overridden so no print happens. The read `l.x` invokes `__getattribute__`, which prints `get x` and then delegates to `object.__getattribute__` to actually fetch the value. Total output: one line."
+  section: "2-getattribute-intercept"
+  sectionTitle: "__getattribute__ as intercept"
+
+- id: q14
+  type: predict-output
+  code: |
+    class Validated:
+        def __setattr__(self, name, value):
+            if name == "age" and value < 0:
+                raise ValueError("age must be non-negative")
+            super().__setattr__(name, value)
+
+    v = Validated()
+    v.age = 30
+    print(v.age)
+    try:
+        v.age = -5
+    except ValueError as e:
+        print("blocked:", e)
+    print(v.age)
+  accepted:
+    - "30\nblocked: age must be non-negative\n30"
+    - "30\nblocked: age must be non-negative\n30\n"
+  explanation: "`v.age = 30` passes validation and `super().__setattr__` stores it. `v.age` reads `30`. `v.age = -5` fails validation and raises before storage, so `v.age` is still `30`. This is the 'validation on write' pattern: `__setattr__` as a gatekeeper, then `super()` to commit."
+  section: "3-setattr-delattr"
+  sectionTitle: "__setattr__ and __delattr__"
+
+- id: q15
+  type: predict-output
+  code: |
+    class Wrapped:
+        def __init__(self, data):
+            self._data = data
+        def __getattr__(self, name):
+            try:
+                v = self._data[name]
+            except KeyError:
+                raise AttributeError(name) from None
+            return Wrapped(v) if isinstance(v, dict) else v
+        def __dir__(self):
+            return list(self._data.keys())
+
+    w = Wrapped({"user": {"name": "Ada", "age": 30}, "active": True})
+    print(w.user.name)
+    print(w.active)
+    print(sorted(dir(w)))
+  accepted:
+    - "Ada\nTrue\n['active', 'user']"
+    - "Ada\nTrue\n['active', 'user']\n"
+  explanation: "`w.user` returns a new `Wrapped` wrapping the inner dict, and `.name` fetches `'Ada'` from it. `w.active` returns the bool directly because it's not a dict. `dir(w)` returns the dict's top-level keys; Python sorts the result, so we get `['active', 'user']`."
+  section: "4-dir-ipython"
+  sectionTitle: "__dir__ and discoverability"
+
+- id: q16
+  type: predict-output
+  code: |
+    class Desc:
+        def __get__(self, obj, objtype=None):
+            return "descriptor"
+        def __set__(self, obj, value):
+            obj.__dict__["x"] = value
+
+    class Thing:
+        x = Desc()
+
+    t = Thing()
+    t.__dict__["x"] = "raw"
+    print(t.x)
+    t.x = "via set"
+    print(t.__dict__["x"])
+    print(t.x)
+  accepted:
+    - "descriptor\nvia set\ndescriptor"
+    - "descriptor\nvia set\ndescriptor\n"
+  explanation: "`Desc` is a data descriptor (it has `__set__`), so it wins over `t.__dict__['x']` in step 1 of lookup. `t.x` always returns `'descriptor'`, regardless of what's in the instance dict. `t.x = 'via set'` goes through `__set__`, which stores into `obj.__dict__['x']` — so the dict does get updated, and we can see it with `t.__dict__['x']` — but `t.x` still returns `'descriptor'` because the data descriptor intercepts the read."
+  section: "5-attribute-order"
+  sectionTitle: "Attribute lookup order"
+
+- id: q17
+  type: predict-output
+  code: |
+    class Obj:
+        def method(self):
+            return "real method"
+
+    o = Obj()
+    print(o.method())
+    o.method = lambda: "override"
+    print(o.method())
+  accepted:
+    - "real method\noverride"
+    - "real method\noverride\n"
+  explanation: "`method` on `Obj` is a function, which is a non-data descriptor (has `__get__`, no `__set__`). Non-data descriptors lose to the instance dict in the lookup pipeline. So after `o.method = lambda: ...`, the instance dict entry is found in step 2 before the class's function is consulted in step 3, and the shadowed value wins. This is the asymmetry between properties (data descriptors — always win) and methods (non-data descriptors — losable)."
+  section: "5-attribute-order"
+  sectionTitle: "Attribute lookup order"
+
+- id: q18
+  type: predict-output
+  code: |
+    class P:
+        def __getattr__(self, name):
+            if name.startswith("_"):
+                raise AttributeError(name)
+            return f"<{name}>"
+
+    p = P()
+    print(p.foo)
+    print(p.bar)
+    print(hasattr(p, "_private"))
+  accepted:
+    - "<foo>\n<bar>\nFalse"
+    - "<foo>\n<bar>\nFalse\n"
+  explanation: "Public names get wrapped in angle brackets via `__getattr__`. Names starting with underscore explicitly raise `AttributeError`, so `hasattr(p, '_private')` catches the `AttributeError` and returns `False`. Filtering out dunder/private names at the top of `__getattr__` is also the standard way to prevent the recursion trap where `self._data` is accessed before `__init__` has set it up."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"
+
+- id: q19
+  type: fix-bug
+  prompt: "The `Config` class should raise `AttributeError` for missing keys so that `hasattr` works correctly. Currently it leaks `KeyError`. Fix it."
+  starter: |
+    class Config:
+        def __init__(self, data):
+            self._data = data
+        def __getattr__(self, name):
+            return self._data[name]
+  tests: |
+    def test_known_attribute_returns_value():
+        c = Config({"host": "localhost"})
+        assert c.host == "localhost"
+
+    def test_missing_attribute_raises_attribute_error():
+        c = Config({"host": "localhost"})
+        try:
+            _ = c.port
+        except AttributeError:
+            return
+        except KeyError:
+            assert False, "leaked KeyError instead of AttributeError"
+        assert False, "no exception raised"
+
+    def test_hasattr_returns_false_for_missing():
+        c = Config({"host": "localhost"})
+        assert hasattr(c, "port") is False
+
+    def test_hasattr_returns_true_for_present():
+        c = Config({"host": "localhost"})
+        assert hasattr(c, "host") is True
+  explanation: "`__getattr__` must raise `AttributeError` for unknown names — that's the protocol `hasattr` is defined on. As written, `self._data[name]` raises `KeyError`, which `hasattr` does not catch, and the exception leaks. Fix: `try: return self._data[name]\nexcept KeyError: raise AttributeError(name) from None`. The `from None` suppresses the chained traceback; the exception-translation pattern is the idiomatic shape here."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"
+
+- id: q20
+  type: fix-bug
+  prompt: "This class is supposed to log every attribute read, then return the value normally. It crashes with `RecursionError`. Fix it."
+  starter: |
+    class Logged:
+        def __init__(self, data):
+            self._data = data
+        def __getattribute__(self, name):
+            print(f"get {name}")
+            return self._data[name]
+  tests: |
+    def test_logs_and_returns():
+        l = Logged({"x": 1, "y": 2})
+        assert l.x == 1
+        assert l.y == 2
+
+    def test_no_recursion_error():
+        l = Logged({"a": "A"})
+        # Just accessing an attribute should not recurse forever.
+        _ = l.a
+  explanation: "`self._data` inside `__getattribute__` re-triggers `__getattribute__`, which again reads `self._data`, forever. Use the parent implementation to break the cycle: `data = object.__getattribute__(self, '_data'); return data[name]`. (Or simply `return object.__getattribute__(self, name)` if the goal is just to let the normal lookup run — but in this case we specifically want to route through `_data`, so we must fetch `_data` via the non-recursing path.)"
+  section: "2-getattribute-intercept"
+  sectionTitle: "__getattribute__ as intercept"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Frozen` is supposed to reject writes to any attribute once constructed, but the starter also blocks the initial writes from `__init__`. Fix it so `__init__` can set `x` and `y`, but later writes raise `AttributeError`."
+  starter: |
+    class Frozen:
+        def __init__(self, x, y):
+            self.x = x
+            self.y = y
+            self._frozen = True
+        def __setattr__(self, name, value):
+            raise AttributeError(f"can't set {name}")
+  tests: |
+    def test_construction_succeeds():
+        f = Frozen(1, 2)
+        assert f.x == 1 and f.y == 2
+
+    def test_later_write_blocked():
+        f = Frozen(1, 2)
+        try:
+            f.x = 99
+        except AttributeError:
+            return
+        assert False, "should have raised"
+
+    def test_later_new_attr_blocked():
+        f = Frozen(1, 2)
+        try:
+            f.z = 3
+        except AttributeError:
+            return
+        assert False, "should have raised"
+  explanation: "The starter blocks all writes, so `__init__` itself fails. The standard pattern is a guard on a sentinel: allow writes while `_frozen` is not set, reject after. Example: `def __setattr__(self, name, value):\n    if getattr(self, '_frozen', False):\n        raise AttributeError(f\"can't set {name}\")\n    object.__setattr__(self, name, value)`. The `getattr(..., False)` default is important — `_frozen` doesn't exist yet during the first `__init__` write, and reaching for it normally would raise. Using `object.__setattr__` to commit avoids recursion."
+  section: "3-setattr-delattr"
+  sectionTitle: "__setattr__ and __delattr__"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Bag` looks fine but `repr()` and `dir()` don't show the dynamic keys. Add `__dir__` so that `dir(bg)` returns the keys, and make `__repr__` include them in a readable form."
+  starter: |
+    class Bag:
+        def __init__(self, **kwargs):
+            self._data = kwargs
+        def __getattr__(self, name):
+            try:
+                return self._data[name]
+            except KeyError:
+                raise AttributeError(name) from None
+  tests: |
+    def test_attribute_access_works():
+        bg = Bag(first=1, second=2)
+        assert bg.first == 1
+        assert bg.second == 2
+
+    def test_dir_includes_keys():
+        bg = Bag(first=1, second=2)
+        d = dir(bg)
+        assert "first" in d
+        assert "second" in d
+
+    def test_repr_mentions_keys():
+        bg = Bag(first=1, second=2)
+        r = repr(bg)
+        assert "first" in r
+        assert "second" in r
+  explanation: "Add `__dir__` returning `list(self._data.keys())` (or a combination with super's dir if you want both dynamic and class names). Add `__repr__` that formats the data dict, e.g. `def __repr__(self):\n    return f\"Bag({self._data})\"`. Both are small methods but essential for discoverability — IPython autocomplete uses `__dir__`, and `print(bg)` uses `__repr__` (in the absence of `__str__`)."
+  section: "4-dir-ipython"
+  sectionTitle: "__dir__ and discoverability"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor the `Shape` class. It uses `__getattr__` to fake four computed attributes (`area`, `perimeter`, `diagonal`, `kind`). But since these are a fixed, known set of names, `@property` would be clearer and better supported by tooling. Replace the `__getattr__` with individual `@property` methods. All tests must continue to pass."
+  starter: |
+    import math
+
+    class Shape:
+        def __init__(self, w, h):
+            self.w = w
+            self.h = h
+
+        def __getattr__(self, name):
+            if name == "area":
+                return self.w * self.h
+            if name == "perimeter":
+                return 2 * (self.w + self.h)
+            if name == "diagonal":
+                return math.sqrt(self.w ** 2 + self.h ** 2)
+            if name == "kind":
+                return "square" if self.w == self.h else "rectangle"
+            raise AttributeError(name)
+  tests: |
+    def test_area():
+        s = Shape(3, 4)
+        assert s.area == 12
+
+    def test_perimeter():
+        s = Shape(3, 4)
+        assert s.perimeter == 14
+
+    def test_diagonal():
+        s = Shape(3, 4)
+        assert s.diagonal == 5.0
+
+    def test_kind_rectangle():
+        s = Shape(3, 4)
+        assert s.kind == "rectangle"
+
+    def test_kind_square():
+        s = Shape(5, 5)
+        assert s.kind == "square"
+
+    def test_area_shows_up_in_dir():
+        # After refactoring to @property, area should be visible in dir.
+        s = Shape(3, 4)
+        assert "area" in dir(s)
+  explanation: "For a fixed set of computed names, `@property` is strictly better than `__getattr__`: (a) properties show up in `dir()` and in IDE autocomplete; (b) the code reads top-down instead of as a dispatch block; (c) properties are data descriptors, so they reliably win over any instance dict entry with the same name. The refactor is four `@property` methods, one per attribute, each returning the same expression. The final test specifically checks that `area` appears in `dir(s)` — a benefit you lose with the `__getattr__` version."
+  section: "6-patterns-anti"
+  sectionTitle: "Patterns and anti-patterns"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `AttrDict` so that its internal dict is named `_data` (not `stuff`), and all attribute access / assignment / deletion goes through the internal dict. `__init__` must not trigger the custom `__setattr__` when creating `_data` (which would cause recursion). Use `object.__setattr__` for the bootstrap. All tests must pass."
+  starter: |
+    class AttrDict:
+        def __init__(self, data):
+            self.stuff = dict(data)   # triggers __setattr__ (bug)
+
+        def __getattr__(self, name):
+            return self.stuff[name]   # wrong exception type, wrong field name
+
+        def __setattr__(self, name, value):
+            self.stuff[name] = value   # recursion + wrong field
+
+        def __delattr__(self, name):
+            del self.stuff[name]
+  tests: |
+    def test_construction_does_not_recurse():
+        # If __setattr__ is used naively in __init__, this raises RecursionError.
+        d = AttrDict({"x": 1})
+        assert d.x == 1
+
+    def test_set_adds_to_internal_dict():
+        d = AttrDict({})
+        d.y = 2
+        assert d.y == 2
+
+    def test_del_removes():
+        d = AttrDict({"a": 1})
+        del d.a
+        try:
+            _ = d.a
+        except AttributeError:
+            return
+        assert False, "attribute should be gone"
+
+    def test_missing_raises_attribute_error():
+        d = AttrDict({})
+        try:
+            _ = d.nope
+        except AttributeError:
+            return
+        except KeyError:
+            assert False, "leaked KeyError"
+        assert False, "no exception raised"
+
+    def test_hasattr_false_for_missing():
+        d = AttrDict({})
+        assert hasattr(d, "zzz") is False
+  explanation: "Three fixes. (1) In `__init__`, bootstrap the internal dict via `object.__setattr__(self, '_data', dict(data))` — using `self._data = ...` would call the custom `__setattr__`, which tries to write into `self._data`, which doesn't exist yet (recursion). (2) Rename `stuff` to `_data` in all four methods. (3) Translate `KeyError` to `AttributeError` in `__getattr__` and `__delattr__` via `except KeyError: raise AttributeError(name) from None`, so `hasattr` behaves correctly. The resulting class is a minimal, correct attribute-dict."
+  section: "3-setattr-delattr"
+  sectionTitle: "__setattr__ and __delattr__"
+
+- id: q25
+  type: short-answer
+  question: "Explain why `__getattr__` should raise `AttributeError` (not `KeyError` or any other exception) when a name is unknown. Refer to how `hasattr` and `getattr(obj, name, default)` are implemented."
+  reference: "`hasattr(obj, name)` and `getattr(obj, name, default)` are both defined as 'try the attribute access; if it raises `AttributeError`, return the default / return `False`; any other exception propagates'. That contract depends on your `__getattr__` raising exactly `AttributeError` for unknown names. If you raise `KeyError` (e.g. by letting a bare `self._data[name]` escape), `hasattr(obj, 'missing')` crashes the caller with `KeyError` instead of returning `False`, and `getattr(obj, 'missing', default)` similarly fails to fall through to the default. The same applies to dir-based tooling: IPython's autocomplete probes attributes and swallows `AttributeError`, not arbitrary exceptions, so a `__getattr__` that leaks the wrong exception type can hang or crash the REPL. The idiomatic shape is `try: ...\nexcept KeyError: raise AttributeError(name) from None` — the `from None` suppresses the chained traceback because the `KeyError` is an implementation detail the caller shouldn't see."
+  explanation: "Key points the answer should hit: (1) `hasattr`/`getattr` only catch `AttributeError`; (2) any other exception escapes and crashes callers that expected the attribute protocol; (3) tooling (IPython completion, debuggers, object inspectors) also assumes this contract; (4) the standard fix is `except KeyError: raise AttributeError(name) from None`."
+  section: "1-getattr-fallback"
+  sectionTitle: "__getattr__ as fallback"

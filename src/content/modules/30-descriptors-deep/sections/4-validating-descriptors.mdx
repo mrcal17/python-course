@@ -1,0 +1,148 @@
+---
+kind: section
+title: "Validating descriptors"
+order: 4
+moduleSlug: "30-descriptors-deep"
+---
+
+A single `Typed` descriptor is easy. The interesting design problem is *many* validators that share code — a type check, a range check, a regex check, a membership check, and a composite that runs several in order. The naive way is to copy-paste `__set__` in each one and duplicate the storage code. The maintainable way is to factor out the validation from the storage, then build a small hierarchy.
+
+Here's the shape. A base class handles the descriptor mechanics (`__set_name__`, `__get__`, `__set__`'s storage). Subclasses override a single `_validate` hook. New validators cost a method, not a class.
+
+```python
+class Validator:
+    """Base class: handles descriptor protocol; subclasses override _validate."""
+
+    def __set_name__(self, owner, name):
+        self._name = name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        try:
+            return instance.__dict__[self._name]
+        except KeyError:
+            raise AttributeError(self._name) from None
+
+    def __set__(self, instance, value):
+        self._validate(value)
+        instance.__dict__[self._name] = value
+
+    def _validate(self, value):
+        # subclasses override
+        pass
+```
+
+`_validate` returns `None` on success and raises on failure. The base class stores the value if `_validate` doesn't raise. That's the whole contract — separate validation from storage, and storage stops being a per-subclass concern.
+
+### Typed
+
+```python
+class Typed(Validator):
+    def __init__(self, expected_type, *, allow_none=False):
+        self.expected_type = expected_type
+        self.allow_none = allow_none
+
+    def _validate(self, value):
+        if value is None and self.allow_none:
+            return
+        if not isinstance(value, self.expected_type):
+            raise TypeError(
+                f"{self._name} must be {self.expected_type.__name__}, "
+                f"got {type(value).__name__}"
+            )
+```
+
+Nothing surprising. `isinstance` check; raise `TypeError` if it fails.
+
+### Range
+
+```python
+class Range(Validator):
+    def __init__(self, *, min=None, max=None):
+        self.min = min
+        self.max = max
+
+    def _validate(self, value):
+        if self.min is not None and value < self.min:
+            raise ValueError(f"{self._name}: {value} < min {self.min}")
+        if self.max is not None and value > self.max:
+            raise ValueError(f"{self._name}: {value} > max {self.max}")
+```
+
+Note that `Range` inherits from `Validator`, not from `Typed`. The design choice: keep each validator responsible for one thing. Range doesn't care whether the value is an int, a float, or a datetime — it only enforces ordering. Combining Range with a type check is the job of `Positional` below.
+
+### Pattern
+
+```python
+import re
+
+class Pattern(Validator):
+    def __init__(self, regex):
+        self._regex = re.compile(regex)
+
+    def _validate(self, value):
+        if not isinstance(value, str):
+            raise TypeError(f"{self._name} must be str, got {type(value).__name__}")
+        if not self._regex.fullmatch(value):
+            raise ValueError(f"{self._name!r}: {value!r} does not match {self._regex.pattern!r}")
+```
+
+`re.fullmatch` (not `re.match`, not `re.search`) — you almost always want the whole string to satisfy the pattern, not just a prefix. Compile once in `__init__` so you're not re-compiling on every assignment.
+
+### OneOf
+
+```python
+class OneOf(Validator):
+    def __init__(self, *choices):
+        self.choices = choices
+
+    def _validate(self, value):
+        if value not in self.choices:
+            raise ValueError(
+                f"{self._name}: {value!r} not in {self.choices}"
+            )
+```
+
+`in` uses `==`, so `OneOf("admin", "user")` accepts strings; `OneOf(1, 2, 3)` accepts ints. It's the cheapest validator in the set and often the most useful — most real fields turn out to be enums or sets of valid strings.
+
+### Positional: the composite
+
+```python
+class Positional(Validator):
+    def __init__(self, *sub_validators):
+        self.sub_validators = sub_validators
+
+    def __set_name__(self, owner, name):
+        super().__set_name__(owner, name)
+        for v in self.sub_validators:
+            v.__set_name__(owner, name)   # so children have the right _name
+
+    def _validate(self, value):
+        for v in self.sub_validators:
+            v._validate(value)   # logical AND: all must pass
+```
+
+`Positional` is where the factoring pays off. Because every subclass exposes its logic as a plain `_validate` method, a composite can just call each child's `_validate` in order. The children never get their own entry in `instance.__dict__` — only `Positional` stores, under its own name. That's the crucial bit: we forward `__set_name__` so the children have names for error messages, but storage is `Positional`'s alone.
+
+Usage pulls it all together:
+
+```python
+class User:
+    name = Positional(Typed(str), Pattern(r"[A-Za-z ]+"))
+    age = Positional(Typed(int), Range(min=0, max=150))
+    role = OneOf("admin", "user", "guest")
+
+    def __init__(self, name, age, role):
+        self.name = name     # routes through Positional → Typed._validate, Pattern._validate
+        self.age = age       # routes through Positional → Typed._validate, Range._validate
+        self.role = role     # routes through OneOf._validate
+```
+
+Adding a new kind of validator is one subclass and one method. Adding a new validated field on `User` is one line. That's the leverage.
+
+### Why a hierarchy of validators instead of flags
+
+You could have written `Typed(int, min=0, max=150, pattern=None, choices=None)` — a single descriptor with all the knobs. People do, and it works. But every new validation strategy adds a constructor argument and a branch in `__set__`, and eventually you're maintaining a switchboard. The hierarchy factors each check into its own class. Composition via `Positional` is the escape hatch when you want several at once. The result is easier to test (one validator per test file), easier to extend (new validator = new subclass), and easier to read (each field declares exactly which checks apply).
+
+> **Note:** There's a detail about `Positional`'s forwarding of `__set_name__` worth flagging. Python only calls `__set_name__` on descriptors that are *direct* class attributes — it doesn't recurse into nested objects. So if you put `Typed(int)` inside `Positional(...)`, the inner `Typed` never gets `__set_name__` called by Python. `Positional` has to do it manually, which is exactly what the code above does. Forget that and the children's `_name` attribute is missing, and the error messages look wrong.

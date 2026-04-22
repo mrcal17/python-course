@@ -1,0 +1,122 @@
+---
+kind: section
+title: "A worked example: a deck of cards"
+order: 2
+moduleSlug: "01-data-model"
+---
+
+Let's build something. A deck of playing cards, the simplest possible class, implementing only `__init__`, `__len__`, and `__getitem__`. You'll see how much we get for free.
+
+```python
+import collections
+
+Card = collections.namedtuple("Card", ["rank", "suit"])
+
+class FrenchDeck:
+    ranks = [str(n) for n in range(2, 11)] + list("JQKA")
+    suits = "spades diamonds clubs hearts".split()
+
+    def __init__(self) -> None:
+        self._cards = [Card(rank, suit)
+                       for suit in self.suits
+                       for rank in self.ranks]
+
+    def __len__(self) -> int:
+        return len(self._cards)
+
+    def __getitem__(self, position):
+        return self._cards[position]
+```
+
+A `Card` is a two-field `namedtuple` — cheap, immutable, and already has a nice `__repr__`, equality, and hashability for free (more on that later). A `FrenchDeck` builds 52 cards in its constructor and stores them in a list.
+
+Now the interesting part. We implemented exactly two dunders: `__len__` and `__getitem__`. Watch what the language hands us.
+
+```python
+>>> deck = FrenchDeck()
+>>> len(deck)
+52
+```
+
+`len` works because we defined `__len__`. No surprise.
+
+```python
+>>> deck[0]
+Card(rank='2', suit='spades')
+>>> deck[-1]
+Card(rank='A', suit='hearts')
+```
+
+Indexing, including negative indexing, works because we defined `__getitem__` — and because our `__getitem__` delegates to a list, which handles negative indices itself.
+
+```python
+>>> deck[:3]
+[Card(rank='2', suit='spades'), Card(rank='3', suit='spades'), Card(rank='4', suit='spades')]
+>>> deck[12::13]
+[Card(rank='A', suit='spades'), Card(rank='A', suit='diamonds'), Card(rank='A', suit='clubs'), Card(rank='A', suit='hearts')]
+```
+
+Slicing works too. Python hands the slice object to `__getitem__`, and because we pass it straight through to a list, list slicing does the work. We got slicing without implementing any slicing logic.
+
+```python
+>>> for card in deck:
+...     print(card)
+...
+Card(rank='2', suit='spades')
+Card(rank='3', suit='spades')
+...
+```
+
+Iteration works, and we didn't write `__iter__`. This is a legacy fallback Python maintains: if an object has no `__iter__`, Python tries `__getitem__` with increasing integer indices starting at `0`, and stops when `IndexError` is raised. It's how iteration worked before iterators were formalized, and it still works today for sequence-like objects. In Module 4 we'll implement `__iter__` properly; for now, enjoy the freebie.
+
+```python
+>>> Card("Q", "hearts") in deck
+True
+>>> Card("7", "beasts") in deck
+False
+```
+
+Membership (`in`) works. When there's no `__contains__`, Python falls back to iterating and comparing — which works because we're iterable and `Card` has `==` from being a `namedtuple`.
+
+```python
+>>> import random
+>>> random.choice(deck)
+Card(rank='3', suit='hearts')
+>>> random.sample(deck, 5)
+[Card(rank='J', suit='diamonds'), ...]
+```
+
+`random.choice` works because it only needs `len` and `__getitem__` with an integer. `random.sample` likewise.
+
+```python
+>>> suit_values = {"spades": 3, "hearts": 2, "diamonds": 1, "clubs": 0}
+>>> def rank_key(card):
+...     rank_value = FrenchDeck.ranks.index(card.rank)
+...     return rank_value * 4 + suit_values[card.suit]
+...
+>>> for card in sorted(deck, key=rank_key)[:3]:
+...     print(card)
+Card(rank='2', suit='clubs')
+Card(rank='2', suit='diamonds')
+Card(rank='2', suit='hearts')
+```
+
+`sorted` works because we're iterable and we supplied a key function. We didn't need `__lt__` on `Card` at all.
+
+Two dunders. In return we got: indexing, slicing, iteration, membership, random choice, random sampling, and sorted traversal. That's the data model doing the heavy lifting. Every one of these built-ins was written to dispatch through the protocol, and our class joined the club as soon as it implemented the right methods.
+
+> **Aside:** Notice what we *didn't* do — no `def shuffle(self)`, no `def draw(self)`, no `def contains(self, card)`. You could add those, but you'd be reinventing what the language already provides. A good Python class often *removes* methods in favor of dunders, because dunders integrate.
+
+<details>
+<summary>Click to expand: why is our deck immutable?</summary>
+
+We didn't implement `__setitem__`, so `deck[0] = something` raises `TypeError`. That also means `random.shuffle(deck)` won't work — `shuffle` mutates in place via `__setitem__`. To make the deck shuffleable, add:
+
+```python
+def __setitem__(self, position, value) -> None:
+    self._cards[position] = value
+```
+
+This is a theme: the dunders you implement define the *capabilities* of your class. Want read-only? Stop at `__getitem__`. Want mutable? Add `__setitem__` and `__delitem__`. The language respects your choice.
+
+</details>

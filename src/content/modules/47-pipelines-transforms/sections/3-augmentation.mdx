@@ -1,0 +1,58 @@
+---
+kind: section
+title: "Augmentation"
+order: 3
+moduleSlug: "47-pipelines-transforms"
+---
+
+Augmentation is what the training pipeline does that evaluation doesn't. The point is to show the model a different view of the same sample on every epoch — a slightly different crop, a mirrored image, a brighter one — so that the thing it learns is the invariant underneath rather than the exact pixels of the training set. Done well, augmentation is the single biggest improvement you can make to a training run without changing the model. Done badly, it tanks your accuracy and makes you think the model is broken.
+
+The vocabulary varies by modality but the pattern is the same — small random perturbations that preserve the label.
+
+**Image.** The staple pipeline for ImageNet-style classification is: `RandomResizedCrop` (pick a random sub-rectangle and resize it to the target shape), `RandomHorizontalFlip(p=0.5)` (mirror with probability 0.5), and `ColorJitter(brightness, contrast, saturation, hue)` (random shifts on each channel). `RandAugment` and `AugMix` compose several of these at random and are roughly the modern default. For small datasets, `MixUp` and `CutMix` blend *two* samples together and adjust the label accordingly — a genuinely stronger regularizer than the per-sample transforms.
+
+**Audio.** The equivalent is `SpecAugment`: compute a log-mel spectrogram, then randomly mask out horizontal strips (time masking) and vertical strips (frequency masking). Additive noise (white, pink, or environmental) is the other common step. Because audio is usually processed as spectrograms, augmentation happens in the time-frequency domain, not the raw waveform.
+
+**Text.** Less well-defined than image or audio, because most "augmentations" are model-dependent. Token dropout (randomly replace a fraction of tokens with a `[MASK]` or drop them) is the lightweight version. Back-translation (translate to another language and back) produces paraphrases and is the heavyweight version. Synonym replacement from a thesaurus sits in between. For large-LM training, the bias is toward more data over more augmentation.
+
+**Tabular.** Gaussian noise on numeric columns, random missingness (drop a column's value with some probability), and occasional oversampling of the minority class. Category-level shuffling — swap a feature value with another from the same distribution — is a niche but effective trick.
+
+The common thread: **every augmentation is stochastic**. It does something with probability `p`, or samples a parameter from a distribution. That's what introduces the diversity. And being stochastic is what makes augmentation's second rule load-bearing:
+
+**Augmentation fires during training, not evaluation.** Your test accuracy should be computed on a deterministic pipeline — no flips, no crops, no jitter, just `Resize + CenterCrop + Normalize` for images. Three reasons:
+
+1. Evaluation needs to be reproducible. If the same image produces a different prediction on every run because you augmented it, you can't compare models.
+2. The model's job at test time is to predict on the *original* sample; augmenting evaluation samples measures something else.
+3. Metrics computed under augmentation are noisier, so you need more samples to hit statistical significance.
+
+The standard pattern is a boolean flag or two separate `Compose`s. If you go with the flag, every transform that does something stochastic has to read it:
+
+```python
+class RandomHorizontalFlip:
+    def __init__(self, p: float = 0.5) -> None:
+        self.p = p
+        self.training = True
+
+    def __call__(self, sample):
+        if not self.training:
+            return sample
+        if random.random() < self.p:
+            sample = flip_horizontal(sample)
+        return sample
+```
+
+This gets verbose fast, and the global-flag approach has a nasty failure mode where you forget to flip the flag between `model.train()` and `model.eval()` and quietly augment during evaluation. The two-compose approach is usually cleaner:
+
+```python
+train_transform = Compose([Resize(256), RandomCrop(224), RandomHorizontalFlip(), Normalize(...)])
+eval_transform  = Compose([Resize(256), CenterCrop(224),                     Normalize(...)])
+```
+
+> **Warning:** Augmentation interacts with batch size. With `batch_size=128` and `RandomHorizontalFlip(p=0.5)`, on average 64 samples per batch are flipped — which is fine. With `batch_size=1`, a given sample is flipped or not in its entirety, and a string of consecutive non-flipped batches can bias an optimizer step in a measurable way. The fix isn't usually to change the augmentation; it's to remember that variance in your training signal comes partly from batch-level composition of stochastic transforms, and that's one of many reasons you use larger batches.
+
+<details>
+<summary>Click to expand: test-time augmentation (TTA)</summary>
+
+An intentional exception to the "no augmentation at eval" rule. TTA runs each test sample through several *different* augmentations, averages the predictions, and reports the mean. It's a small but real accuracy boost for classification benchmarks, bought at the cost of 4x-10x evaluation compute. Production systems rarely use it because the latency is prohibitive; leaderboard submissions use it routinely. The important thing is that TTA is still deterministic *per sample* — you use fixed augmentations (all four 90-degree rotations, say), not random ones.
+
+</details>

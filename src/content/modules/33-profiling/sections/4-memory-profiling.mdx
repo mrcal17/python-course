@@ -1,0 +1,50 @@
+---
+kind: section
+title: "Memory profiling: tracemalloc, memray"
+order: 4
+moduleSlug: "33-profiling"
+---
+
+Time is not the only thing programs use up. A server that leaks a few megabytes per request is fine on Monday and unresponsive on Friday. A batch job that holds every row of a 50GB file in memory at once doesn't run at all. For those, you need to look at *allocations*, not wall time, and the relevant tool is a memory profiler.
+
+The stdlib has one built in: `tracemalloc`. You turn it on, do some work, take a snapshot, and ask it which lines allocated the most:
+
+```python
+import tracemalloc
+
+tracemalloc.start()
+
+# ...run some code...
+process_everything()
+
+snapshot = tracemalloc.take_snapshot()
+top = snapshot.statistics("lineno")
+for stat in top[:10]:
+    print(stat)
+```
+
+Each `stat` prints like `mymodule.py:42: size=12.3 MiB, count=15000, average=820 B`. The `size` is total live allocations made at that line; `count` is how many objects are still around; `average` is size divided by count. Sort with `"lineno"` (default, group by exact line), `"filename"` (group by file), or `"traceback"` (group by the full allocation traceback — useful when the same constructor is called from many places and you want to attribute cost to the caller).
+
+The most actionable pattern is *differential* snapshots — take one before an operation, take another after, and diff them:
+
+```python
+before = tracemalloc.take_snapshot()
+run_request()
+after = tracemalloc.take_snapshot()
+
+for stat in after.compare_to(before, "lineno")[:10]:
+    print(stat)
+```
+
+This shows you which lines *grew* during `run_request()`. If something grew and never shrank, that's a candidate for a leak. If everything allocated during the request went away after, fine — memory was just temporarily high.
+
+> **Note:** `tracemalloc.start(n)` takes an optional frame count. Pass `25` to retain enough traceback to attribute allocations to their full call chain; pass `1` to only see the allocating line. More frames means more overhead — start with 1 and raise it when you need more context.
+
+`tracemalloc` takes *snapshots*. It samples the live heap at moments you choose. That's fine for "what's in memory right now" but awkward for "what did my program allocate over the last five minutes". For continuous recording, you want `memray` — a third-party tool (`pip install memray`) that tracks every allocation and deallocation as it happens, then lets you produce flame graphs, leak reports, or live-TUI views. It's noticeably more thorough than `tracemalloc`, at the cost of being an extra dependency.
+
+The distinction between the two common memory questions is worth keeping clear:
+
+- **High-water mark.** "How much memory does my program use at its worst?" Take a snapshot at the peak, look at the biggest allocations. Often fixed by streaming instead of batching, or swapping a list for a generator.
+- **Leak.** "Why does memory grow forever even though I think I'm done with that data?" Compare a snapshot early in the program against one much later and look for growth. Common causes: caches without eviction, references held by module-level globals, circular references holding onto C-level resources, decorators that stash arguments for debugging and forget.
+
+For the first question, a single `tracemalloc` snapshot at a chosen moment is usually enough. For the second, you want diffs over time, or `memray`'s continuous tracking.

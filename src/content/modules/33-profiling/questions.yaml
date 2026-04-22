@@ -1,0 +1,648 @@
+- id: q01
+  type: mcq
+  question: "You want to compare two tiny one-liners to see which is faster. Which tool is the right fit?"
+  choices:
+    - "`cProfile`, running both one-liners inside a wrapper script."
+    - "`timeit`, which runs the snippet many times and averages the result."
+    - "A single call to `time.time()` before and after each one-liner."
+    - "`tracemalloc`, then subtract the snapshots."
+  answer: 1
+  explanation: "Microbenchmarks are what `timeit` is for. One-liners typically run in nanoseconds; `time.time()` has microsecond resolution, so a single-shot measurement gets swamped by clock jitter. `cProfile` adds per-call instrumentation overhead that dominates at this scale. `tracemalloc` measures memory, not time."
+  section: "1-time-timeit"
+  sectionTitle: "time and timeit"
+
+- id: q02
+  type: mcq
+  question: "Which statement about `time.time()` vs `time.perf_counter()` is correct for measuring short code intervals?"
+  choices:
+    - "They are identical; `perf_counter` is just an alias."
+    - "`time.time()` is higher resolution because it returns fractional seconds."
+    - "`time.perf_counter()` is a monotonic, higher-resolution clock intended for interval timing; `time.time()` is a wall-clock that can drift and has coarser resolution."
+    - "`time.perf_counter()` only works on Linux."
+  answer: 2
+  explanation: "`perf_counter` is the recommended clock for timing intervals in Python: monotonic (never goes backward from e.g. NTP adjustment) and typically nanosecond-resolution. `time.time()` is wall-clock time suitable for timestamps, not for measuring short code intervals."
+  section: "1-time-timeit"
+  sectionTitle: "time and timeit"
+
+- id: q03
+  type: mcq
+  question: "When you run `python -m cProfile -o out.prof script.py`, what does `out.prof` contain?"
+  choices:
+    - "A plain-text table you can read with `less`."
+    - "A binary stats file you read with `pstats`."
+    - "A flame graph SVG."
+    - "Nothing useful; `cProfile` prints to stdout regardless of `-o`."
+  answer: 1
+  explanation: "The `-o` flag writes a binary profile stats file. You load it with `pstats.Stats('out.prof')` and then sort and print from Python. Without `-o`, `cProfile` prints a table directly; with `-o`, the table lives in the file until you extract it."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q04
+  type: mcq
+  question: "In `cProfile` output, what is the difference between `tottime` and `cumtime` for a function?"
+  choices:
+    - "`tottime` is total seconds including all callees; `cumtime` is just the function's own work."
+    - "`tottime` is time spent inside the function *excluding* callees; `cumtime` includes time spent in everything the function called."
+    - "They are always equal for pure-Python functions."
+    - "`cumtime` is in milliseconds; `tottime` is in seconds."
+  answer: 1
+  explanation: "`tottime` is the function's own work (minus callees); `cumtime` is end-to-end including everything it called. Sort by `tottime` to find the leaf functions that burned the most CPU; sort by `cumtime` to see the call paths that dominate the program."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q05
+  type: mcq
+  question: "`cProfile` says 95% of your time is in `json.loads`. What does this most likely mean?"
+  choices:
+    - "The standard library's JSON parser is slow; you should replace it with a faster one before anything else."
+    - "Your program spends most of its time parsing JSON; the usual fix is to do less of it — parse once instead of repeatedly, or swap to a streaming parser."
+    - "There is a bug in `cProfile`; C functions shouldn't appear in the profile."
+    - "You need to enable `cProfile`'s deep-profile mode to see the real bottleneck."
+  answer: 1
+  explanation: "This is the classic 'my bottleneck is in pickle/json/re' reading. The library isn't doing anything wrong; you're calling it a lot. Look one level up the stack: are you parsing the same file twice, parsing inside a loop, or compiling the same regex over and over? The profile is pointing at the symptom, not the cause."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q06
+  type: mcq
+  question: "You suspect a slow function, but `cProfile` shows only that `process()` is hot — and `process()` is 80 lines long. What's the best next step?"
+  choices:
+    - "Optimize `process()` by rewriting it in C."
+    - "Use `line_profiler` to get per-line timing inside `process()`."
+    - "Re-run `cProfile` with more iterations."
+    - "Trust that `cProfile` has told you everything it can and guess which line is the problem."
+  answer: 1
+  explanation: "`cProfile`'s function-level view can't tell you which statement *inside* a long function is the cost. `line_profiler` is specifically designed for that: add `@profile` to the function, run `kernprof -l -v`, and you get per-line timings with a `% Time` column that typically makes the hot line obvious."
+  section: "3-line-profiler"
+  sectionTitle: "line_profiler"
+
+- id: q07
+  type: mcq
+  question: "Which statement about `tracemalloc` is accurate?"
+  choices:
+    - "It is a third-party package you must install with pip."
+    - "It is part of the stdlib and lets you take snapshots of current allocations, grouped by file/line/traceback."
+    - "It measures CPU time, not memory."
+    - "It can only be used inside the REPL."
+  answer: 1
+  explanation: "`tracemalloc` ships with Python's standard library. You call `tracemalloc.start()` to enable, then `take_snapshot()` to capture the current allocation state. The snapshots can be grouped by `lineno`, `filename`, or `traceback`, and compared to find growth."
+  section: "4-memory-profiling"
+  sectionTitle: "Memory profiling: tracemalloc, memray"
+
+- id: q08
+  type: mcq
+  question: "Your long-running Django server is suddenly slow in production and you can't restart it. Which tool is the best fit to find the hot code path?"
+  choices:
+    - "`cProfile` — wrap the running process."
+    - "`line_profiler` — add `@profile` decorators to the hot functions."
+    - "`py-spy top --pid <pid>` — attach a sampling profiler to the live process without instrumenting it."
+    - "`timeit` — benchmark each view function separately."
+  answer: 2
+  explanation: "This is exactly what sampling profilers like `py-spy` were built for. Zero instrumentation, attach by PID, negligible overhead, see hot code in real time. `cProfile` and `line_profiler` require you to run the program under the profiler from the start — not an option for a process already running."
+  section: "5-py-spy"
+  sectionTitle: "py-spy and sampling profilers"
+
+- id: q09
+  type: mcq
+  question: "Which of these is a reasonable profiling *methodology*?"
+  choices:
+    - "Optimize every function that shows up in the profile, one by one, until they're all fast."
+    - "Set a target speedup, measure a baseline, change one thing, re-measure, keep or revert based on whether it hit the target."
+    - "Rewrite the program in C first, then profile to see what's still slow."
+    - "Trust intuition about the hot spot and skip the profiler entirely."
+  answer: 1
+  explanation: "The discipline is: target, baseline, one change, re-measure, decide. Option 0 violates 'most code doesn't matter' — optimizing the cold parts of the profile wastes time. Option 2 skips the measurement that would tell you what actually needs optimizing. Option 3 is the anti-pattern the module is explicitly warning against."
+  section: "6-methodology"
+  sectionTitle: "Profiling methodology"
+
+- id: q10
+  type: mcq
+  question: "You speed up a function with `timeit` from 200 ns to 50 ns — a 4x improvement. The whole program is 0.1% faster end-to-end. What's going on?"
+  choices:
+    - "`timeit` was measuring the function wrong."
+    - "The function was already accounting for only a tiny fraction of total runtime, so Amdahl's law caps the end-to-end win at a tiny number — you optimized code that didn't matter."
+    - "`cProfile` has reported the function incorrectly."
+    - "The program runtime is noise-dominated; re-run with more samples."
+  answer: 1
+  explanation: "Amdahl's law: the speedup a local improvement gives you is bounded by the fraction of total time that code represents. If the function was only 0.13% of runtime, a 4x speedup of it caps end-to-end gain near 0.1%. Microbenchmarks can be accurate *and* irrelevant at the same time. The fix is to pick optimization targets from the top of the profile."
+  section: "6-methodology"
+  sectionTitle: "Profiling methodology"
+
+- id: q11
+  type: predict-output
+  code: |
+    import timeit
+
+    elapsed = timeit.timeit(
+        stmt="500 in s",
+        setup="s = set(range(1000))",
+        number=100,
+    )
+    # On a modern CPU, 100 set-membership checks on a 1000-element set take
+    # well under a millisecond in total. Pretend 'elapsed' is 0.00003 seconds.
+    per_call_us = (elapsed / 100) * 1_000_000
+    print(f"{per_call_us:.1f} us (ballpark)")
+
+    list_elapsed = timeit.timeit(
+        stmt="500 in L",
+        setup="L = list(range(1000))",
+        number=100,
+    )
+    faster_ratio = list_elapsed / elapsed
+    print("list is slower" if faster_ratio > 1 else "set is slower")
+  accepted:
+    - "0.3 us (ballpark)\nlist is slower"
+    - "0.3 us (ballpark)\nlist is slower\n"
+  explanation: "Given `elapsed = 0.00003` and `number = 100`, the per-call time is `0.00003 / 100 * 1_000_000 = 0.3` microseconds, which prints as `0.3 us (ballpark)`. Set membership is O(1) (hash lookup) while list membership is O(n) linear scan — at 1000 elements, the list version is tens to hundreds of times slower, so `faster_ratio > 1` is `True` and the program prints `list is slower`."
+  section: "1-time-timeit"
+  sectionTitle: "time and timeit"
+
+- id: q12
+  type: predict-output
+  code: |
+    # Imagine cProfile output has been loaded and sorted by tottime:
+    #
+    # ncalls   tottime  percall  cumtime  percall  filename:lineno(function)
+    #      1    0.001    0.001   10.200   10.200  script.py:1(main)
+    #      1    0.050    0.050   10.199   10.199  script.py:5(run)
+    #  10000    8.100    0.001    8.100    0.001  script.py:20(crunch)
+    #  10000    0.900    0.000    2.049    0.000  script.py:30(prepare)
+    #  10000    1.149    0.000    1.149    0.000  script.py:40(score)
+    #
+    # A student looks at this output and asks: which function did the most
+    # actual work (excluding time spent in its callees)?
+    print("crunch" if 8.1 > max(0.001, 0.05, 0.9, 1.149) else "main")
+
+    # Which function has the highest cumulative time (including callees)?
+    print("main" if 10.2 > max(10.199, 8.1, 2.049, 1.149) else "run")
+  accepted:
+    - "crunch\nmain"
+    - "crunch\nmain\n"
+  explanation: "`tottime` is self-time (excluding callees): `crunch` at 8.1s is the biggest, so the first comparison prints `crunch`. `cumtime` includes callees: `main` at 10.2s is the largest because it *contains* all the other work. When hunting a bottleneck to optimize, `tottime` names the leaf function that burned the CPU — here, `crunch` is the target."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q13
+  type: predict-output
+  code: |
+    # line_profiler output for crunch():
+    #
+    # Line #      Hits      Time  Per Hit   % Time  Line Contents
+    # =============================================================
+    #      3                                        def crunch(records):
+    #      4         1       2.0     2.00     0.0      results = []
+    #      5     10000    1500.0     0.15     0.1      for r in records:
+    #      6     10000    3800.0     0.38     0.2      if r["active"]:
+    #      7      8500 1890000.0   222.35    94.4          parsed = parse(r["payload"])
+    #      8      8500  100000.0    11.76     5.0          results.append(score(parsed))
+    #      9         1    5500.0  5500.00     0.3      return sorted(results)
+    #
+    # Which line should you optimize first? (Pick by % Time.)
+    percents = {"line_4": 0.0, "line_5": 0.1, "line_6": 0.2, "line_7": 94.4, "line_8": 5.0, "line_9": 0.3}
+    hottest = max(percents, key=percents.get)
+    print(hottest)
+    print("yes" if percents[hottest] > 50 else "no")
+  accepted:
+    - "line_7\nyes"
+    - "line_7\nyes\n"
+  explanation: "The `% Time` column points straight at the hot line: line 7 at 94.4%. Everything else in the function is a rounding error against it. The dict `max(..., key=percents.get)` returns the key with the largest value — `line_7` — and 94.4 > 50, so the second print is `yes`. In practice, optimizing anything except line 7 here is wasted effort."
+  section: "3-line-profiler"
+  sectionTitle: "line_profiler"
+
+- id: q14
+  type: predict-output
+  code: |
+    import tracemalloc
+
+    tracemalloc.start()
+    a = [0] * 1_000_000  # a million ints in a list
+    snap1 = tracemalloc.take_snapshot()
+    del a
+    import gc; gc.collect()
+    snap2 = tracemalloc.take_snapshot()
+
+    # Find stats in snap1 and snap2 that reference this file's line where
+    # the big list was created. Pretend the result is:
+    #   snap1 shows ~8 MiB at line `a = [0] * 1_000_000`
+    #   snap2 shows ~0 bytes at that same line (deleted + gc'd)
+    big_before = 8_000_000
+    big_after = 0
+    print("leaked" if big_after > big_before / 2 else "freed")
+    print("freed" if big_before - big_after > 1_000_000 else "unchanged")
+  accepted:
+    - "freed\nfreed"
+    - "freed\nfreed\n"
+  explanation: "`big_after (0) > big_before / 2 (4_000_000)` is `False`, so the first print is `freed`. `big_before - big_after = 8_000_000 > 1_000_000` is `True`, so the second is `freed`. This is the canonical 'not a leak' pattern with `tracemalloc`: allocations showed up, were released, and the diff between two snapshots is negative (or zero after gc). A *leak* would show growth that persists across snapshots."
+  section: "4-memory-profiling"
+  sectionTitle: "Memory profiling: tracemalloc, memray"
+
+- id: q15
+  type: predict-output
+  code: |
+    # A hang-debugging scenario. You run `py-spy dump --pid 12345` on a
+    # Python process that hasn't produced output in 10 minutes. The output
+    # looks like (simplified):
+    #
+    #   Thread 0x7f... (active): "MainThread"
+    #       recv (socket.py:588)
+    #       _read_from_peer (worker.py:120)
+    #       handle_request (worker.py:88)
+    #       main (worker.py:12)
+    #
+    # Given this stack, what is the program doing?
+    stack_top = "recv"
+    print("blocked on network I/O" if stack_top == "recv" else "CPU-bound loop")
+  accepted:
+    - "blocked on network I/O"
+    - "blocked on network I/O\n"
+  explanation: "`py-spy dump` prints the current Python stack of every thread — a snapshot of *where* each thread is right now. When the top frame is `recv` from `socket.py`, the thread is inside a blocking socket read, waiting on the network. That's a hang diagnosis: the program isn't spinning; it's waiting. Different fix than a CPU-bound hot loop would need."
+  section: "5-py-spy"
+  sectionTitle: "py-spy and sampling profilers"
+
+- id: q16
+  type: predict-output
+  code: |
+    # Methodology quiz. Baseline: 30.0 seconds.
+    # Attempt 1: rewrite sort using `sorted()` instead of a manual loop -> 25.0 seconds.
+    # Attempt 2: on top of attempt 1, add a cache to `parse()` -> 6.0 seconds.
+    # Attempt 3: on top of attempt 2, inline a helper function for "readability" -> 6.3 seconds.
+    # Target: under 10 seconds.
+    baseline = 30.0
+    after_1 = 25.0
+    after_2 = 6.0
+    after_3 = 6.3
+    target = 10.0
+
+    # Which attempts should we keep?
+    print("keep" if after_1 < baseline else "revert")       # attempt 1
+    print("keep" if after_2 < after_1 else "revert")        # attempt 2
+    print("keep" if after_3 < after_2 else "revert")        # attempt 3
+    print("hit" if after_2 < target else "miss")            # target check after attempt 2
+  accepted:
+    - "keep\nkeep\nrevert\nhit"
+    - "keep\nkeep\nrevert\nhit\n"
+  explanation: "Attempt 1 cut 5s: keep. Attempt 2 cut 19s more: keep, and also crosses the target (6.0 < 10.0) so `hit`. Attempt 3 made the program *slower* (6.3 > 6.0) while claiming 'readability' — this is the revert case. Every change should earn its place; a regression, however small, does not."
+  section: "6-methodology"
+  sectionTitle: "Profiling methodology"
+
+- id: q17
+  type: predict-output
+  code: |
+    # Imagine you ran:
+    #   timings = timeit.repeat("x in s", setup="s=set(range(1000));x=500",
+    #                           number=100_000, repeat=5)
+    # and got:
+    timings = [0.0082, 0.0079, 0.0081, 0.0105, 0.0080]
+
+    best = min(timings)
+    mean = sum(timings) / len(timings)
+
+    # Convention: report the min, not the mean, because noise only adds.
+    print(f"{best*1000:.2f} ms best")
+    print(f"{mean*1000:.2f} ms mean")
+    print("min" if best < mean else "mean")
+  accepted:
+    - "7.90 ms best\n8.54 ms mean\nmin"
+    - "7.90 ms best\n8.54 ms mean\nmin\n"
+  explanation: "`min([0.0082, 0.0079, 0.0081, 0.0105, 0.0080]) = 0.0079`, which is `7.90 ms`. `mean = 0.0427 / 5 = 0.00854`, which is `8.54 ms`. The third line prints `min` because `best < mean`. The 0.0105 outlier is almost certainly a scheduling hiccup — using the min discards those spikes, which is why `timeit.repeat(...); min(...)` is the idiomatic pattern."
+  section: "1-time-timeit"
+  sectionTitle: "time and timeit"
+
+- id: q18
+  type: predict-output
+  code: |
+    # A cProfile sort comparison. You ran the same program twice.
+    # Baseline cProfile (sorted by cumtime), top 3:
+    #   main       10.0s cumtime   0.0s tottime
+    #   parse_all   9.8s cumtime   0.5s tottime
+    #   parse_one   9.3s cumtime   9.3s tottime      (50,000 calls)
+    #
+    # After optimization (cached parse_one results), top 3:
+    #   main       2.1s cumtime   0.0s tottime
+    #   parse_all  1.9s cumtime   0.5s tottime
+    #   parse_one  1.4s cumtime   1.4s tottime       (7,000 calls)
+    calls_before = 50_000
+    calls_after = 7_000
+    time_before = 9.3
+    time_after = 1.4
+
+    print(f"calls cut by {calls_before - calls_after}")
+    print(f"time cut by {time_before - time_after:.1f}s")
+    print("caching worked" if calls_after < calls_before and time_after < time_before else "caching did nothing")
+  accepted:
+    - "calls cut by 43000\ntime cut by 7.9s\ncaching worked"
+    - "calls cut by 43000\ntime cut by 7.9s\ncaching worked\n"
+  explanation: "The call count fell from 50,000 to 7,000 — 43,000 fewer invocations, the classic cache-hit pattern. `tottime` for `parse_one` fell from 9.3s to 1.4s (7.9s saved). This is the profile you *want* to see after adding a cache: fewer calls *and* less total time in the cached function, with the savings flowing through to `main`'s cumtime (10.0s to 2.1s)."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q19
+  type: fix-bug
+  prompt: "`benchmark()` is supposed to time how long `work()` takes, but it reports noise — near zero or negative numbers. Fix it. Use the right clock and run enough iterations that timing is meaningful."
+  starter: |
+    import time
+
+    def work():
+        # Imagine this is a real fast operation; for the test it's a tiny sum.
+        total = 0
+        for i in range(100):
+            total += i
+        return total
+
+    def benchmark(n_iters=1):
+        t0 = time.time()
+        for _ in range(n_iters):
+            work()
+        return time.time() - t0
+  tests: |
+    def test_returns_nonnegative_time():
+        # With enough iterations, elapsed must be clearly positive.
+        elapsed = benchmark(n_iters=100_000)
+        assert elapsed >= 0.0
+    def test_more_iterations_takes_more_time():
+        small = benchmark(n_iters=10_000)
+        large = benchmark(n_iters=200_000)
+        assert large > small
+    def test_per_call_time_is_reasonable():
+        elapsed = benchmark(n_iters=200_000)
+        per_call = elapsed / 200_000
+        # per-call time should be well under a millisecond for this tiny work
+        assert 0 < per_call < 0.001
+  explanation: "Two fixes. First, `time.time()` returns wall-clock time with coarse resolution; for interval timing use `time.perf_counter()` instead — it's monotonic and typically nanosecond-grained. Second, the original default of `n_iters=1` measures a single ~microsecond call against a ~microsecond clock, which is why readings look like zero or even occasionally negative on some platforms. The tests call `benchmark` with large `n_iters`, but the fix should still use `perf_counter`. A correct body: `t0 = time.perf_counter(); for _ in range(n_iters): work(); return time.perf_counter() - t0`."
+  section: "1-time-timeit"
+  sectionTitle: "time and timeit"
+
+- id: q20
+  type: fix-bug
+  prompt: "`hot_loop()` compiles the same regex on every iteration, which is visible as a hot row for `re.compile` in cProfile. Fix it by hoisting the compile out of the loop. Behavior must stay identical."
+  starter: |
+    import re
+
+    def hot_loop(strings):
+        results = []
+        for s in strings:
+            pattern = re.compile(r"\d+")
+            if pattern.search(s):
+                results.append(s)
+        return results
+  tests: |
+    def test_finds_strings_with_digits():
+        assert hot_loop(["abc", "a1b", "xyz", "42"]) == ["a1b", "42"]
+    def test_empty_input():
+        assert hot_loop([]) == []
+    def test_no_matches():
+        assert hot_loop(["abc", "xyz", "!!!"]) == []
+    def test_all_match():
+        assert hot_loop(["1", "22", "333"]) == ["1", "22", "333"]
+    def test_pattern_compiled_once():
+        # Patch re.compile to count calls; after calling hot_loop on a
+        # non-empty list, compile should have run at most once.
+        import re as _re
+        original = _re.compile
+        calls = {"n": 0}
+        def counting_compile(*a, **kw):
+            calls["n"] += 1
+            return original(*a, **kw)
+        _re.compile = counting_compile
+        try:
+            hot_loop(["a1", "b2", "c3", "d4", "e5"])
+        finally:
+            _re.compile = original
+        assert calls["n"] <= 1
+  explanation: "The compile should happen once, outside the loop. A correct fix: `PATTERN = re.compile(r'\\d+')` at module scope (or compute it once at the top of the function) and then `if PATTERN.search(s): ...` inside the loop. This is the canonical 'my bottleneck is in `re.compile`' reading — the library isn't slow; you're asking it to compile the same regex thousands of times. The last test counts `re.compile` calls via a monkey-patch and checks you made at most one."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q21
+  type: fix-bug
+  prompt: "`count_unique()` uses an O(n^2) 'list as set' pattern. Fix it so it runs in O(n). The signature and return must not change."
+  starter: |
+    def count_unique(items):
+        """Return the count of distinct values in items (order-insensitive)."""
+        seen = []
+        for item in items:
+            if item not in seen:  # O(n) per call: quadratic overall
+                seen.append(item)
+        return len(seen)
+  tests: |
+    def test_basic():
+        assert count_unique([1, 2, 2, 3, 3, 3]) == 3
+    def test_empty():
+        assert count_unique([]) == 0
+    def test_all_distinct():
+        assert count_unique([1, 2, 3, 4, 5]) == 5
+    def test_all_same():
+        assert count_unique(["x", "x", "x"]) == 1
+    def test_scales_subquadratically():
+        import time
+        small_items = list(range(500)) * 2
+        big_items = list(range(5000)) * 2
+
+        t0 = time.perf_counter()
+        count_unique(small_items)
+        small_t = time.perf_counter() - t0
+
+        t0 = time.perf_counter()
+        count_unique(big_items)
+        big_t = time.perf_counter() - t0
+
+        # 10x input should be ~10x time for O(n); quadratic would be ~100x.
+        # Allow generous slack for noise on small absolute times.
+        assert big_t < max(small_t * 30, 0.05)
+  explanation: "The `if item not in seen: seen.append(item)` pattern looks innocent but `item not in seen` is an O(n) linear scan on a list, making the overall loop O(n^2). The fix is to use a set, which has O(1) membership: `return len(set(items))`. Or if you need to preserve first-seen order for some reason, build the result with `set` for membership and a separate list for order. The last test checks that the new version scales roughly linearly — 10x input produces under 30x time (vs. 100x for quadratic)."
+  section: "6-methodology"
+  sectionTitle: "Profiling methodology"
+
+- id: q22
+  type: fix-bug
+  prompt: "`run_bench()` tries to time two implementations but its methodology is broken: it measures once, uses `time.time()`, and reports the raw number. Rewrite it to use `perf_counter`, run the snippet `n_iters` times, repeat the whole measurement a few times, and return the *minimum* total elapsed across repeats. Keep the signature `(fn, n_iters, repeat=3)` and return a single float."
+  starter: |
+    import time
+
+    def run_bench(fn, n_iters, repeat=3):
+        t0 = time.time()
+        fn()
+        return time.time() - t0
+  tests: |
+    def test_returns_positive_float():
+        def cheap(): sum(range(100))
+        t = run_bench(cheap, n_iters=1000, repeat=3)
+        assert isinstance(t, float)
+        assert t > 0
+    def test_calls_fn_n_iters_times_per_repeat():
+        calls = {"n": 0}
+        def counted():
+            calls["n"] += 1
+        run_bench(counted, n_iters=50, repeat=3)
+        assert calls["n"] == 150
+    def test_returns_the_min_not_the_sum():
+        # If each repeat is "cheap", the minimum total should still be ~cheap,
+        # not repeat * cheap.
+        import time
+        def cheap():
+            # ~0 work
+            pass
+        t = run_bench(cheap, n_iters=1000, repeat=5)
+        # Minimum of 5 near-zero timings should itself be small (well under 0.5s).
+        assert t < 0.5
+    def test_more_iterations_means_more_time():
+        def work():
+            s = 0
+            for i in range(200):
+                s += i
+        small = run_bench(work, n_iters=1000, repeat=3)
+        large = run_bench(work, n_iters=50000, repeat=3)
+        assert large > small
+  explanation: "A correct rewrite:\n\n```python\nimport time\n\ndef run_bench(fn, n_iters, repeat=3):\n    results = []\n    for _ in range(repeat):\n        t0 = time.perf_counter()\n        for _ in range(n_iters):\n            fn()\n        results.append(time.perf_counter() - t0)\n    return min(results)\n```\n\nThree things changed. `perf_counter` gives monotonic nanosecond-resolution timing. The inner `n_iters` loop amortizes clock overhead across many calls. Returning `min(results)` discards transient noise (nothing ever makes a run *faster* than its true cost, so the minimum is the cleanest estimate). This mirrors what `timeit.repeat(..., repeat=N); min(timings)` does."
+  section: "1-time-timeit"
+  sectionTitle: "time and timeit"
+
+- id: q23
+  type: refactor
+  prompt: "`process_batch()` is the hot function in cProfile. Two problems: it compiles a regex per record, and it deduplicates with 'list as set' (O(n^2)). Rewrite it to fix both. API and return value must be unchanged."
+  starter: |
+    import re
+
+    def process_batch(records):
+        """Return sorted list of unique IDs extracted from each record's text."""
+        seen = []
+        for rec in records:
+            pattern = re.compile(r"ID-(\d+)")
+            m = pattern.search(rec["text"])
+            if m:
+                found = m.group(1)
+                if found not in seen:
+                    seen.append(found)
+        return sorted(seen)
+  tests: |
+    def test_extracts_ids():
+        records = [
+            {"text": "hello ID-42 world"},
+            {"text": "ID-7 is here"},
+            {"text": "nothing"},
+            {"text": "dup ID-42 again"},
+        ]
+        assert process_batch(records) == ["42", "7"]
+    def test_empty():
+        assert process_batch([]) == []
+    def test_no_ids():
+        assert process_batch([{"text": "a"}, {"text": "b"}]) == []
+    def test_dedup():
+        records = [{"text": f"ID-{i%10}"} for i in range(100)]
+        assert process_batch(records) == sorted([str(i) for i in range(10)])
+    def test_scales_subquadratically():
+        import time
+        small = [{"text": f"ID-{i}"} for i in range(500)]
+        big = [{"text": f"ID-{i}"} for i in range(5000)]
+
+        t0 = time.perf_counter()
+        process_batch(small)
+        small_t = time.perf_counter() - t0
+
+        t0 = time.perf_counter()
+        process_batch(big)
+        big_t = time.perf_counter() - t0
+
+        # 10x input should cost ~10x; quadratic would be ~100x.
+        assert big_t < max(small_t * 30, 0.1)
+  explanation: "Two fixes:\n\n1. Hoist `re.compile` out of the loop — compile the pattern once.\n2. Replace the `list + `not in`` dedup with a `set`, then sort at the end.\n\n```python\nimport re\n\n_PATTERN = re.compile(r'ID-(\\d+)')\n\ndef process_batch(records):\n    seen = set()\n    for rec in records:\n        m = _PATTERN.search(rec['text'])\n        if m:\n            seen.add(m.group(1))\n    return sorted(seen)\n```\n\nBoth changes are classic cProfile tells: `re.compile` appearing as a hot row means you're compiling in a loop, and quadratic scaling on dedup is the textbook 'list-as-set' mistake. The last test proves the new version scales roughly linearly with input size."
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q24
+  type: short-answer
+  question: "You profile your program and the top `tottime` row in cProfile is `pickle.loads` at 80% of the runtime. Explain why 'replace pickle with a faster serializer' is usually not the right fix, and what you should do instead."
+  reference: "The profiler is showing a symptom, not a cause. `pickle.loads` is a stdlib C function doing straightforward bytes-to-objects work; it isn't slow on an absolute basis, it's just being called a lot, or on a lot of data, or both. The right move is to look one level up the call stack (sort by `cumtime`, or use `pstats` callers view) and ask: why is so much time being spent deserializing? Common answers are: (1) the program is re-reading the same file inside a loop — load once and pass the result around; (2) the data being pickled is larger than it needs to be — drop unused fields before pickling; (3) the program is unpickling speculatively and most of the result is discarded — lazy-load instead; (4) pickle is the wrong format for the use case and a streaming parser would avoid the full materialization. Swapping pickle for another serializer can give you a constant-factor win, but it's reducing a symptom without fixing the call pattern that made pickle hot in the first place."
+  explanation: "Key points the answer should hit: (1) a hot stdlib row in cProfile usually means *you're calling it too much*, not that the library is slow; (2) the fix is to look at who's calling it and reduce the number or size of calls, not to replace the library; (3) common culprits are redundant loads, unnecessarily large payloads, or loading data that's then discarded. A partial answer that only says 'pickle is fine, don't replace it' misses the diagnostic step — *why* is it hot?"
+  section: "2-cprofile"
+  sectionTitle: "cProfile"
+
+- id: q25
+  type: refactor
+  prompt: "`analyze()` reads a file, groups records, and returns a summary. It has three separate performance problems visible in a profile: (1) it reads the file inside the loop, so the file is read once per record; (2) it uses `list + 'not in'` for grouping; (3) it recompiles a regex on every call. Rewrite it to fix all three. API and return must be unchanged. You may add helpers or module-level compiled patterns."
+  starter: |
+    import re
+
+    def analyze(path):
+        """
+        Read lines of form 'CATEGORY: message' from `path` and return a
+        dict {category: [messages]} with categories in first-seen order.
+        """
+        # First pass: discover categories (slow implementation).
+        categories = []
+        with open(path) as f:
+            for line in f:
+                pattern = re.compile(r"^([A-Z]+):")
+                m = pattern.match(line)
+                if m and m.group(1) not in categories:
+                    categories.append(m.group(1))
+
+        # Second pass: for each category, re-read the file and collect.
+        result = {}
+        for cat in categories:
+            msgs = []
+            with open(path) as f:
+                for line in f:
+                    pattern = re.compile(r"^([A-Z]+): (.*)$")
+                    m = pattern.match(line)
+                    if m and m.group(1) == cat:
+                        msgs.append(m.group(2))
+            result[cat] = msgs
+        return result
+  tests: |
+    import tempfile, os
+
+    def _write(lines):
+        fd, path = tempfile.mkstemp(suffix=".txt")
+        with os.fdopen(fd, "w") as f:
+            for line in lines:
+                f.write(line + "\n")
+        return path
+
+    def test_basic_grouping():
+        p = _write(["INFO: started", "WARN: low disk", "INFO: loaded", "ERR: boom"])
+        try:
+            out = analyze(p)
+            assert out == {
+                "INFO": ["started", "loaded"],
+                "WARN": ["low disk"],
+                "ERR": ["boom"],
+            }
+        finally:
+            os.remove(p)
+    def test_preserves_first_seen_order():
+        p = _write(["B: 1", "A: 2", "B: 3", "A: 4"])
+        try:
+            out = analyze(p)
+            assert list(out.keys()) == ["B", "A"]
+        finally:
+            os.remove(p)
+    def test_ignores_unmatched_lines():
+        p = _write(["INFO: ok", "garbage line", "", "ERR: bad"])
+        try:
+            out = analyze(p)
+            assert out == {"INFO": ["ok"], "ERR": ["bad"]}
+        finally:
+            os.remove(p)
+    def test_empty_file():
+        p = _write([])
+        try:
+            assert analyze(p) == {}
+        finally:
+            os.remove(p)
+    def test_scales_linearly_in_file_size():
+        import time
+        small = _write([f"CAT{i%3}: msg-{i}" for i in range(500)])
+        big = _write([f"CAT{i%3}: msg-{i}" for i in range(5000)])
+        try:
+            t0 = time.perf_counter(); analyze(small); s = time.perf_counter() - t0
+            t0 = time.perf_counter(); analyze(big); b = time.perf_counter() - t0
+            # Old version was O(n) file reads on top of O(n^2) grouping.
+            # New version should be O(n) total; 10x input well under 30x time.
+            assert b < max(s * 30, 0.1)
+        finally:
+            os.remove(small)
+            os.remove(big)
+  explanation: "All three problems get fixed by reading the file exactly once, using a dict that preserves insertion order (Python 3.7+), and compiling the regex once at module scope:\n\n```python\nimport re\n\n_PATTERN = re.compile(r'^([A-Z]+): (.*)$')\n\ndef analyze(path):\n    result = {}\n    with open(path) as f:\n        for line in f:\n            m = _PATTERN.match(line)\n            if m:\n                cat, msg = m.group(1), m.group(2)\n                if cat not in result:\n                    result[cat] = []\n                result[cat].append(msg)\n    return result\n```\n\nKey observations: (1) one pass over the file instead of `1 + k` passes (where `k` is the number of categories); (2) the dict's key membership is O(1), replacing the list's O(n); (3) the regex compile moves to module scope, so it runs once ever. `dict.setdefault` or `collections.defaultdict(list)` also work for the insert logic. The last test verifies linear scaling end-to-end."
+  section: "6-methodology"
+  sectionTitle: "Profiling methodology"

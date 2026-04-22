@@ -1,0 +1,70 @@
+---
+kind: section
+title: "*args and **kwargs"
+order: 1
+moduleSlug: "06-function-mechanics"
+---
+
+`*` and `**` do one thing on the definition side and the opposite thing on the call side. It's the same syntax read in two directions, and confusion about which is which is the single biggest source of bugs in this area.
+
+**On the definition side, `*` and `**` pack.** When you write a function that accepts `*args`, it collects the remaining positional arguments into a tuple. When you write `**kwargs`, it collects the remaining keyword arguments into a dict.
+
+```python
+def show(*args, **kwargs) -> None:
+    print("positional:", args)
+    print("keyword:", kwargs)
+```
+
+```python
+>>> show(1, 2, 3, name="Ada", year=1815)
+positional: (1, 2, 3)
+keyword: {'name': 'Ada', 'year': 1815}
+```
+
+`args` is a tuple (not a list — it's immutable, and you should treat it that way). `kwargs` is a dict. Inside the function they're ordinary values you can loop over, index, or pass along.
+
+**On the call side, `*` and `**` unpack.** Given an iterable, `*` spreads it into positional arguments. Given a mapping, `**` spreads it into keyword arguments.
+
+```python
+def greet(greeting: str, name: str) -> str:
+    return f"{greeting}, {name}!"
+```
+
+```python
+>>> parts = ("Hello", "Ada")
+>>> greet(*parts)
+'Hello, Ada!'
+>>> kw = {"greeting": "Hi", "name": "Grace"}
+>>> greet(**kw)
+'Hi, Grace!'
+```
+
+This is why `print(*my_list)` prints each element space-separated rather than printing the list as one object — the list is spread into individual positional arguments.
+
+**Pass-through.** The most common use of `*args, **kwargs` in real code isn't collecting arbitrary input — it's forwarding. You're wrapping another function and you want your wrapper to accept whatever the wrapped function accepts, without having to know its signature:
+
+```python
+def timed(fn):
+    def wrapper(*args, **kwargs):
+        t0 = time.perf_counter()
+        result = fn(*args, **kwargs)
+        print(f"{fn.__name__} took {time.perf_counter() - t0:.4f}s")
+        return result
+    return wrapper
+```
+
+The wrapper packs whatever was passed in, and immediately unpacks it back into the call to `fn`. Every decorator you'll ever write uses this pattern.
+
+**Naming conventions.** The names `args` and `kwargs` are pure convention — what matters is the `*` and `**`. You can call them anything. When they're genuinely generic (pass-through in a decorator), keep the convention because it signals intent. But when they're meaningful, name them:
+
+```python
+def sum_of(*numbers: float) -> float:
+    return sum(numbers)
+
+def build_url(base: str, **query: str) -> str:
+    ...
+```
+
+`*numbers` reads; `*args` wouldn't. `**query` reads; `**kwargs` would make the reader wonder what ends up in there. Rule of thumb: if the function documents its own meaning for the variadic parameter, give it a name that says so. If it's plumbing, use `args`/`kwargs` so the reader immediately recognizes "this is pass-through."
+
+> **Note:** The `*` is part of the parameter, not the name. Inside the function body, you write `args` (no star) to refer to the tuple. The `*` only appears in the signature and at call sites where you're unpacking.

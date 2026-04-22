@@ -1,0 +1,92 @@
+---
+kind: section
+title: "permute and transpose"
+order: 3
+moduleSlug: "42-shape-manipulation"
+---
+
+`view` and `reshape` relabel the axes of a tensor without moving data, preserving the left-to-right element order. `permute` and `transpose` do something different: they **reorder the axes** themselves, which changes the logical element order. They also do not move data — they swap strides instead — but the resulting tensor is almost always non-contiguous, and the very next `view` call will refuse.
+
+### `transpose(i, j)` swaps two axes
+
+`transpose` takes exactly two dim arguments and swaps them:
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> x.transpose(0, 1).shape
+torch.Size([4, 3])
+>>> x.T.shape                     # shorthand for 2D
+torch.Size([4, 3])
+```
+
+On 2D tensors, `.T` is the matrix-transpose alias. On higher-dim tensors, `.T` reverses **all** axes (which is almost never what you want) — use `.mT` for the "transpose the last two dims" operation you actually need in batched linear algebra, or just spell out `transpose(-2, -1)`.
+
+### `permute(*dims)` reorders all axes
+
+`permute` takes a permutation of the axis indices and rearranges them in one call:
+
+```python
+>>> x = torch.zeros(2, 3, 4, 5)
+>>> x.permute(0, 3, 1, 2).shape
+torch.Size([2, 5, 3, 4])
+```
+
+Read `permute(0, 3, 1, 2)` as: "the new axis 0 is the old axis 0, the new axis 1 is the old axis 3, the new axis 2 is the old axis 1, the new axis 3 is the old axis 2." That is how you convert **NHWC** → **NCHW**:
+
+```python
+>>> nhwc = torch.randn(8, 32, 32, 3)        # (N, H, W, C)
+>>> nchw = nhwc.permute(0, 3, 1, 2)         # (N, C, H, W)
+>>> nchw.shape
+torch.Size([8, 3, 32, 32])
+```
+
+And the attention pattern, where you need to swap the sequence and heads axes. Suppose you have `q` of shape `(B, T, H, D)` — batch, sequence, heads, head-dim — and you need to get it into `(B, H, T, D)` so the sequence axis is next to the head-dim axis (the axes that the attention matmul actually consumes):
+
+```python
+>>> q = torch.randn(2, 128, 8, 64)          # (B, T, H, D)
+>>> q = q.permute(0, 2, 1, 3)               # (B, H, T, D)
+>>> q.shape
+torch.Size([2, 8, 128, 64])
+```
+
+This `permute(0, 2, 1, 3)` — "swap dims 1 and 2 of a 4D tensor" — appears everywhere in Transformer implementations.
+
+### The contiguity gotcha
+
+After `permute` or `transpose`, the tensor is a view with reordered strides — logically the axes are in their new order, but the underlying buffer has not been touched. That means the tensor is **non-contiguous**, and the next `view` call will fail:
+
+```python
+>>> x = torch.arange(24).reshape(2, 3, 4)
+>>> y = x.permute(0, 2, 1)             # (2, 4, 3), non-contiguous
+>>> y.is_contiguous()
+False
+>>> y.view(2, 12)
+RuntimeError: view size is not compatible with input tensor's size and stride ...
+```
+
+Two fixes. Either call `.contiguous()` first — which copies into a fresh contiguous buffer — and then `view`:
+
+```python
+>>> y.contiguous().view(2, 12).shape
+torch.Size([2, 12])
+```
+
+Or use `reshape` instead, which will call `.contiguous()` for you under the hood when needed. `reshape` is the forgiving default; `contiguous().view(...)` is explicit about the copy.
+
+> **Note:** `.contiguous()` is a no-op (returns `self`) if the tensor is already contiguous, so you can call it defensively without paying for a copy you do not need. The cost only lands when the tensor genuinely isn't contiguous.
+
+### Putting the pattern together
+
+The full shape-dance in attention code reads like this:
+
+```python
+# q: (B, T, H*D) from a linear layer
+q = q.view(B, T, H, D)          # split the last dim: (B, T, H, D)
+q = q.permute(0, 2, 1, 3)       # move heads ahead of seq: (B, H, T, D)
+q = q.contiguous()              # compact the buffer before the next view
+# ... attention math on (B, H, T, D) ...
+out = out.permute(0, 2, 1, 3)   # back to (B, T, H, D)
+out = out.contiguous().view(B, T, H * D)   # merge heads back in: (B, T, H*D)
+```
+
+Every one of those five lines is either a `view`, a `permute`, or a `contiguous`. Nothing fancy, no math — just shape manipulation. Most of what a modern Transformer implementation does is exactly this: axis-juggling around a small number of matmuls.

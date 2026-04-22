@@ -1,0 +1,18 @@
+---
+kind: section
+title: "Recognizing DP"
+order: 1
+moduleSlug: "21-dynamic-programming"
+---
+
+Before a single line of code, two questions. *Does the problem have optimal substructure?* *Does it have overlapping subproblems?* If the answer to both is yes, dynamic programming is on the table. If either is no, you're looking at a different shape of problem — greedy, divide-and-conquer, or something that genuinely requires brute force.
+
+**Optimal substructure** means the optimal solution to the whole problem is built from optimal solutions to its subproblems. This is a property of the *problem*, not of your code. The shortest path from A to C that passes through B must itself be the shortest path from A to B followed by the shortest path from B to C — if there were a shorter A-to-B leg, you could splice it in and beat the original. That's optimal substructure. Contrast it with the *longest* simple path in a graph: the longest A-to-C path through B is *not* usually the longest A-to-B path concatenated with the longest B-to-C path, because the two halves might share a vertex, which is forbidden in a simple path. Longest simple path lacks optimal substructure — and indeed it's NP-hard, not a DP problem at all.
+
+**Overlapping subproblems** means the same subproblem gets asked for multiple times in the course of solving the whole. The naive recursive Fibonacci computes `fib(10)` by computing `fib(9) + fib(8)`, and computing `fib(9)` computes `fib(8) + fib(7)` — so `fib(8)` is computed twice, `fib(7)` is computed three times, and `fib(3)` is computed 55 times. Memoizing saves that work. If there were no overlap — if every call were with a fresh argument — caching would never hit and memoization would buy you nothing.
+
+Merge sort is the instructive counter-example. It has optimal substructure in a trivial sense (a sorted array is two sorted halves merged), but the halves are disjoint subarrays. `mergesort(left)` and `mergesort(right)` never overlap with each other or with any other recursive call — every subproblem is a unique subarray. There's nothing to cache. That's why merge sort is **divide-and-conquer**, not DP: the recursion tree is wide but each node does distinct work. DP is the special case of divide-and-conquer where the recursion tree collapses back onto itself, so caching turns exponential work into polynomial work.
+
+Practical test when you're sketching a solution: draw the recursion tree (or imagine it) for a small input. If you see the same arguments appearing in multiple places, you have overlap and DP will help. If every node in the tree has distinct arguments, memoization won't hit the cache and DP won't speed anything up — you may still need a recursive solution, but calling it "DP" is misleading.
+
+> **Note:** Some people use "dynamic programming" to mean *any* algorithm that uses a table, and others reserve it for the combination of optimal substructure plus overlapping subproblems. The second usage is more useful because it captures the actual design insight. A `for i in range(n): table[i] = ...` loop with no cross-references between entries is just a loop.

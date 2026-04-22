@@ -1,0 +1,55 @@
+---
+kind: section
+title: "Hashability fundamentals"
+order: 1
+moduleSlug: "04-dicts-sets"
+---
+
+An object is **hashable** if it has a `__hash__` method that returns an integer, and that integer never changes during the object's lifetime. The built-in `hash()` function calls the dunder, and every hash-based container — `set`, `frozenset`, and the keys of `dict` — requires its inputs to be hashable.
+
+In practice, hashability means immutability of the fields that determine equality. All of Python's common immutable types are hashable: `int`, `float`, `bool`, `str`, `bytes`, `tuple` (if all elements are hashable), `frozenset`, `None`, and types you build from them. The common mutable types are intentionally *un*-hashable: `list`, `dict`, `set`, `bytearray`. Try it:
+
+```python
+>>> hash((1, 2))
+3713081631934410656
+>>> hash([1, 2])
+Traceback (most recent call last):
+  ...
+TypeError: unhashable type: 'list'
+```
+
+Why the rule? Recall the invariant from Module 1:
+
+> If `a == b`, then `hash(a) == hash(b)`.
+
+Hash-based containers use the hash to pick a **bucket**. Internally, a dict (or set) is an array of buckets, and a key's bucket index is a function of its hash. When you ask `k in d`, Python computes `hash(k)`, jumps to the bucket, and then uses `==` to scan the (usually one or two) entries in that bucket. That's why lookup is O(1) on average: you bypass the entire table and go directly to the candidates. Collisions — two unequal keys happening to land in the same bucket — are normal and handled by `==` within the bucket.
+
+Now imagine you could stick a list in a set, then mutate the list. Its hash would change — which means the set's idea of which bucket the list lives in would no longer match where the list actually is. Queries would look in the new bucket, find nothing, and report `x in s` as `False`. The data structure silently corrupts. Python eliminates the entire category of bug by refusing to hash mutable built-ins at all.
+
+Hash tables don't stay one fixed size. When a dict's **load factor** (entries ÷ buckets) gets too high, Python allocates a larger table and re-inserts every existing entry at its freshly computed bucket index. This **resize** is O(N), but amortized across the N insertions that got you there it's still O(1) per insert. The practical consequence: building a dict of a million entries is linear-time, not super-linear.
+
+Custom classes inherit `__hash__` from `object`, which returns a hash derived from `id(self)` — different for every instance. That's fine for classes where equality *is* identity (the default). But the moment you override `__eq__` to compare fields, Python silently sets `__hash__ = None` to prevent the invariant from being violated. You either leave the class unhashable (fine for mutable classes) or restore `__hash__` by hashing a tuple of the same fields `__eq__` compares:
+
+```python
+class Point:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Point):
+            return NotImplemented
+        return (self.x, self.y) == (other.x, other.y)
+
+    def __hash__(self) -> int:
+        return hash((self.x, self.y))
+```
+
+> **Warning:** Do not hash by `id(self)` when `__eq__` compares fields. Two equal instances will hash differently, land in different buckets, and your sets will effectively lose track of them. This is a frequent real-world bug — see q24 in the question bank.
+
+<details>
+<summary>Click to expand: string hash randomization</summary>
+
+Since Python 3.3, string (and bytes) hashes are randomized per process by default — a security measure against adversaries who might craft inputs that all collide into one bucket. This is why `hash("hello")` gives you different integers across interpreter runs. Within a single process the hash is stable, which is all the invariant requires. If you ever need determinism across runs (serializing a hash, distributing keys across shards), set `PYTHONHASHSEED=0` or use a deterministic hash like `hashlib.sha256` directly.
+
+</details>

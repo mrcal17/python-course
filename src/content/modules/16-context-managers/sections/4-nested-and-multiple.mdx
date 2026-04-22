@@ -1,0 +1,76 @@
+---
+kind: section
+title: "Nested and multiple context managers"
+order: 4
+moduleSlug: "16-context-managers"
+---
+
+Three ways to enter multiple context managers at once, with different trade-offs.
+
+**Nested `with` blocks.** The obvious form — each `with` opens its own block:
+
+```python
+with open("in.txt") as src:
+    with open("out.txt", "w") as dst:
+        dst.write(src.read())
+```
+
+Each level is its own scope. On exit, the *inner* manager's `__exit__` runs first, then the outer's. If `src.__exit__` raises, `dst.__exit__` has already completed — teardown order is last-in-first-out, same as a stack. This form works but gets ugly fast: three or four resources and you're deeply indented for no good reason.
+
+**Comma-separated managers on one line.** Python collapses multiple managers into a single `with`:
+
+```python
+with open("in.txt") as src, open("out.txt", "w") as dst:
+    dst.write(src.read())
+```
+
+This is exactly equivalent to the nested form — same entry order (left to right), same exit order (right to left). The difference is cosmetic: no second indent level.
+
+A subtle correctness property: if `open("out.txt", "w")` raises, `src` has already been opened and will *not* be auto-closed — because the `with` statement's machinery only runs `__exit__` for managers whose `__enter__` completed. The nested form has the same gap. This is rare in practice (file opens either succeed cheaply or fail cheaply), but it's why `ExitStack` exists.
+
+**Parenthesized multi-line form (Python 3.10+).** For many or long managers, parenthesize them:
+
+```python
+with (
+    open("in.txt") as src,
+    open("out.txt", "w") as dst,
+    open("log.txt", "a") as log,
+    db.connect() as conn,
+):
+    dst.write(src.read())
+    log.write("done\n")
+    conn.commit()
+```
+
+Trailing comma is allowed. This is just formatting — semantics identical to the comma form. On Python 3.9 and earlier this was a `SyntaxError`; 3.10 added it specifically because people wanted to wrap long `with` headers.
+
+**`contextlib.ExitStack` for dynamic counts.** The comma and parenthesized forms only work when you know the managers at write time. For a dynamic number — "open every file in this list," or "acquire every lock whose name matches" — use `ExitStack`:
+
+```python
+from contextlib import ExitStack
+
+paths = ["a.txt", "b.txt", "c.txt"]
+with ExitStack() as stack:
+    files = [stack.enter_context(open(p)) for p in paths]
+    process_all(files)
+# All files are closed here, in reverse order of opening.
+```
+
+`stack.enter_context(cm)` calls `cm.__enter__()` and registers `cm.__exit__` to run on stack unwind. You can also register plain callbacks — `stack.callback(func, *args)` runs `func(*args)` at cleanup. The stack unwinds in LIFO order on any exit, same as a nested `with` chain.
+
+The key property `ExitStack` gives you, beyond dynamism, is **all-or-nothing acquisition under failure**. If acquiring the fifth resource raises, the four already acquired are still cleaned up — the `with ExitStack() as stack:` header fires `__exit__` on the stack, which unwinds everything registered so far. The naive "open all five, then go into the body" version leaks on partial failure; `ExitStack` does not.
+
+One more trick: `stack.pop_all()` transfers ownership of everything currently on the stack to a *new* `ExitStack` and returns it. This is how you keep resources alive past the `with` block on success — the pattern is "build under a safety net, detach once you know you're good." Used rarely but handy for factory functions that construct a resource bundle.
+
+```python
+def open_all(paths):
+    with ExitStack() as stack:
+        files = [stack.enter_context(open(p)) for p in paths]
+        # If opening fails partway, stack unwinds and everything is closed.
+        # On success, transfer ownership out so the caller owns cleanup.
+        return files, stack.pop_all()
+```
+
+The caller then does `with returned_stack: ...` and gets the guaranteed cleanup themselves.
+
+> **Note:** `ExitStack` has an async sibling, `AsyncExitStack`, that plays the same role for `async with` / `__aenter__` / `__aexit__`. It also accepts sync managers, so it works as a drop-in in mixed async/sync contexts.

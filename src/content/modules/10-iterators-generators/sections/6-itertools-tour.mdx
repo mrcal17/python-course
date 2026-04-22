@@ -1,0 +1,122 @@
+---
+kind: section
+title: "A tour of itertools"
+order: 6
+moduleSlug: "10-iterators-generators"
+---
+
+`itertools` is a small standard-library module that supplies iterator primitives written in C. Every function returns an iterator, every function is lazy, and every function composes with every other. It's the toolkit for streaming pipelines.
+
+A few you'll reach for constantly.
+
+**`chain(*iterables)` — concatenate iterables end to end.**
+
+```python
+>>> from itertools import chain
+>>> list(chain([1, 2], [3, 4], [5]))
+[1, 2, 3, 4, 5]
+```
+
+If you have a list *of* iterables (not a bunch of arguments), use `chain.from_iterable`:
+
+```python
+>>> rows = [[1, 2], [3, 4], [5]]
+>>> list(chain.from_iterable(rows))
+[1, 2, 3, 4, 5]
+```
+
+One layer of flattening, lazily. No nested list-comprehension needed.
+
+**`islice(iterable, stop)` / `islice(iterable, start, stop, step)` — slice an iterator.**
+
+Ordinary slicing (`xs[2:10]`) requires a sequence. `islice` works on any iterable, including infinite ones:
+
+```python
+>>> from itertools import islice, count
+>>> list(islice(count(), 5))            # first 5 values
+[0, 1, 2, 3, 4]
+>>> list(islice(count(10), 2, 8, 2))    # start=2, stop=8, step=2
+[12, 14, 16]
+```
+
+The "stop on demand" is the key: `islice(infinite_generator, 1000)` is fine.
+
+**`groupby(iterable, key=None)` — run-length groups by key.**
+
+`groupby` yields `(key, group_iterator)` pairs for *consecutive* equal keys. The input must be sorted by the same key, or you'll get one group per run:
+
+```python
+>>> from itertools import groupby
+>>> data = ["apple", "apricot", "banana", "blueberry", "avocado"]
+>>> data.sort(key=lambda s: s[0])         # sort first!
+>>> for letter, items in groupby(data, key=lambda s: s[0]):
+...     print(letter, list(items))
+a ['apple', 'apricot', 'avocado']
+b ['banana', 'blueberry']
+```
+
+Without the sort, `"avocado"` would land in its own `a` group because it doesn't sit next to the other `a` words. Classic gotcha.
+
+**`tee(iterable, n=2)` — split one iterator into n independent ones.**
+
+```python
+>>> from itertools import tee
+>>> a, b = tee([1, 2, 3])
+>>> list(a), list(b)
+([1, 2, 3], [1, 2, 3])
+```
+
+Under the hood, `tee` buffers values that one branch has consumed but the other hasn't. If your branches diverge a lot, the buffer grows — don't use `tee` as a general-purpose "fork a stream" tool on huge inputs unless you know both branches consume in lockstep.
+
+**`product`, `combinations`, `permutations` — combinatorics, lazily.**
+
+```python
+>>> from itertools import product, combinations, permutations
+>>> list(product([1, 2], ["a", "b"]))
+[(1, 'a'), (1, 'b'), (2, 'a'), (2, 'b')]
+>>> list(combinations([1, 2, 3], 2))
+[(1, 2), (1, 3), (2, 3)]
+>>> list(permutations([1, 2, 3], 2))
+[(1, 2), (1, 3), (2, 1), (2, 3), (3, 1), (3, 2)]
+```
+
+`product(A, B)` is the Cartesian product — all ordered pairs. `combinations` is unordered and non-repeating; `permutations` is ordered. The `repeat=` parameter on `product` avoids writing `product(xs, xs, xs)`.
+
+**`accumulate(iterable, func=operator.add)` — running totals.**
+
+```python
+>>> from itertools import accumulate
+>>> list(accumulate([1, 2, 3, 4]))
+[1, 3, 6, 10]
+>>> import operator
+>>> list(accumulate([1, 2, 3, 4], operator.mul))
+[1, 2, 6, 24]
+```
+
+Pass any 2-arg reducer. Equivalent to `functools.reduce` but emits every intermediate result.
+
+**`takewhile(pred, iter)` / `dropwhile(pred, iter)` — prefix and suffix by predicate.**
+
+```python
+>>> from itertools import takewhile, dropwhile
+>>> list(takewhile(lambda x: x < 5, [1, 3, 5, 7, 2]))
+[1, 3]
+>>> list(dropwhile(lambda x: x < 5, [1, 3, 5, 7, 2]))
+[5, 7, 2]
+```
+
+Note both stop looking after the predicate flips. `takewhile` doesn't re-check once it's quit; `dropwhile` doesn't re-check once it's started yielding.
+
+**`zip_longest(*iterables, fillvalue=None)` — `zip` that doesn't stop at the shortest.**
+
+```python
+>>> from itertools import zip_longest
+>>> list(zip(["a", "b", "c"], [1, 2]))
+[('a', 1), ('b', 2)]
+>>> list(zip_longest(["a", "b", "c"], [1, 2], fillvalue=0))
+[('a', 1), ('b', 2), ('c', 0)]
+```
+
+Built-in `zip` stops at the shortest input, which silently drops data. `zip_longest` pads. There's also `strict=True` on the built-in `zip` (Python 3.10+) that raises if the lengths disagree — useful when you expect them to match.
+
+Read the [itertools docs](https://docs.python.org/3/library/itertools.html) end to end at some point. The "Itertools Recipes" section at the bottom is a library of one-liners built from these primitives — look through it before writing your own `pairwise`, `roundrobin`, `chunked`, etc.

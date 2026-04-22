@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Inheritance, MRO, and ABCs"
+order: 14
+---
+
+Single inheritance is the boring part. Write `class Dog(Animal):`, override a method, call `super().bark()` — that's covered in every language tutorial since the nineties, and Python works the same way. You could read one section of this module and move on.
+
+The interesting parts start when two parents are involved. *Most* object-oriented languages forbid multiple inheritance entirely (Java, C#, Kotlin) because it opens the door to the **diamond problem**: if `D` inherits from both `B` and `C`, and both inherit from `A`, which `A` method does `D` see? What happens when you call `super()` — does it call `B`'s version, `C`'s, or both? Get this wrong and you silently break invariants a parent class was trying to maintain. The easy answer is to just forbid the situation. Python takes the harder path: it allows multiple inheritance, but disciplines it with an algorithm — **C3 linearization** — that produces a single, predictable order in which methods are resolved. That order lives on every class as `Cls.__mro__`, and `super()` is literally a walk over it.
+
+Once the MRO is clean, a second idea falls into place: **cooperative multiple inheritance**. If every class in a chain calls `super().__init__(*args, **kwargs)`, the MRO decides who goes next, and the chain terminates naturally at `object.__init__`. That's what makes **mixins** work — small classes like `SerializableMixin` or `TimestampedMixin` that each contribute one capability and compose together without any class needing to know the full stack it's being plugged into. The mixin pattern is the quiet workhorse of real Python codebases; Django's class-based views, the standard library's `socketserver`, and almost every testing framework use it.
+
+Finally, Python gives you a way to declare intent about what a base class *requires* without forcing users to inherit from it at all. **Abstract base classes** — `abc.ABC` and the types in `collections.abc` — let you mark methods as abstract (so instantiation fails until subclasses supply them) and, crucially, provide *mixin methods* for free. Inherit from `collections.abc.Sequence` with just `__len__` and `__getitem__` and you get `__iter__`, `__contains__`, `__reversed__`, `index`, and `count` thrown in. ABCs also support **virtual subclasses** (declaring that an existing type "counts as" one of yours, via `register`) and **structural checks** (via `__subclasshook__`), which is how Python lets duck typing and explicit interfaces coexist.
+
+The capstone is a document class that combines three independent mixins — logging, timestamping, event emission — using cooperative `super().__init__`. Getting the MRO right is how you know you've understood the module.
+
+Use the table of contents below to work through each section.

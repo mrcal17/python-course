@@ -1,0 +1,15 @@
+---
+kind: module
+title: "The NumPy Mental Model"
+order: 34
+---
+
+There's an easy story you can tell yourself about NumPy: it's pure Python, rewritten in C, so it's fast. That story is true, and it's also missing the point. NumPy will hand you a 10x to 100x speedup on numerical code, yes, but the reason you learn it is not to squeeze microseconds out of a loop. It's that NumPy teaches you to *think in arrays* — and once you think in arrays, every major numerical tool you'll meet afterward stops feeling alien. PyTorch tensors, JAX arrays, pandas Series, Dask blocks, CuPy on GPUs, even database SQL — they all work the way NumPy does. Shape, stride, dtype, axis, broadcasting, vectorization, views versus copies. Those eight words are the whole mental model, and NumPy is where you learn them.
+
+The speedup has a simple explanation. A Python `for` loop over a list of floats does a dozen things per iteration — bytecode dispatch, reference counting, box/unbox of each `float` object, method lookups. A NumPy array is a flat C buffer plus metadata (shape, stride, dtype), and an operation like `a + b` runs a tight compiled loop over that buffer. No Python in the inner loop. No boxing. On a million-element array, the C path is 10 to 100 times faster depending on the operation. That's not a constant-factor speedup you can wave away; it's the difference between a script that finishes in half a second and one that takes a minute.
+
+But the framing "NumPy is fast" oversells the C loop and undersells the real insight. The insight is **vectorization**: expressing computation as whole-array operations instead of elementwise loops. Once you're in that mindset, the speed follows for free on CPUs, and the same code you wrote runs on a GPU the moment you swap `np` for `cp` or `torch`. Broadcasting lets you combine arrays of different shapes without writing loops. Views let you reshape and slice without copying memory. Axes and reductions let you collapse dimensions in one call. When you see the structure of a computation as a sequence of shape-transforming operations on arrays, you've crossed a threshold — and NumPy is the cheapest place to cross it.
+
+This module is about the mental model first and the API second. We'll dissect an ndarray into its actual memory — a flat buffer with shape and strides on top — because once you've seen it, views, reshapes, and contiguity stop being mysterious. We'll cover vectorization (and when it isn't enough), broadcasting rules with worked examples of failures, the view-versus-copy distinction that causes more bugs than anything else, indexing modes, axis semantics, and the pitfalls — silent dtype promotion, integer overflow on fixed-width types, and NumPy's eager evaluation model (which will feel weird once you meet JAX's lazy one).
+
+You'll need `pip install numpy` to run the examples and the capstone. Use the table of contents below to work through each section.

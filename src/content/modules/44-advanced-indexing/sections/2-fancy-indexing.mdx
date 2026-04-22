@@ -1,0 +1,74 @@
+---
+kind: section
+title: "Fancy (integer-array) indexing"
+order: 2
+moduleSlug: "44-advanced-indexing"
+---
+
+Once you pass a tensor (or a list) of integers as the index, you've left slicing behind. This is **fancy indexing**, and the rules are different.
+
+Start with the 1D case. If `x` is a 1D tensor and you pass a 1D index, you get back a tensor with the same shape as the index, filled with the looked-up values:
+
+```python
+>>> x = torch.arange(10) * 10
+>>> x
+tensor([ 0, 10, 20, 30, 40, 50, 60, 70, 80, 90])
+>>> x[[1, 3, 5]]
+tensor([10, 30, 50])
+>>> x[torch.tensor([[0, 1], [8, 9]])]   # 2D index -> 2D output
+tensor([[ 0, 10],
+        [80, 90]])
+```
+
+The rule: **the output shape equals the index shape**. If your index has shape `(K,)` you get a `(K,)` tensor. If the index has shape `(B, K)` you get `(B, K)`. Each entry is looked up independently from `x`. This is the fundamental pattern that lets you "gather" without a loop.
+
+The 2D case is where people trip. If `x` is 2D and you pass *two* integer lists, they don't make a submatrix — they pair up elementwise:
+
+```python
+>>> x = torch.arange(12).reshape(3, 4)
+>>> x
+tensor([[ 0,  1,  2,  3],
+        [ 4,  5,  6,  7],
+        [ 8,  9, 10, 11]])
+>>> rows = torch.tensor([0, 2])
+>>> cols = torch.tensor([1, 3])
+>>> x[rows, cols]                      # pairs: (0,1) and (2,3)
+tensor([ 1, 11])
+```
+
+Two indices, two outputs. If you wanted the 2x2 submatrix of rows `[0, 2]` by cols `[1, 3]`, you have to broadcast the index arrays against each other so PyTorch computes the cross product:
+
+```python
+>>> x[rows[:, None], cols]             # rows is (2,1), cols is (2,) -> broadcasts to (2,2)
+tensor([[ 1,  3],
+        [ 9, 11]])
+```
+
+This is consistent with the broadcasting rules you already know: the index arrays broadcast to a common shape, and the output has that shape. `rows[:, None]` has shape `(2, 1)`, `cols` has shape `(2,)`, they broadcast to `(2, 2)`, and each `(i, j)` entry of the output is `x[rows[i, 0], cols[j]]` — the submatrix.
+
+You can mix fancy indexing with slices:
+
+```python
+>>> x[[0, 2], :]             # rows 0 and 2, all columns -> shape (2, 4)
+tensor([[ 0,  1,  2,  3],
+        [ 8,  9, 10, 11]])
+>>> x[:, [1, 3]]             # all rows, cols 1 and 3 -> shape (3, 2)
+tensor([[ 1,  3],
+        [ 5,  7],
+        [ 9, 11]])
+```
+
+The shape rule in the mixed case is approximately "take the kept slice axes and combine them with the index shape," but the full rules are fiddly when the integer arrays aren't adjacent. The reliable approach: if you find yourself writing something like `x[:, [1, 3], :, idx]`, split it into multiple indexing steps. Readability beats cleverness.
+
+> **Note:** Fancy indexing **always returns a copy**. The selected elements may be scattered across memory (not at regular strides), so the result can't share storage with the input. If you modify the result, the original is untouched. This is the opposite of basic slicing.
+
+One more thing worth knowing. Fancy indexing also lets you **assign**:
+
+```python
+>>> x = torch.zeros(5)
+>>> x[[0, 2, 4]] = torch.tensor([10.0, 20.0, 30.0])
+>>> x
+tensor([10.,  0., 20.,  0., 30.])
+```
+
+This looks like a copy being written to, but it's not — it's special syntax that PyTorch intercepts and writes into `x` directly. It's the sibling of `scatter_`, which we'll meet in section 4. For repeated indices the behavior is "last write wins," which is often *not* what you want (see `scatter_add_` for the summing version).

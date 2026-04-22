@@ -1,0 +1,103 @@
+---
+kind: section
+title: "BFS on graphs"
+order: 2
+moduleSlug: "19-graphs"
+---
+
+Breadth-first search explores a graph in concentric rings from a starting node: first the start, then everything one edge away, then everything two edges away, and so on. On an unweighted graph this ordering has a magical property — **the first time BFS reaches a node, it has done so via a shortest path**. That's why BFS is the go-to for shortest paths when edges are all the same weight.
+
+The machinery is a **queue** (FIFO) plus a **visited set**. Pseudocode:
+
+```
+BFS(graph, start):
+    visited = {start}
+    queue = [start]
+    while queue not empty:
+        node = queue.popleft()
+        visit(node)
+        for neighbor in graph[node]:
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append(neighbor)
+```
+
+Two rules carry everything. (1) Mark a node visited **when you enqueue it**, not when you dequeue it — otherwise the same node can sit in the queue multiple times and get processed more than once. (2) The queue must be FIFO. Swap it for a stack (LIFO) and you get DFS, not BFS — the ordering collapses.
+
+In Python, use `collections.deque` for the queue. It supports O(1) append and O(1) popleft. A plain `list` works but `list.pop(0)` is O(n) — death by a thousand cuts on any non-trivial graph.
+
+```python
+from collections import deque
+
+def bfs(graph, start):
+    visited = {start}
+    queue = deque([start])
+    while queue:
+        node = queue.popleft()
+        yield node
+        for neighbor in graph[node]:
+            if neighbor not in visited:
+                visited.add(neighbor)
+                queue.append(neighbor)
+```
+
+### Shortest path
+
+To recover the actual shortest path, not just the distances, track each node's predecessor as you discover it:
+
+```python
+def shortest_path(graph, start, target):
+    if start == target:
+        return [start]
+    visited = {start}
+    queue = deque([start])
+    parent = {}
+    while queue:
+        node = queue.popleft()
+        for neighbor in graph[node]:
+            if neighbor not in visited:
+                visited.add(neighbor)
+                parent[neighbor] = node
+                if neighbor == target:
+                    # reconstruct by walking parents backward
+                    path = [target]
+                    while path[-1] != start:
+                        path.append(parent[path[-1]])
+                    return list(reversed(path))
+                queue.append(neighbor)
+    return None  # target unreachable
+```
+
+The `parent` dict is a single backward link per node — O(V) memory for a full back-trace tree. When you hit the target, walk the parents until you're back at the start and reverse.
+
+### Level-by-level expansion
+
+Sometimes you want to process all nodes at distance `d` before any at distance `d+1` — for example, "find all users within 3 degrees of separation" or "how many nodes are exactly 2 hops away?" The trick is to record the size of the queue at the top of each outer iteration and drain exactly that many:
+
+```python
+def bfs_by_level(graph, start):
+    visited = {start}
+    queue = deque([start])
+    level = 0
+    while queue:
+        level_size = len(queue)
+        for _ in range(level_size):
+            node = queue.popleft()
+            yield level, node
+            for neighbor in graph[node]:
+                if neighbor not in visited:
+                    visited.add(neighbor)
+                    queue.append(neighbor)
+        level += 1
+```
+
+Each outer iteration corresponds to one "ring" in the BFS expansion, so every node in that ring shares the same distance from the start.
+
+> **Note:** BFS's shortest-path guarantee only holds when every edge has the same cost. The moment edges carry different weights, BFS no longer finds the cheapest path — section 6 introduces Dijkstra for that case.
+
+<details>
+<summary>Click to expand: why does marking on dequeue break BFS?</summary>
+
+If you mark visited on dequeue rather than enqueue, consider a node X with three different predecessors A, B, C that all finish their iterations before X is popped. Each one adds X to the queue independently. X gets processed three times, once per entry, and every edge out of X is traversed three times. In a dense graph this goes quadratic or worse, and `parent[X]` bounces around depending on which copy you happen to process first. Marking on enqueue is the only correct version for pure BFS with a visited set.
+
+</details>

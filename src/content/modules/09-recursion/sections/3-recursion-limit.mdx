@@ -1,0 +1,72 @@
+---
+kind: section
+title: "The recursion limit"
+order: 3
+moduleSlug: "09-recursion"
+---
+
+CPython keeps a cap on how deep the Python call stack can go. You can inspect it:
+
+```python
+>>> import sys
+>>> sys.getrecursionlimit()
+1000
+```
+
+A thousand-ish, depending on the Python version (it's been nudged up over the years, and 3.12 ships with 1000). The actual number of Python frames you can nest is a little less than this — some frames are consumed by the interpreter setup, the test runner, the REPL, whatever called your function. When you exceed the limit, Python raises `RecursionError`:
+
+```python
+def explode(n):
+    return explode(n + 1)
+
+>>> explode(0)
+Traceback (most recent call last):
+  ...
+  [Previous line repeated 996 more times]
+RecursionError: maximum recursion depth exceeded
+```
+
+### Why the limit exists
+
+Each Python frame lives on the C stack of the interpreter process. The C stack is bounded — on most systems around 8 MB by default. If Python let you recurse without limit, a runaway function would blow through that stack and segfault the interpreter. A segfault is a terrible failure mode: no traceback, no `finally` blocks running, possibly a corrupted shell prompt.
+
+`RecursionError` is the friendly alternative. Python counts the frames itself and raises a normal Python exception before the C stack is in danger. You still get a traceback, `finally` blocks still run, your program exits cleanly.
+
+### Changing the limit
+
+`sys.setrecursionlimit(n)` raises or lowers it:
+
+```python
+>>> sys.setrecursionlimit(5000)
+>>> sys.getrecursionlimit()
+5000
+```
+
+There are legitimate reasons to bump it. Parsing a deeply nested JSON file, walking a deeply nested AST, processing a tree whose depth happens to exceed 1000 — these are real programs doing real work that happens to recurse more than a thousand frames. Raising the limit to 5000 or 10000 for such a program is reasonable.
+
+There are also bad reasons, which this section exists partly to warn you off:
+
+**Bad reason 1: the function is linearly recursive and would work as a loop.** If you're raising the limit because a list-walking function hits it at 1000 elements, the function should be a loop. (See the previous section.)
+
+**Bad reason 2: you're not sure why you hit the limit.** If your function *thinks* it's walking a tree of depth 20 but in fact hits depth 1001, something is wrong with your data — maybe a cycle, maybe degenerate structure — and raising the limit hides the bug instead of fixing it.
+
+**Bad reason 3: "just to be safe."** Never raise the limit defensively. It's not free: it's a license for your code to use more memory and, in pathological cases, still segfault. The default is reasonable; raise it when a specific, diagnosed program needs it.
+
+### How far can you safely go?
+
+Depends on the platform. On most 64-bit systems you can set the limit to 10⁶ without segfaulting, but individual frames in Python are not tiny — figure a few hundred bytes to a few kilobytes each depending on what's in the locals. A recursion depth of 100,000 can consume tens of megabytes. If you're pushing into that territory, you are almost certainly better served by the techniques in the next sections: convert to iteration with an explicit stack, or memoize to prune the work.
+
+```python
+import sys
+sys.setrecursionlimit(5000)
+
+def walk(node):
+    if node is None:
+        return
+    walk(node.left)
+    walk(node.right)
+```
+
+If `walk` is on a balanced tree, 5000 covers 2^5000 nodes — far more than you'll ever have. If the tree is a degenerate chain (every node has only a left child, say), 5000 covers 5000 nodes, and you should rewrite `walk` as an explicit loop.
+
+> **Warning:** On some platforms (notably some Linux distributions running under very small default thread stacks), you can set a Python recursion limit higher than the C stack can actually sustain, and hit a segfault before the Python limit kicks in. If you're running on an unusual setup and testing with high limits, verify experimentally rather than assuming the Python number protects you.

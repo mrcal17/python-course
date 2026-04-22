@@ -1,0 +1,126 @@
+---
+kind: section
+title: "Traversals as generators"
+order: 6
+moduleSlug: "18-tree-traversals"
+---
+
+Every traversal in this module has been written with `yield`, not `return`. That makes them *generators*, and that choice is doing more work than the syntax suggests.
+
+A traversal written to return a list walks the whole tree eagerly, allocates a list of every value, and then hands it back. A traversal written as a generator walks the tree *one step at a time*, yielding each value on demand, and pausing in between. If the consumer only wants the first three values, the generator stops after three — the rest of the tree is never touched.
+
+### The eager version vs the lazy version
+
+Eager:
+
+```python
+def preorder_list(node):
+    if node is None:
+        return []
+    return [node.value] + preorder_list(node.left) + preorder_list(node.right)
+```
+
+Lazy (the form we've been using):
+
+```python
+def preorder(node):
+    if node is None:
+        return
+    yield node.value
+    yield from preorder(node.left)
+    yield from preorder(node.right)
+```
+
+Both return the same sequence when fully consumed. But if the tree has a million nodes and the caller only needs the first match:
+
+```python
+>>> next(x for x in preorder(huge_tree) if x.startswith("target"))
+```
+
+The generator version stops the moment `next` finds a match. The list version walks the whole million-node tree before returning any of them — and also pays the full list allocation.
+
+### `yield from` is how you compose generators
+
+You've already seen `yield from` throughout this module. It's the syntax for "delegate to a subgenerator" — iterate the argument and yield everything it produces through this generator.
+
+```python
+yield from preorder(node.left)
+```
+
+is equivalent to
+
+```python
+for v in preorder(node.left):
+    yield v
+```
+
+but terser and slightly faster (it doesn't re-loop in Python bytecode). For recursive traversals, `yield from` is effectively mandatory: without it, `preorder(node.left)` would return a generator object and you'd have to iterate it yourself, which is just noise.
+
+### Consuming lazily: take the first K
+
+Generators play naturally with `itertools.islice`, which gives you "the first K values from any iterable":
+
+```python
+from itertools import islice
+
+>>> list(islice(preorder(root), 3))
+[1, 2, 4]
+```
+
+That call builds no intermediate list, walks the tree just far enough to produce three values, and stops. If the tree is a depth-first walk of a petabyte-sized directory tree, you pay for three nodes, not the whole tree.
+
+### Searching with early stop
+
+A common pattern: walk the tree in some order and return the first node matching a predicate.
+
+```python
+def find(root, predicate):
+    for value in preorder(root):
+        if predicate(value):
+            return value
+    return None
+```
+
+Because `preorder` is a generator, the loop *stops* as soon as `return value` executes. The rest of the tree is never visited. This is the generator payoff in one function: you write "iterate the traversal and break when I find it," and the machinery takes care of not walking past where the search ended.
+
+Compare that with the eager version:
+
+```python
+def find(root, predicate):
+    # DON'T — walks the whole tree before returning
+    for value in preorder_list(root):
+        if predicate(value):
+            return value
+    return None
+```
+
+The body is identical, but `preorder_list` has already walked the whole tree before the `for` loop's first iteration runs. The early-stop has nothing to stop from.
+
+### Don't consume the same generator twice
+
+Generators are *iterators* — one-shot. Once exhausted they stay exhausted.
+
+```python
+>>> walk = preorder(root)
+>>> list(walk)
+[1, 2, 4, 5, 3, 6]
+>>> list(walk)
+[]                     # already exhausted
+```
+
+If you want to walk a tree twice, call the traversal function twice — each call produces a fresh generator. Keeping a reference to an exhausted one and wondering why your tree suddenly got empty is a common beginner trap.
+
+### BFS and the level version
+
+BFS translates to a generator exactly the same way — the `yield` sits where a list-append used to. The level-grouped version (`bfs_by_level` from section 4) yields lists, one per level, and is still lazy: a consumer that only wants the first two levels pays only for the first two levels.
+
+```python
+>>> levels = bfs_by_level(root)
+>>> next(levels)
+[1]
+>>> next(levels)
+[2, 3]
+>>> # we haven't paid for the third level yet
+```
+
+> **Note:** Default to writing traversals as generators. It costs you nothing when the consumer wants every value (identical big-O), and it's a significant win when the consumer wants to stop early, sample a few, or compose with `itertools`. The only case where you want an eager list is when you need to traverse the tree multiple times and the tree is more expensive to walk than a list is to store — in that case, build the list once explicitly with `list(preorder(root))` and iterate it.

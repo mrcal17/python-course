@@ -1,0 +1,83 @@
+---
+kind: section
+title: "Closures"
+order: 4
+moduleSlug: "07-closures-scope"
+---
+
+A **closure** is a function that references a variable from an enclosing scope, and keeps that reference alive after the enclosing scope has returned.
+
+That's the whole definition. If `inner` uses a name `x` that belongs to `outer`'s local scope, and you return `inner` from `outer`, then `inner` has "closed over" `x` — and `x` survives, attached to `inner`, even though `outer`'s frame is gone.
+
+```python
+def make_adder(n):
+    def add(x):
+        return x + n      # 'n' comes from the enclosing scope
+    return add
+
+add5 = make_adder(5)
+add7 = make_adder(7)
+
+add5(10)  # 15
+add7(10)  # 17
+```
+
+Each call to `make_adder` creates a new `n` and a new `add` function that captures that specific `n`. `add5` and `add7` are two distinct closures, each carrying its own `n`. The enclosing `make_adder` frame disappears after the `return`, but `n` stays alive because `add` references it.
+
+## Inspecting the capture
+
+Captured variables live in **cells** — tiny one-slot containers that the closure and the enclosing frame share a reference to. You can see them via `__closure__` and `cell_contents`:
+
+```python
+>>> add5.__closure__
+(<cell at 0x...: int object at 0x...>,)
+>>> add5.__closure__[0].cell_contents
+5
+>>> add7.__closure__[0].cell_contents
+7
+```
+
+`__closure__` is a tuple of cells, one per captured name. Their order matches `add.__code__.co_freevars` — the names the function's body references but doesn't define locally:
+
+```python
+>>> add5.__code__.co_freevars
+('n',)
+```
+
+Cells are how multiple closures can share state. If two inner functions both reference `count` in the same outer frame, they both get a reference to **the same cell** — so when one mutates (via `nonlocal count`), the other sees the update. This is the mechanism you'll use to build the capstone: several closures sharing access to one enclosing scope's variables.
+
+## Closure or class?
+
+Here's the same counter written two ways:
+
+```python
+# as a closure
+def make_counter():
+    count = 0
+    def bump():
+        nonlocal count
+        count += 1
+        return count
+    return bump
+
+# as a class
+class Counter:
+    def __init__(self):
+        self.count = 0
+    def __call__(self):
+        self.count += 1
+        return self.count
+```
+
+Functionally identical. The closure is smaller. The class is more discoverable — `Counter` has a name, `self.count` is visibly the state, and adding a second method (`reset`, `read`) is a one-line change. The closure hides both the name and the state; adding a second behavior means either making the closure return a tuple of functions, or rewriting to a class.
+
+Rule of thumb: reach for a closure when you want **one callable** with private state, and the state is small enough that you don't need to document it. Reach for a class when the object has a shape — multiple methods, named attributes, subclasses, or anything you'd want to pickle or serialize. Most Python style guides favor classes for anything non-trivial, and that advice is correct for most cases. Closures earn their keep in:
+
+- Decorators (a function that wraps another function and carries config).
+- Callbacks passed to event systems.
+- Simple factories that return one configured callable.
+- Anywhere a class with one method and no other attributes would feel ceremonial.
+
+The capstone for this module is deliberately one of the rarer "multiple closures sharing state" cases — a state machine as a tuple of functions — precisely because it's a good exercise. In real code, it's a judgement call: if you'd need more than two or three closures, a class is usually clearer.
+
+> **Note:** A function is a closure *only* if it actually captures something. A function defined inside another function but referencing no enclosing names has `__closure__ == None`. Python doesn't pay the cost of cells unless a free variable is present.

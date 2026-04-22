@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    @apply antialiased;
+  }
+  body {
+    @apply bg-neutral-50 text-neutral-900;
+  }
+  html.dark body {
+    @apply bg-neutral-950 text-neutral-100;
+  }
+  a {
+    @apply underline decoration-neutral-400 underline-offset-2 hover:decoration-neutral-200;
+  }
+}

@@ -1,0 +1,87 @@
+---
+kind: section
+title: "Broadcasting"
+order: 3
+moduleSlug: "34-numpy-mental-model"
+---
+
+Broadcasting is what lets `a + 1` work when `a` is any shape and `1` is a scalar. It's also what lets you add a (4,)-shaped row vector to a (3, 4)-shaped matrix and get a (3, 4) result. The rules are small and mechanical, and once you know them you can read any shape-related error message NumPy throws at you.
+
+### The rules
+
+Given two arrays with (possibly different) shapes, NumPy tries to make them compatible by:
+
+1. **Right-align** the shapes. Pad the shorter one with 1s on the left.
+2. Walk each pair of dimensions from the right. They are **compatible** if they are equal, or if one of them is 1.
+3. The output shape takes the **max** of each pair. A size-1 axis gets **stretched** (conceptually; no memory is copied) to match.
+
+That's it. If any pair fails the compatibility check, you get `ValueError: operands could not be broadcast together`.
+
+### Examples
+
+**Scalar + array.** Scalar has shape `()`. Pad to match: treat it as having all axes size 1. Every dimension is compatible. Output shape = array shape.
+
+```python
+>>> a = np.arange(6).reshape(2, 3)
+>>> a + 10
+array([[10, 11, 12],
+       [13, 14, 15]])
+```
+
+**Row vector + matrix.** A (3,) vector right-aligns to `(*, 3)`; pad to `(1, 3)`. Compare to `(2, 3)`: `(1, 3)` vs `(2, 3)` — axis 0 is `1` vs `2`, 1 stretches; axis 1 matches. Output shape `(2, 3)`.
+
+```python
+>>> a = np.arange(6).reshape(2, 3)
+>>> row = np.array([100, 200, 300])
+>>> a + row
+array([[100, 201, 302],
+       [103, 204, 305]])
+```
+
+**Column vector + row vector → matrix.** The canonical broadcast. `(3, 1)` vs `(1, 4)`: axis 0 is `3` vs `1` (stretch to 3), axis 1 is `1` vs `4` (stretch to 4). Output shape `(3, 4)`. Classic trick for generating outer-product-like grids:
+
+```python
+>>> col = np.array([[1], [2], [3]])      # shape (3, 1)
+>>> row = np.array([10, 20, 30, 40])     # shape (4,) -> (1, 4)
+>>> col + row
+array([[11, 21, 31, 41],
+       [12, 22, 32, 42],
+       [13, 23, 33, 43]])
+```
+
+You just built a 3x4 table of pairwise sums without writing a loop.
+
+### Broadcasting failures
+
+When the rules don't line up, NumPy raises:
+
+```python
+>>> a = np.arange(6).reshape(2, 3)       # (2, 3)
+>>> b = np.array([1, 2])                 # (2,) -> (1, 2)
+>>> a + b
+ValueError: operands could not be broadcast together with shapes (2,3) (2,)
+```
+
+Right-aligning `(2, 3)` and `(1, 2)`: the rightmost pair is `3` vs `2` — neither equal nor containing a 1. Dead.
+
+The fix depends on intent. If you meant "add `b` to each row," you need a row shape `(1, 3)` — but `b` has length 2, so there's a real bug: the length doesn't match the number of columns. If you meant "add `b` to each column," you need a column shape `(2, 1)` — use `b[:, None]` to insert a new axis:
+
+```python
+>>> a + b[:, None]
+array([[1, 2, 3],
+       [5, 6, 7]])
+```
+
+`b[:, None]` (or `b.reshape(-1, 1)`) is the standard way to promote a 1D vector into a column vector. Similarly, `b[None, :]` makes it a row. Memorize this idiom — you'll use it constantly.
+
+### How to read a broadcast error
+
+When NumPy says `operands could not be broadcast together with shapes (X) (Y)`:
+
+1. Write both shapes down, right-aligned, padding the shorter with 1s.
+2. Find the first column (from the right) where neither number is 1 and they aren't equal. That's the culprit.
+3. Decide which shape is "wrong." Usually one array needs a `[:, None]` or a `.reshape` to insert a size-1 axis at the right spot.
+
+Broadcasting is not "NumPy guesses what you meant." It's a precise, documented rule, and the error messages are specific. A few minutes practicing will make the rules feel automatic.
+
+> **Warning:** Broadcasting always *logically* stretches; it does **not** physically copy the size-1 axis. That's why `a + b` on big arrays with a broadcast doesn't blow up memory. But beware the inverse: if you explicitly `np.broadcast_to(x, big_shape)` and then *write* into it, you'll either get an error or silently stride-alias across "rows" you thought were independent. Broadcast for reads; copy if you need to write.

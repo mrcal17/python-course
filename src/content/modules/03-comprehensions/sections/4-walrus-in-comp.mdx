@@ -1,0 +1,58 @@
+---
+kind: section
+title: "Assignment expressions in comprehensions"
+order: 4
+moduleSlug: "03-comprehensions"
+---
+
+PEP 572 added the **walrus operator** (`:=`) to Python 3.8. It's an assignment *expression* — it binds a name and evaluates to the bound value, so you can use it inside a larger expression. The classic use case is reading a value once and using it twice, and comprehensions are where it shines.
+
+Consider filtering a list by a computed property, then using that same property in the output:
+
+```python
+>>> import math
+>>> xs = [1, 4, 9, 16, 25]
+>>> [math.sqrt(x) for x in xs if math.sqrt(x) > 2]
+[3.0, 4.0, 5.0]
+```
+
+`math.sqrt(x)` is computed twice per item: once to test against 2, once to put in the output. For `sqrt`, the double work is trivial; for an expensive function — a database call, a regex match, a cryptographic hash — it's wasteful. The walrus lets you compute it once:
+
+```python
+>>> [s for x in xs if (s := math.sqrt(x)) > 2]
+[3.0, 4.0, 5.0]
+```
+
+Read that as: "give me `s` — where `s` is the assignment `sqrt(x)` — for each `x` in `xs`, where that same `s` is greater than 2." The `:=` binds `s` to `sqrt(x)` exactly once per iteration, and the rest of the comprehension uses the cached name.
+
+The walrus inside a comprehension leaks the name into the enclosing scope, unlike the regular loop variable:
+
+```python
+>>> [s for x in xs if (s := math.sqrt(x)) > 2]
+[3.0, 4.0, 5.0]
+>>> s          # last value assigned survives
+5.0
+>>> x          # regular loop variable does NOT leak
+NameError: name 'x' is not defined
+```
+
+That asymmetry is deliberate and occasionally surprising. The loop variable is scoped to the comprehension; walrus targets escape to the enclosing scope. This is usually fine — if you're writing walrus-in-comprehension, you rarely need the escaped name — but be aware it's there.
+
+Another common pattern is filtering against a regex match object, where the match itself is useful:
+
+```python
+>>> import re
+>>> lines = ["user=alice id=42", "nothing here", "user=bob id=17"]
+>>> [m.group("user") for line in lines if (m := re.search(r"user=(?P<user>\w+)", line))]
+['alice', 'bob']
+```
+
+Without the walrus, you'd have to call `re.search` twice per line, or split the comprehension open into a plain loop. The walrus preserves the one-liner while avoiding the double work — and uses the *truthiness* of the match object as the filter (a match object is truthy, `None` is falsy), which is idiomatic regex usage.
+
+When **not** to reach for the walrus:
+
+- The expression is cheap. `[x for x in xs if x > 0]` does not benefit from `[y for x in xs if (y := x) > 0]`; the rebinding just adds noise.
+- The walrus turns a readable comprehension into a cluttered one. If the filter and the output are different enough that a `:=` doesn't visually reduce repetition, don't force it.
+- You'd be better off with a helper function. If the computation is non-trivial, extracting `def compute(x): ...` and writing `[compute(x) for x in xs if compute(x) > 2]` — or, better, `[y for x in xs if (y := compute(x)) > 2]` — gives you a named function plus a clear comprehension, which beats a single inscrutable line every time.
+
+> **Note:** The walrus is not a style preference; it's a tool for a specific shape of redundancy (compute once, use twice). If your comprehension doesn't have that shape, it doesn't need a walrus. Python reviewers tend to flag gratuitous walrus use the same way they'd flag gratuitous `lambda` — clever for its own sake is not a virtue.

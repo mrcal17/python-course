@@ -1,0 +1,85 @@
+---
+kind: section
+title: "Dijkstra's algorithm"
+order: 6
+moduleSlug: "19-graphs"
+---
+
+BFS gives you shortest paths when every edge has the same cost. Real graphs aren't like that — roads have different lengths, network links have different latencies, flight routes have different prices. When edges carry weights, you need **Dijkstra's algorithm**.
+
+The idea is BFS with a twist: instead of a FIFO queue, use a **priority queue** keyed by "shortest known distance from the start." At each step, pop the node whose tentative distance is smallest among everything currently in the queue. That node is then *finalized* — its distance can't be improved later, because every other path would have to go through a node still in the queue, whose distance is at least as large.
+
+```python
+import heapq
+import math
+
+def dijkstra(graph, start):
+    """graph: dict[node, dict[neighbor, weight]]; returns dict of distances."""
+    dist = {n: math.inf for n in graph}
+    dist[start] = 0
+    heap = [(0, start)]
+    while heap:
+        d, node = heapq.heappop(heap)
+        if d > dist[node]:
+            continue            # stale entry — we already found a shorter path
+        for neighbor, weight in graph[node].items():
+            new_dist = d + weight
+            if new_dist < dist[neighbor]:
+                dist[neighbor] = new_dist
+                heapq.heappush(heap, (new_dist, neighbor))
+    return dist
+```
+
+Three things worth spelling out:
+
+**(1) `heapq` is a min-heap of tuples.** `heapq.heappush` and `heappop` keep the smallest element at the top. Tuples compare lexicographically, so `(distance, node)` sorts by distance, then by node if distances tie. `heapq` doesn't support "decrease the key of an existing entry," which brings us to...
+
+**(2) Stale entries.** When a shorter path to a node is discovered, we push a fresh `(new_dist, node)` onto the heap but don't remove the old one — there's no efficient way to. That's fine: when an old entry eventually comes off the top, we check `d > dist[node]` and skip it. The heap may grow larger than V entries, but each entry is processed O(1) times and the total work is O((V + E) log V).
+
+**(3) Edge relaxation.** Each iteration takes a popped node and tries to improve every neighbor's distance via `new_dist = d + weight`. If the new path through `node` is shorter than the best known, update and push. This is the core step; the rest is bookkeeping.
+
+### Recovering the path
+
+Like BFS, track `parent` alongside `dist`:
+
+```python
+def dijkstra_path(graph, start, target):
+    dist = {n: math.inf for n in graph}
+    dist[start] = 0
+    parent = {}
+    heap = [(0, start)]
+    while heap:
+        d, node = heapq.heappop(heap)
+        if node == target:
+            path = [target]
+            while path[-1] != start:
+                path.append(parent[path[-1]])
+            return list(reversed(path)), d
+        if d > dist[node]:
+            continue
+        for neighbor, weight in graph[node].items():
+            new_dist = d + weight
+            if new_dist < dist[neighbor]:
+                dist[neighbor] = new_dist
+                parent[neighbor] = node
+                heapq.heappush(heap, (new_dist, neighbor))
+    return None     # target unreachable
+```
+
+Early-exit once `target` pops off the heap. At that moment its distance is final (that's the invariant), and walking `parent` backward gives the shortest route.
+
+### Why non-negative weights?
+
+Dijkstra depends on a precise invariant: **once a node is popped, its shortest distance is final.** The proof: any shorter path would have to pass through something still in the heap, which by the min-heap property has distance at least as large — and since all weights are non-negative, extending that path can only increase (or leave unchanged) the total. So the popped node's distance can't be undercut.
+
+With **negative weights**, extending a path can *decrease* the total. A node that seems finalized might later be reached via a longer but negatively-weighted chain. The invariant breaks. For graphs with negative weights, use **Bellman-Ford** (slower, O(VE), handles negatives, detects negative cycles).
+
+### A* — a sketch
+
+Dijkstra finds the shortest path from a start to *every* node. When you only care about one target — routing on a map, say — most of that work is wasted. **A*** is a parametric generalization of Dijkstra that uses a **heuristic** `h(node)` estimating "distance from `node` to the target." The priority becomes `dist[node] + h(node)` — actual-cost-so-far plus estimated-cost-remaining. With an admissible heuristic (never overestimates true distance), A* finds the optimal path while exploring far fewer nodes than Dijkstra.
+
+On a road network, `h` is often straight-line distance to the destination — known a priori, cheap, admissible. With `h(node) = 0` everywhere, A* degenerates into Dijkstra. With `h` perfect (exact remaining distance), A* walks straight to the goal.
+
+Full treatment is out of scope for this module; the name is here so you know what to search for when the time comes.
+
+> **Note:** Priority queues show up all over the place once you start looking — job schedulers, event simulations, Huffman coding, K-nearest-neighbors on large datasets, the list is long. `heapq` from the standard library is what you reach for first.

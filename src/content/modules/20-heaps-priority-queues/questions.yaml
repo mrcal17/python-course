@@ -1,0 +1,572 @@
+- id: q01
+  type: mcq
+  question: "What does it mean for a list to satisfy the heap invariant (min-heap variant)?"
+  choices:
+    - "The list is sorted in ascending order."
+    - "For every index `k`, `heap[k] <= heap[2*k+1]` and `heap[k] <= heap[2*k+2]` (when those children exist)."
+    - "The smallest and largest elements are at positions 0 and n-1 respectively."
+    - "Every element is less than or equal to every element after it in the list."
+  answer: 1
+  explanation: "The heap invariant is strictly a parent/child relationship expressed in index arithmetic. It does *not* imply sortedness — siblings have no defined order relative to each other. Sortedness is a stronger property; heap-ness is just barely ordered enough to make `heap[0]` the minimum."
+  section: "1-heap-invariant"
+  sectionTitle: "The heap invariant"
+
+- id: q02
+  type: mcq
+  question: "You have a list of n items and want to turn it into a heap. Which is fastest?"
+  choices:
+    - "Call `heapq.heappush` n times in a loop — O(n log n)."
+    - "Call `sorted(data)` and use the result directly — O(n log n)."
+    - "Call `heapq.heapify(data)` — O(n)."
+    - "Manually swap elements until the invariant holds — O(n^2)."
+  answer: 2
+  explanation: "`heapify` runs in O(n), faster than n individual pushes. The trick is that it sifts down from every internal node bottom-up; most nodes are near the leaves with shallow subtrees, so the total work is linear, not n log n. If you already have your items in a list, always prefer `heapify` over a push-loop."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q03
+  type: mcq
+  question: "Python's `heapq` only provides a min-heap. How do you implement a max-heap on top of it for numeric priorities?"
+  choices:
+    - "Pass `reverse=True` to `heapq.heappush`."
+    - "Call `heapq.maxheap_push` instead of `heapq.heappush`."
+    - "Negate values on push and negate again on pop — so the `heapq` internal min is actually the original max."
+    - "Call `heapq.heapify(data, reverse=True)`."
+  answer: 2
+  explanation: "There is no `reverse` flag, no max-heap mode, and no separate function. The standard trick for numeric keys is to push `-value` and negate again when reading — the smallest negated value corresponds to the largest original. For non-numeric keys you can wrap items with a custom comparison class, but negation is the common case."
+  section: "1-heap-invariant"
+  sectionTitle: "The heap invariant"
+
+- id: q04
+  type: mcq
+  question: "You want the 5 largest items from a stream of 10 million numbers with O(5) memory. Which approach?"
+  choices:
+    - "Collect all numbers into a list and `sorted(data, reverse=True)[:5]`."
+    - "Maintain a min-heap of size 5: push each new item if it beats the current root, evicting the root."
+    - "Use `heapq.nlargest(5, ...)` on the full collected data."
+    - "Maintain a sorted list of size 5 and binary-insert each arrival."
+  answer: 1
+  explanation: "The min-heap of size K is the standard streaming top-K structure. The root of the min-heap is the *smallest of the current top-5* — exactly the threshold new items must beat. Memory stays at O(K) regardless of stream length; each arrival does O(log K) work. Option A uses O(n) memory; option D does O(K) work per insert (list shifts), which is worse than O(log K)."
+  section: "4-top-k-streaming"
+  sectionTitle: "Top-K over a stream"
+
+- id: q05
+  type: mcq
+  question: "Why does pushing `(priority, payload)` tuples sometimes raise `TypeError: '<' not supported` on the *second* push but not the first?"
+  choices:
+    - "The second push is bugged in older CPython versions."
+    - "Only the second push compares against an existing element; if priorities tie, `heapq` falls through to comparing the payloads. The first push had nothing to compare against."
+    - "`heapq` requires you to call `heapify` before any pushes."
+    - "Payloads become uncomparable after being stored in a heap."
+  answer: 1
+  explanation: "Tuples compare lexicographically. The first push puts an element into an empty heap with no comparison needed. The second push must find where the new tuple fits; if its priority equals the existing one, `heapq` compares the second tuple elements — and if those are payload objects without `__lt__`, you get `TypeError`. The fix is a monotonic counter (e.g. `itertools.count()`) inserted between priority and payload, so ties are always broken by the counter before the payload is ever consulted."
+  section: "3-priority-queue-pattern"
+  sectionTitle: "Priority queue pattern"
+
+- id: q06
+  type: mcq
+  question: "You print a heap and see `[1, 5, 3, 8, 6]`. Is this a valid min-heap?"
+  choices:
+    - "No — the list is not sorted, so it can't be a heap."
+    - "No — `5 > 3`, so position 1 is greater than position 2 (its right sibling)."
+    - "Yes — the invariant only constrains parent/child pairs, not siblings. `heap[0]=1` is <= its children `heap[1]=5` and `heap[2]=3`; `heap[1]=5` is <= its children `heap[3]=8` and `heap[4]=6`. Siblings 5 and 3 have no constraint between them."
+    - "Yes, but only because there are fewer than 7 elements."
+  answer: 2
+  explanation: "Heap order only says every parent <= its children. Siblings can be in either order; whole levels of the tree can be 'shuffled'. `[1, 5, 3, 8, 6]` has root 1 <= {5, 3}, and node-at-1 has value 5 <= {8, 6}, and node-at-2 has value 3 with no children. Invariant holds, and 1 is indeed the minimum."
+  section: "1-heap-invariant"
+  sectionTitle: "The heap invariant"
+
+- id: q07
+  type: mcq
+  question: "What's the practical difference between `heappushpop(h, item)` and `heapreplace(h, item)`?"
+  choices:
+    - "`heappushpop` is O(log n); `heapreplace` is O(1)."
+    - "`heappushpop` pushes then pops and short-circuits if `item` is smaller than the current min; `heapreplace` pops then pushes, always inserting `item` and requiring a non-empty heap."
+    - "They are aliases."
+    - "`heapreplace` raises if the heap is full; `heappushpop` never raises."
+  answer: 1
+  explanation: "`heappushpop` pushes conceptually before popping — if `item` is smaller than `h[0]`, the fused operation returns `item` directly without modifying the heap. `heapreplace` pops before pushing, so it always returns the old minimum and always places `item` into the heap; it errors on empty heaps. Use `heappushpop` when you're unsure whether `item` belongs; use `heapreplace` when you know it does (e.g., top-K streaming after you've already checked)."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q08
+  type: mcq
+  question: "For running-median over a stream, why use a max-heap for the lower half and a min-heap for the upper half?"
+  choices:
+    - "It halves the memory usage compared to one heap."
+    - "The max-heap root is the largest of the small items, and the min-heap root is the smallest of the large items — together they bracket the median, so the median is always at one of the two roots (O(1) read)."
+    - "Python's `heapq` only supports this dual-heap mode."
+    - "It gives O(1) insert, which a single heap cannot."
+  answer: 1
+  explanation: "With the lower half in a max-heap and the upper half in a min-heap, both halves' roots are precisely the two elements adjacent to the median. If the heaps are equal size, the median is the average of the roots; if one is larger by 1, the median is that heap's root. Every query is O(1); every insert rebalances with O(log n) work. Option D is wrong — insert is O(log n), not O(1)."
+  section: "5-median-maintenance"
+  sectionTitle: "Median maintenance"
+
+- id: q09
+  type: mcq
+  question: "You need a priority queue shared between multiple producer threads and multiple consumer threads. Which tool is most appropriate?"
+  choices:
+    - "`heapq` directly, protected by a `threading.Lock` you add yourself."
+    - "`queue.PriorityQueue` — it wraps `heapq` with built-in locking and blocking put/get semantics."
+    - "`sortedcontainers.SortedList`."
+    - "`collections.deque`."
+  answer: 1
+  explanation: "`queue.PriorityQueue` exists specifically for this case: it's a thread-safe wrapper around a `heapq`-managed list with blocking get (waits if empty) and blocking put (waits if full, if you cap it). You *could* hand-roll locking around `heapq`, but you'd be re-implementing `queue.PriorityQueue` with more bugs. In single-threaded code, the locking overhead of `PriorityQueue` is wasted — use `heapq` directly."
+  section: "6-alternatives"
+  sectionTitle: "Alternatives"
+
+- id: q10
+  type: mcq
+  question: "Which of these operations does `heapq` NOT support in O(log n)?"
+  choices:
+    - "Push a new item."
+    - "Pop the minimum item."
+    - "Update an existing item's priority (decrease-key)."
+    - "Heapify a list in place (`heapify` is O(n), even better)."
+  answer: 2
+  explanation: "`heapq` has no decrease-key operation. Finding an existing item in a heap is O(n) (the heap is not sorted), and even if you found it, maintaining the invariant after an arbitrary update is complicated. The standard workaround is lazy invalidation: push a new entry with the updated priority, mark the old one as stale in a side dict, and skip stale entries when popped. That's exactly the technique used for cancellation in the capstone."
+  section: "3-priority-queue-pattern"
+  sectionTitle: "Priority queue pattern"
+
+- id: q11
+  type: predict-output
+  code: |
+    import heapq
+
+    h = [7, 2, 9, 1, 5]
+    heapq.heapify(h)
+    out = []
+    while h:
+        out.append(heapq.heappop(h))
+    print(out)
+  accepted:
+    - "[1, 2, 5, 7, 9]"
+    - "[1, 2, 5, 7, 9]\n"
+  explanation: "`heapify` reorders the list in place so the heap invariant holds (the minimum 1 moves to index 0, but the other positions are *not* sorted). Repeatedly calling `heappop` returns elements in ascending order, since each pop always returns the current minimum. This is how heapsort works under the hood: heapify + n pops = O(n log n) sort."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q12
+  type: predict-output
+  code: |
+    import heapq
+
+    h = []
+    for x in [3, 1, 4, 1, 5, 9, 2, 6]:
+        heapq.heappush(h, x)
+    print(h[0])
+    print(heapq.heappop(h))
+    print(heapq.heappop(h))
+    print(h[0])
+  accepted:
+    - "1\n1\n1\n2"
+    - "1\n1\n1\n2\n"
+  explanation: "`h[0]` is always the current minimum. After pushing all values, the smallest is 1 (and there are two 1s). The first `heappop` returns 1; the second `heappop` returns the other 1 (the heap does not deduplicate). After both 1s are gone, the new minimum is 2, so `h[0]` prints 2."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q13
+  type: predict-output
+  code: |
+    import heapq
+
+    h = []
+    heapq.heappush(h, (3, "c"))
+    heapq.heappush(h, (1, "a"))
+    heapq.heappush(h, (2, "b"))
+    heapq.heappush(h, (1, "aa"))
+    print(heapq.heappop(h))
+    print(heapq.heappop(h))
+    print(heapq.heappop(h))
+    print(heapq.heappop(h))
+  accepted:
+    - "(1, 'a')\n(1, 'aa')\n(2, 'b')\n(3, 'c')"
+    - "(1, 'a')\n(1, 'aa')\n(2, 'b')\n(3, 'c')\n"
+  explanation: "Tuples compare lexicographically. The two priority-1 entries tie on the first element, so `heapq` falls through to compare the second element (strings): `'a' < 'aa'`, so `(1, 'a')` pops first. Then `(1, 'aa')`, then `(2, 'b')`, then `(3, 'c')` — ascending by priority, with the string tiebreak within equal priorities."
+  section: "3-priority-queue-pattern"
+  sectionTitle: "Priority queue pattern"
+
+- id: q14
+  type: predict-output
+  code: |
+    import heapq
+
+    # Max-heap via negation.
+    h = []
+    for x in [3, 1, 4, 1, 5, 9, 2, 6]:
+        heapq.heappush(h, -x)
+    out = []
+    for _ in range(3):
+        out.append(-heapq.heappop(h))
+    print(out)
+  accepted:
+    - "[9, 6, 5]"
+    - "[9, 6, 5]\n"
+  explanation: "Negating on push turns a min-heap into a max-heap. The stored values are `-3, -1, -4, -1, -5, -9, -2, -6`; the minimum of those is `-9`. Popping and negating gives `9`. Then `-6` pops (6), then `-5` pops (5). This is the standard max-heap idiom in Python for numeric keys."
+  section: "1-heap-invariant"
+  sectionTitle: "The heap invariant"
+
+- id: q15
+  type: predict-output
+  code: |
+    import heapq
+
+    data = [5, 2, 8, 1, 9, 3, 7, 4, 6]
+    print(heapq.nlargest(3, data))
+    print(heapq.nsmallest(3, data))
+    print(heapq.nlargest(3, data, key=lambda x: -x))
+  accepted:
+    - "[9, 8, 7]\n[1, 2, 3]\n[1, 2, 3]"
+    - "[9, 8, 7]\n[1, 2, 3]\n[1, 2, 3]\n"
+  explanation: "`nlargest(3, data)` returns the 3 largest in descending order: `[9, 8, 7]`. `nsmallest(3, data)` returns the 3 smallest in ascending order: `[1, 2, 3]`. The third call uses `key=lambda x: -x`, which negates the sort key — so the 'largest by key' becomes the largest by `-x`, which is the smallest by `x`. Result: `[1, 2, 3]`, same as `nsmallest`."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q16
+  type: predict-output
+  code: |
+    import heapq
+
+    def top_k(stream, k):
+        heap = []
+        for item in stream:
+            if len(heap) < k:
+                heapq.heappush(heap, item)
+            elif item > heap[0]:
+                heapq.heapreplace(heap, item)
+        return sorted(heap)
+
+    print(top_k([4, 1, 7, 3, 8, 2, 6, 5], 3))
+    print(top_k([1, 1, 1, 1], 2))
+  accepted:
+    - "[6, 7, 8]\n[1, 1]"
+    - "[6, 7, 8]\n[1, 1]\n"
+  explanation: "For the first stream, the top-3 by value are 6, 7, 8, returned sorted ascending. For the second, all items are 1; the heap fills with the first two 1s and rejects the rest (they tie with the root but the condition is strict `>`, so no replacement). Result: `[1, 1]`. If the condition were `>=`, later ties would displace earlier ones — but the final set would still be two 1s."
+  section: "4-top-k-streaming"
+  sectionTitle: "Top-K over a stream"
+
+- id: q17
+  type: predict-output
+  code: |
+    import heapq
+
+    a = [1, 4, 7, 10]
+    b = [2, 3, 8]
+    c = [0, 5, 6]
+    print(list(heapq.merge(a, b, c)))
+  accepted:
+    - "[0, 1, 2, 3, 4, 5, 6, 7, 8, 10]"
+    - "[0, 1, 2, 3, 4, 5, 6, 7, 8, 10]\n"
+  explanation: "`heapq.merge` does a k-way merge of already-sorted inputs. Each input is consumed lazily (iterator-style), and the output is a new iterator yielding all items in globally sorted order. Because all three inputs are pre-sorted, the merge is O(n log k) where k is the number of input streams, and memory is O(k). This is the stdlib's tool for merging sorted files larger than RAM."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q18
+  type: predict-output
+  code: |
+    import heapq
+
+    lower = []   # max-heap via negation
+    upper = []   # min-heap
+    for x in [5, 2, 8, 3, 1]:
+        if not lower or x <= -lower[0]:
+            heapq.heappush(lower, -x)
+        else:
+            heapq.heappush(upper, x)
+        if len(lower) > len(upper) + 1:
+            heapq.heappush(upper, -heapq.heappop(lower))
+        elif len(upper) > len(lower):
+            heapq.heappush(lower, -heapq.heappop(upper))
+
+    if len(lower) > len(upper):
+        print(-lower[0])
+    else:
+        print((-lower[0] + upper[0]) / 2)
+  accepted:
+    - "3"
+    - "3\n"
+  explanation: "After processing [5, 2, 8, 3, 1]: the lower max-heap holds {3, 2, 1} (stored negated), and the upper min-heap holds {5, 8}. `lower` has one more element than `upper`, so the median is the lower-heap max = 3. That is indeed the median of [1, 2, 3, 5, 8]."
+  section: "5-median-maintenance"
+  sectionTitle: "Median maintenance"
+
+- id: q19
+  type: fix-bug
+  prompt: "`top_k_largest` is supposed to return the k largest items from the iterable, in ascending order, using a min-heap of size k. It uses a max-heap by mistake and returns the wrong items. Fix it."
+  starter: |
+    import heapq
+
+    def top_k_largest(items, k):
+        # This is buggy: it tracks the k *smallest* instead of the k largest.
+        heap = []
+        for x in items:
+            if len(heap) < k:
+                heapq.heappush(heap, -x)     # negated -> max-heap
+            elif -x < heap[0]:               # i.e., x > current max in heap
+                heapq.heapreplace(heap, -x)
+        return sorted(-v for v in heap)
+  tests: |
+    def test_top_3_from_list():
+        assert top_k_largest([7, 2, 9, 1, 5, 3, 8, 4, 6], 3) == [7, 8, 9]
+    def test_top_1_from_list():
+        assert top_k_largest([3, 1, 4, 1, 5, 9, 2, 6], 1) == [9]
+    def test_k_equals_length():
+        assert top_k_largest([4, 2, 3, 1], 4) == [1, 2, 3, 4]
+    def test_empty():
+        assert top_k_largest([], 3) == []
+    def test_k_larger_than_input():
+        assert top_k_largest([3, 1, 2], 5) == [1, 2, 3]
+  explanation: "The bug: the starter uses a max-heap (negation on push), which keeps the k *smallest* items (because the max-heap's root is the largest of the heap, and we only evict when the new item is smaller than the root). The correct approach is a min-heap: the root is the smallest of the current top-k — exactly the threshold a new item must beat to enter the top-k. Fix: remove the negation entirely and compare `x > heap[0]` to decide whether to evict. Rewrite: `heapq.heappush(heap, x)` and `elif x > heap[0]: heapq.heapreplace(heap, x)`, then `return sorted(heap)`. Or just `return heapq.nlargest(k, items)[::-1]` and rename the return to match — the stdlib already implements exactly this pattern."
+  section: "4-top-k-streaming"
+  sectionTitle: "Top-K over a stream"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Scheduler` is supposed to pop tasks in priority order with FIFO tie-breaking. The second push crashes with `TypeError: '<' not supported between instances of 'Task' and 'Task'`. Fix it."
+  starter: |
+    import heapq
+
+    class Task:
+        def __init__(self, name):
+            self.name = name
+
+    class Scheduler:
+        def __init__(self):
+            self._heap = []
+
+        def push(self, priority, task):
+            heapq.heappush(self._heap, (priority, task))
+
+        def pop(self):
+            return heapq.heappop(self._heap)
+  tests: |
+    def test_pops_in_priority_order():
+        s = Scheduler()
+        s.push(3, Task("c"))
+        s.push(1, Task("a"))
+        s.push(2, Task("b"))
+        _, t1 = s.pop()
+        _, t2 = s.pop()
+        _, t3 = s.pop()
+        assert (t1.name, t2.name, t3.name) == ("a", "b", "c")
+    def test_ties_fifo():
+        s = Scheduler()
+        s.push(1, Task("first"))
+        s.push(1, Task("second"))
+        s.push(1, Task("third"))
+        names = [s.pop()[1].name for _ in range(3)]
+        assert names == ["first", "second", "third"]
+    def test_two_ties_at_same_priority_do_not_crash():
+        s = Scheduler()
+        s.push(5, Task("x"))
+        s.push(5, Task("y"))   # this crashes in the starter
+        assert s.pop()[1].name == "x"
+        assert s.pop()[1].name == "y"
+  explanation: "When two pushed tuples tie on priority, `heapq` falls through to compare the second tuple elements — here, two `Task` instances with no `__lt__`. The standard fix is a monotonic counter between priority and payload so ties are always broken by the counter before the payload is reached. Pattern: `import itertools` at the top, add `self._counter = itertools.count()` in `__init__`, and push `(priority, next(self._counter), task)` tuples. Update `pop` to strip the counter or return `(priority, task)` (discarding the middle element). Bonus: the counter is strictly increasing, so equal priorities naturally break FIFO (earlier push has smaller counter, pops first)."
+  section: "3-priority-queue-pattern"
+  sectionTitle: "Priority queue pattern"
+
+- id: q21
+  type: fix-bug
+  prompt: "`RunningMedian.add` forgets to rebalance after inserting into the lower half. For a long run of ascending inputs, everything piles into `lower` and the median is wrong. Fix it so the two heaps stay balanced (sizes differ by at most 1)."
+  starter: |
+    import heapq
+
+    class RunningMedian:
+        def __init__(self):
+            self.lower = []   # max-heap via negation
+            self.upper = []   # min-heap
+
+        def add(self, x):
+            if not self.lower or x <= -self.lower[0]:
+                heapq.heappush(self.lower, -x)
+            else:
+                heapq.heappush(self.upper, x)
+            # BUG: no rebalance step here
+
+        def median(self):
+            if len(self.lower) > len(self.upper):
+                return -self.lower[0]
+            return (-self.lower[0] + self.upper[0]) / 2
+  tests: |
+    def test_median_one_element():
+        m = RunningMedian()
+        m.add(5)
+        assert m.median() == 5
+    def test_median_two_elements():
+        m = RunningMedian()
+        m.add(5)
+        m.add(10)
+        assert m.median() == 7.5
+    def test_median_odd_count():
+        m = RunningMedian()
+        for x in [5, 2, 8, 3, 1]:
+            m.add(x)
+        assert m.median() == 3
+    def test_median_even_count():
+        m = RunningMedian()
+        for x in [5, 2, 8, 3]:
+            m.add(x)
+        assert m.median() == 4.0
+    def test_median_ascending_stream():
+        m = RunningMedian()
+        for x in [1, 2, 3, 4, 5]:
+            m.add(x)
+        assert m.median() == 3
+    def test_median_descending_stream():
+        m = RunningMedian()
+        for x in [5, 4, 3, 2, 1]:
+            m.add(x)
+        assert m.median() == 3
+  explanation: "After routing the new element to one heap, you must check whether the sizes are out of balance by more than 1, and if so, move the root of the over-full heap to the other. Add this at the end of `add`: `if len(self.lower) > len(self.upper) + 1: heapq.heappush(self.upper, -heapq.heappop(self.lower))` (move lower's max to upper), and `elif len(self.upper) > len(self.lower): heapq.heappush(self.lower, -heapq.heappop(self.upper))` (move upper's min to lower, negated). The asymmetric thresholds (`+1` vs. no `+1`) keep `lower` as the 'bigger by 1' heap for odd counts, which matches what `median` expects."
+  section: "5-median-maintenance"
+  sectionTitle: "Median maintenance"
+
+- id: q22
+  type: fix-bug
+  prompt: "`LazyPQ` is a priority queue with `cancel(item)` implemented via lazy invalidation — cancelled items are marked in a set, and `pop` skips them. The bug: `pop` returns `None` when the heap still has valid items behind a run of cancelled ones, because the loop only does one skip. Fix it."
+  starter: |
+    import heapq
+
+    class LazyPQ:
+        def __init__(self):
+            self._heap = []
+            self._cancelled = set()
+
+        def push(self, priority, item):
+            heapq.heappush(self._heap, (priority, item))
+
+        def cancel(self, item):
+            self._cancelled.add(item)
+
+        def pop(self):
+            if not self._heap:
+                return None
+            priority, item = heapq.heappop(self._heap)
+            if item in self._cancelled:
+                self._cancelled.discard(item)
+                return None   # BUG: should keep looking
+            return (priority, item)
+  tests: |
+    def test_pop_returns_item_without_cancellation():
+        pq = LazyPQ()
+        pq.push(1, "a")
+        assert pq.pop() == (1, "a")
+    def test_pop_skips_single_cancelled():
+        pq = LazyPQ()
+        pq.push(1, "a")
+        pq.push(2, "b")
+        pq.cancel("a")
+        assert pq.pop() == (2, "b")
+    def test_pop_skips_multiple_cancelled():
+        pq = LazyPQ()
+        pq.push(1, "a")
+        pq.push(2, "b")
+        pq.push(3, "c")
+        pq.cancel("a")
+        pq.cancel("b")
+        assert pq.pop() == (3, "c")
+    def test_pop_returns_none_when_all_cancelled():
+        pq = LazyPQ()
+        pq.push(1, "a")
+        pq.push(2, "b")
+        pq.cancel("a")
+        pq.cancel("b")
+        assert pq.pop() is None
+    def test_pop_returns_none_when_empty():
+        pq = LazyPQ()
+        assert pq.pop() is None
+  explanation: "Lazy invalidation needs a loop: after popping a cancelled entry, you have to keep popping until you find a valid one, or the heap empties. Replace the `if` with a `while`: `while self._heap: priority, item = heapq.heappop(self._heap); if item in self._cancelled: self._cancelled.discard(item); continue; return (priority, item)`. After the loop, `return None` for the 'all cancelled / heap empty' case. The starter's `if` only handles one skip, so a run of cancelled entries at the top of the heap makes `pop` wrongly return `None` even when valid items remain."
+  section: "3-priority-queue-pattern"
+  sectionTitle: "Priority queue pattern"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `TopScores.add_and_get_top` to use a persistent min-heap of size k (maintained across calls), rather than re-sorting the full list of all scores each time. All tests must continue to pass. Memory should stay O(k), not O(n)."
+  starter: |
+    class TopScores:
+        def __init__(self, k):
+            self.k = k
+            self._all = []   # stores every score ever added
+
+        def add_and_get_top(self, score):
+            """Add a score and return the current top-k in descending order."""
+            self._all.append(score)
+            return sorted(self._all, reverse=True)[:self.k]
+  tests: |
+    def test_fewer_than_k_scores():
+        t = TopScores(3)
+        assert t.add_and_get_top(10) == [10]
+        assert t.add_and_get_top(20) == [20, 10]
+    def test_exactly_k_scores():
+        t = TopScores(3)
+        t.add_and_get_top(10)
+        t.add_and_get_top(20)
+        assert t.add_and_get_top(30) == [30, 20, 10]
+    def test_more_than_k_scores_small_displaces():
+        t = TopScores(3)
+        for s in [10, 20, 30, 5]:
+            result = t.add_and_get_top(s)
+        assert result == [30, 20, 10]   # 5 did NOT displace anything
+    def test_more_than_k_scores_large_displaces():
+        t = TopScores(3)
+        for s in [10, 20, 30, 40]:
+            result = t.add_and_get_top(s)
+        assert result == [40, 30, 20]   # 10 got evicted
+    def test_k_equals_1():
+        t = TopScores(1)
+        t.add_and_get_top(5)
+        assert t.add_and_get_top(3) == [5]
+        assert t.add_and_get_top(10) == [10]
+  explanation: "The starter stores every score ever seen (O(n) memory) and re-sorts on every call (O(n log n) per call). The streaming top-K pattern uses a persistent min-heap of size k: push while the heap is smaller than k; once full, compare new items to `heap[0]` and `heapreplace` if the new one is larger. Replace `self._all` with `self._heap = []`. In `add_and_get_top`: `import heapq` and `if len(self._heap) < self.k: heapq.heappush(self._heap, score); elif score > self._heap[0]: heapq.heapreplace(self._heap, score)`. Return `sorted(self._heap, reverse=True)` — the heap is not sorted internally but the k items it holds are the correct set. Memory is now O(k), and per-call work is O(log k) for the heap op plus O(k log k) for the return-sort."
+  section: "4-top-k-streaming"
+  sectionTitle: "Top-K over a stream"
+
+- id: q24
+  type: refactor
+  prompt: "`build_heap_slowly` turns an iterable into a min-heap by repeatedly pushing. That's O(n log n). Refactor it to O(n) using `heapify`. All tests must continue to pass."
+  starter: |
+    import heapq
+
+    def build_heap_slowly(items):
+        """Turn items into a min-heap. Currently O(n log n) — should be O(n)."""
+        h = []
+        for x in items:
+            heapq.heappush(h, x)
+        return h
+  tests: |
+    def test_min_at_root():
+        h = build_heap_slowly([7, 2, 9, 1, 5])
+        assert h[0] == 1
+    def test_full_heap_is_valid():
+        # A valid min-heap: every parent <= its children.
+        h = build_heap_slowly([7, 2, 9, 1, 5, 3, 8, 4, 6])
+        n = len(h)
+        for i in range(n):
+            left = 2 * i + 1
+            right = 2 * i + 2
+            if left < n:
+                assert h[i] <= h[left]
+            if right < n:
+                assert h[i] <= h[right]
+    def test_heapsort_via_pops():
+        h = build_heap_slowly([7, 2, 9, 1, 5])
+        out = []
+        while h:
+            out.append(heapq.heappop(h))
+        assert out == [1, 2, 5, 7, 9]
+    def test_empty_input():
+        assert build_heap_slowly([]) == []
+    def test_accepts_iterator():
+        h = build_heap_slowly(iter([3, 1, 2]))
+        assert h[0] == 1
+  explanation: "`heapify` runs in O(n), not O(n log n), because it sifts down from every internal node bottom-up and most nodes have shallow subtrees. Rewrite as: `h = list(items); heapq.heapify(h); return h`. The `list()` call materialises the iterable (so iterators also work — see `test_accepts_iterator`), and `heapify` reorders in place. The rule of thumb: if you already have your items collected and want a heap, always prefer `heapify` over a push-loop. The only time a push-loop is correct is when items arrive one at a time and you need the heap valid between arrivals."
+  section: "2-heapq-api"
+  sectionTitle: "heapq API"
+
+- id: q25
+  type: short-answer
+  question: "`heapq` does not support `decrease_key` (updating an item's priority in place). Explain why implementing it is awkward, and describe the 'lazy invalidation' workaround used in practice."
+  reference: "Implementing decrease_key on a `heapq` heap is awkward for two reasons. First, finding an item in the heap is O(n): the heap is not sorted and there is no secondary index, so locating a specific payload requires a linear scan. Second, even after you find the item's index, updating its priority may violate the heap invariant either upward (if the priority dropped) or downward (if it rose), and you have to sift the right direction — not hard, but requires the item's position, which you paid O(n) to find. Together, this makes decrease_key O(n) per call. The lazy-invalidation workaround sidesteps the whole problem: don't update in place. Instead, push a new entry with the updated priority and keep a side set (or dict) marking the old entry as cancelled / stale. When popping, check whether the popped entry is stale and, if so, discard it and pop the next one — loop until you find a live entry or the heap is empty. This keeps push, cancel, and pop at O(log n) amortised (each entry is popped at most once, whether it's live or stale) in exchange for some wasted heap space until stale entries bubble to the top. This is what Dijkstra's algorithm implementations typically do in production Python, and it's what the capstone uses for event cancellation."
+  explanation: "Key points the answer should hit: (1) finding an item in the heap is O(n) because the heap is not indexed; (2) even after finding it, restoring the invariant requires a sift in the correct direction; (3) the lazy-invalidation idiom — push a fresh entry, mark the old one as cancelled in a side data structure, skip cancelled entries on pop — turns the problem into O(log n) per operation at the cost of transient memory overhead from stale entries. A partial answer that only says 'it's hard' without mentioning the lazy-invalidation fix is incomplete."
+  section: "3-priority-queue-pattern"
+  sectionTitle: "Priority queue pattern"

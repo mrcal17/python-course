@@ -1,0 +1,91 @@
+---
+kind: section
+title: "einops reduce"
+order: 4
+moduleSlug: "45-einsum-einops"
+---
+
+`einops.reduce` is `rearrange` plus a reduction. You specify an input pattern, an output pattern, and a reduction name — `"mean"`, `"sum"`, `"min"`, `"max"`, or `"prod"`. Any axis that appears on the input side but not the output side is reduced over.
+
+```python
+>>> import torch
+>>> from einops import reduce
+>>> x = torch.randn(4, 3, 32, 32)   # (B, C, H, W)
+>>> gap = reduce(x, "b c h w -> b c", "mean")
+>>> gap.shape
+torch.Size([4, 3])
+```
+
+That's **global average pooling** — a spatial average over `H` and `W`. The pattern `"b c h w -> b c"` says "drop `h` and `w`"; the reduction `"mean"` says "replace the drop with a mean." The axes that disappeared are the ones being averaged.
+
+Compare with the non-einops form: `x.mean(dim=(2, 3))`. Correct and compact, but you have to mentally map "dim 2 and 3" back to "the spatial axes." In einops, the spatial axes are named `h` and `w`, and you can see directly that they're the ones going away.
+
+### Other reductions
+
+The reduction string picks the operator. All of these are fused per-axis operations.
+
+```python
+>>> reduce(x, "b c h w -> b c", "max").shape
+torch.Size([4, 3])
+>>> reduce(x, "b c h w -> b c", "min").shape
+torch.Size([4, 3])
+>>> reduce(x, "b c h w -> b c", "sum").shape
+torch.Size([4, 3])
+>>> reduce(x, "b c h w -> b c", "prod").shape
+torch.Size([4, 3])
+```
+
+`"max"` over `(H, W)` is global max-pool, `"sum"` is an unnormalized pool, `"min"` and `"prod"` are less common but available when you need them.
+
+### Pooling over a block: split-then-reduce
+
+Here's a trick that reads beautifully. If you want 2x2 max-pooling — the standard "cut each spatial dim into blocks of 2 and take the max of each block" — you can split the axes first and reduce over the within-block positions.
+
+```python
+>>> x = torch.randn(4, 3, 32, 32)
+>>> pooled = reduce(x, "b c (h h2) (w w2) -> b c h w", "max", h2=2, w2=2)
+>>> pooled.shape
+torch.Size([4, 3, 16, 16])
+```
+
+Read that pattern. The left side says "the `h` axis is really `h * h2` internally, same for `w`." The right side says "keep `b`, `c`, `h`, `w` but drop `h2` and `w2`." The reduction is `max`. So we split `H` into `(H/2) * 2`, split `W` similarly, then reduce (max) over the inner 2s. That *is* 2x2 max-pooling, written as one function call with the block structure made visible.
+
+The PyTorch equivalent is `F.max_pool2d(x, 2)`, which is shorter but hides the "split then reduce" mental model. For custom pooling patterns — say, "pool over 4-element windows in the time dimension only," or "pool over channel groups" — the split-then-reduce form is how you build them, and `F.max_pool2d` won't help you.
+
+### Reducing along one axis
+
+If you just want to reduce over one named axis and keep the rest, drop that name from the output pattern.
+
+```python
+>>> x = torch.randn(4, 10, 64)   # (B, T, D)
+>>> seq_mean = reduce(x, "b t d -> b d", "mean")
+>>> seq_mean.shape
+torch.Size([4, 64])
+```
+
+That's time-averaging: "drop `t`, keep `b` and `d`, take a mean." Same as `x.mean(dim=1)` but named.
+
+### Multiple reductions at once
+
+Nothing says you can only drop one axis.
+
+```python
+>>> total = reduce(x, "b t d -> b", "sum")
+>>> total.shape
+torch.Size([4])
+```
+
+Drops `t` and `d`, keeps `b`, sums over everything else. The order in which the reductions happen is an implementation detail — for the listed reductions (`sum`, `mean`, `min`, `max`, `prod`) the result is associative and commutative, so any order gives the same answer.
+
+### Why `reduce` and not just `rearrange`?
+
+`rearrange` preserves every element — it just moves them around. `reduce` throws information away, and you have to say which reduction to apply. Keeping them as separate functions means the pattern strings can be interpreted unambiguously: if any axis is missing from the output, `rearrange` errors (it refuses to drop data silently); `reduce` requires the reduction name. This is one of those "the API refuses to do the wrong thing by default" decisions that pays off constantly.
+
+> **Note:** The reduction names are all lowercase strings: `"mean"`, `"sum"`, `"max"`, `"min"`, `"prod"`. Typing `"MEAN"` or `mean` (without quotes, as a bare name) will error. `einops` uses strings for the reduction name so the operation is a pure piece of data — the same pattern plus reduction can be passed around, logged, or constructed at runtime.
+
+<details>
+<summary>Click to expand: `keepdim` behavior</summary>
+
+Unlike `torch.Tensor.mean(dim=..., keepdim=True)`, `einops.reduce` does not have a `keepdim` flag. If you want the reduced axis preserved as size 1, ask for it in the output pattern: `reduce(x, "b c h w -> b c 1 1", "mean")`. The `1`s are explicit size-1 axes. This is stricter than `keepdim` — you have to write the shape — and it's easier to read, because the output shape is on the page.
+
+</details>

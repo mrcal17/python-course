@@ -1,0 +1,57 @@
+---
+kind: section
+title: "Classes as decorators"
+order: 6
+moduleSlug: "08-decorators"
+---
+
+So far every decorator we've written has been a function returning a nested function. That's idiomatic for simple cases, but it's not the only shape. A decorator is anything callable that takes a callable and returns a callable — and a *class* is callable. Instantiating it calls `__init__`, and if you want the instance itself to be callable too, define `__call__`.
+
+Here's a class-based version of the call-counter decorator:
+
+```python
+import functools
+
+class CallCounter:
+    def __init__(self, func):
+        functools.update_wrapper(self, func)
+        self.func = func
+        self.count = 0
+
+    def __call__(self, *args, **kwargs):
+        self.count += 1
+        return self.func(*args, **kwargs)
+```
+
+```python
+@CallCounter
+def greet(name):
+    return f"hello, {name}"
+```
+
+`@CallCounter` applied to `greet` evaluates `CallCounter(greet)`. That instantiation goes through `__init__`, which stores the wrapped function and initializes a counter. The result — the `CallCounter` *instance* — is then bound to the name `greet`. When someone later calls `greet("world")`, Python sees that `greet` is an instance, looks up `__call__`, and invokes it.
+
+```python
+>>> greet("world")
+'hello, world'
+>>> greet("again")
+'hello, again'
+>>> greet.count
+2
+```
+
+Note the use of `functools.update_wrapper(self, func)` — the non-decorator form of `functools.wraps`, appropriate here because we're copying `func`'s metadata onto a class instance inside `__init__`, not onto a nested function with a decorator.
+
+**When is this worth doing?** Class-based decorators pay for themselves when the decorator has nontrivial *state* or *behavior of its own*.
+
+- **State.** A counter, a cache, a bucket of recorded calls, a rate-limit token — anything you'd want to keep on the decorator and inspect later. You *can* do this with a function decorator using attributes on the wrapper (`wrapper.count = 0`), but a class gives you a proper namespace with methods and type-checkable attributes.
+- **Methods.** If you want callers to interact with the decorator — `greet.reset()`, `greet.stats()`, `greet.paused = True` — writing them as methods on a class is more natural than attaching functions to an attribute.
+- **Configurability after construction.** The instance sticks around; you can mutate its settings. `greet.verbose = True` is a lot easier than rebuilding the closure.
+
+A common variant: a class that's *both* callable and supports access as a context manager, so `with timed:` or `@timed` both work. That's a class-based decorator plus `__enter__`/`__exit__`, which is harder to do with a plain function.
+
+**The trade-offs.** For simple one-shot decorators, the class form is heavier than the function form. Three extra lines (`class X:`, `def __init__`, `def __call__`) buy you nothing if you don't need state. For decorators that take arguments, the class form has a subtle shift: you'd typically make `__init__` accept the arguments, and then write a separate method (or `__call__`) that takes the function — or alternatively make `__call__` recursive, where the first call takes the function and returns `self`, and later calls are the actual wrapped invocations. Either works; neither is as immediately obvious as the three-nested-functions pattern.
+
+There's also a sharper issue: **class-based decorators applied to methods lose `self` binding**. A plain function decorator returns a function; when the user's class puts the decorated method on itself, Python's descriptor protocol makes `self` work automatically. A class-based decorator returns an *instance*, and instances are not descriptors by default — so `self` isn't bound. The fix is to implement `__get__` on the decorator class to make it a descriptor, which is a rabbit hole. For decorators you expect to apply to methods, the function form is safer.
+
+> **Rule of thumb:** start with a function decorator. If you find yourself attaching several attributes to the wrapper, or wanting methods on it, promote it to a class. The capstone's `@timed` is a good example of a decorator that benefits from collecting stats — which is why the task asks you to expose `timed.stats[func_name]` on the *decorator itself*.

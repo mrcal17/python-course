@@ -1,0 +1,53 @@
+---
+kind: section
+title: "Classes are objects"
+order: 1
+moduleSlug: "32-metaclasses"
+---
+
+Here's the one sentence that makes metaclasses click: **a class is itself an object, and every object has a type.** The type of an instance is its class. The type of a class is its *metaclass*.
+
+```python
+>>> class Point:
+...     pass
+...
+>>> p = Point()
+>>> type(p)
+<class '__main__.Point'>
+>>> type(Point)
+<class 'type'>
+```
+
+`type(p)` is `Point` — unsurprising; `p` is a `Point` instance. The second line is the one to stare at. `Point` is a class, and `type(Point)` is `type` — a built-in class whose instances are classes. `Point` wasn't just defined by the `class` statement; it was *constructed*, and the thing that constructed it is `type`.
+
+You can construct a class without using `class` syntax at all. The `type` built-in, when called with three arguments, builds a class directly:
+
+```python
+>>> Point = type("Point", (object,), {"x": 0, "y": 0})
+>>> Point
+<class '__main__.Point'>
+>>> Point.x
+0
+>>> p = Point()
+>>> p.x
+0
+```
+
+Three arguments: the class **name** (a string), the **bases** (a tuple of parent classes), and the **namespace** (a dict of the class body — attributes, methods, class variables). The result is indistinguishable from a class declared with `class Point: ...` and `x = 0; y = 0` in its body. That equivalence is the whole point: `class` syntax is a readable wrapper around a `type()` call.
+
+This is why `isinstance(Point, type)` is `True`:
+
+```python
+>>> isinstance(Point, type)
+True
+>>> isinstance(p, Point)
+True
+>>> isinstance(Point, object)
+True
+```
+
+`Point` is an instance of `type`. `p` is an instance of `Point`. And because everything in Python inherits from `object`, `Point` is also an instance of `object` — classes are ordinary objects. They have attributes, you can assign them to variables, pass them around, store them in lists, hand them to functions. `type` is the class whose instances happen to also *be* classes, i.e. things that can be instantiated themselves.
+
+> **Note:** `type` has two unrelated jobs. `type(x)` with one argument is a *query* — it returns the class of `x`. `type(name, bases, namespace)` with three arguments is a *constructor* — it builds a new class. Same name, same callable, two modes distinguished by arity. The constructor form is what we care about for metaclasses.
+
+That's the whole setup. Classes are objects, their type is `type`, and `class Foo: ...` is sugar for a `type()` call. Once you've accepted that, a metaclass is just "a class other than `type` that you use as the type of your class."

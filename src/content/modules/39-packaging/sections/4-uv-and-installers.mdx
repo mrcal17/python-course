@@ -1,0 +1,52 @@
+---
+kind: section
+title: "uv (and pip)"
+order: 4
+moduleSlug: "39-packaging"
+---
+
+`pip` has been Python's default installer for over a decade. It reads `pyproject.toml` (and the older `requirements.txt`), resolves dependencies, and downloads/installs wheels into your current environment. It's written in Python, it ships with Python, and it works. If you only know one installer, know `pip`.
+
+The problem with `pip` is speed. Resolving a non-trivial dependency graph — fifty packages, each with multiple version-constrained dependencies — can take `pip` tens of seconds. Backtracking through incompatible version combinations can make it take minutes. For interactive use that's annoying; for CI pipelines that install fresh on every run, it's costly. The community's answer is `uv`: a Rust-based installer and resolver from Astral, designed as a near-drop-in replacement for `pip` that is dramatically faster.
+
+`uv pip install` is the command you'll use most often. It accepts the same arguments as `pip install`, reads the same `pyproject.toml`, writes to the same `site-packages`, and produces an installation that's indistinguishable from one `pip` would have produced. The difference is you get it in seconds instead of tens of seconds.
+
+```bash
+uv pip install requests            # same as pip install requests
+uv pip install -e .                # editable install, same semantics as pip
+uv pip install -e ".[dev]"         # install with the dev extra
+uv pip install -r requirements.txt # install from a requirements file
+```
+
+Beyond the `pip`-compatible surface, `uv` adds a project-level workflow that's closer to `poetry` or `cargo`:
+
+```bash
+uv venv                # create .venv/ with the right Python
+uv sync                # install everything pyproject.toml specifies, into .venv
+uv run pytest          # run a command inside the venv without activating it
+uv lock                # update the lockfile (uv.lock)
+uv add requests        # add requests to pyproject.toml and install it
+uv remove requests     # the reverse
+```
+
+`uv sync` reads `pyproject.toml` and `uv.lock`, creates a `.venv` if it doesn't exist, and installs exactly the versions in the lockfile. `uv run` is especially nice: it finds the project's venv and runs a command inside it, so you don't have to remember to `activate` first. For an application, the typical workflow is: `uv sync` once on checkout, then `uv run python script.py` or `uv run pytest` for everything after. No activation, no deactivation, no "oh wait I'm in the wrong environment" bugs.
+
+**Why does speed matter?** Two reasons beyond "faster is nicer." First, CI pipelines often install dependencies on every run — faster installs mean faster feedback, which means more frequent CI, which means catching bugs sooner. Second, `uv` resolves aggressively in parallel, which means it can consider large dependency graphs in one shot instead of backtracking serially. This produces cleaner error messages when your constraints are genuinely unsatisfiable, and finds solutions faster when they exist.
+
+**Why does the lockfile matter?** A lockfile records the exact version of every package in your dependency tree — not just your direct dependencies, but their dependencies too (the *transitive* graph). Without a lockfile, `pip install -r requirements.txt` might install different versions today than yesterday, because a transitive dependency quietly released a new version. With a lockfile, everyone on your team installs the same versions, your CI installs the same versions, and production installs the same versions. `uv.lock` is `uv`'s format; `pip` doesn't have a native lockfile format (though PEP 751 is standardizing one), and before `uv`/`poetry`, projects often generated a manual "pinned" `requirements.txt` with `pip freeze` to approximate the same guarantee.
+
+> **Note:** `uv` is aggressively adopted as of 2025, but `pip` still ships with Python and is still the reference implementation of every PEP. If you're new and doing anything non-trivial, `uv` is the better default today. If you're collaborating with people who use `pip`, you can interoperate — both tools read `pyproject.toml`, and `uv`'s lockfile doesn't interfere with `pip` users who don't consult it. The two are not mutually exclusive; `uv` is a faster installer that adds a project workflow on top.
+
+<details>
+<summary>Click to expand: what about poetry, pdm, pipenv, hatch?</summary>
+
+Each of these is a "project workflow" tool that competes in roughly the same niche as `uv`'s project commands. They all predate `uv` and were motivated by the same gap pip left — reproducible dependency management with lockfiles and a project-oriented CLI.
+
+- **`poetry`** was the most popular until recently. Its own `pyproject.toml` format used the `[tool.poetry]` table, pre-PEP-621; current versions support PEP 621 metadata. Dependency resolution is slower than `uv`'s.
+- **`pdm`** is a close cousin of poetry with a cleaner plugin system and first-class PEP 621 support.
+- **`pipenv`** is older; it uses `Pipfile` instead of `pyproject.toml` and is no longer the active recommendation even from its own maintainers.
+- **`hatch`** is the project tool from the same project as `hatchling` (the build backend). It's solid, especially for library authors.
+
+The ecosystem is consolidating around `uv` in 2025–2026 for two reasons: it's much faster, and it subsumes the roles of `pip`, `venv`, `pyenv`, `pipx`, and a lockfile tool into one binary. If you're picking one today, pick `uv`. If you're contributing to a project that uses `poetry` or `pdm`, use what the project uses; these tools do largely the same things.
+
+</details>

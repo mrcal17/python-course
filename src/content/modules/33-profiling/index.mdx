@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Profiling Python"
+order: 33
+---
+
+Here is an unpopular but reliable rule: the most dependable way to write fast code is to write it first, then profile it. Not the other way around. Programmers are famously bad at guessing where their programs spend time — you will be wrong about the hot spot in your own code more often than you'd like to admit, and the hours you sink into "this loop feels slow, let me rewrite it" tend to be hours spent optimizing code that did not matter. The fix is to stop guessing. Run the code under a profiler, read where it actually spent its cycles, and fix *that*.
+
+Python gives you a surprisingly good toolkit for this, most of it in the standard library. `timeit` is for microbenchmarks — "is `x in set` really faster than `x in list` at size 1000?" `cProfile` is the workhorse: it instruments every function call and tells you which ones ate your wall clock. `tracemalloc` tracks memory allocations so you can find the leak or the high-water mark. And around those, a growing third-party ecosystem — `line_profiler` for per-line timing, `py-spy` for sampling profilers you can attach to a live process, `memray` for continuous memory recording — covers the cases the stdlib does not. You don't need all of them. You need to know which one answers the question you actually have.
+
+That last part is the skill. Each tool is designed around a different question. "How long does this function take on average?" is a `timeit` question. "Which function is the bottleneck in this whole program?" is a `cProfile` question. "Which *line* of that bottleneck function is the problem?" is a `line_profiler` question. "Why is my server's memory creeping up over hours?" is a `tracemalloc`/`memray` question. "What is my long-running Python process doing *right now*, in production, without restarting it?" is a `py-spy` question. Pick the wrong tool and you get misleading answers fast — the classic is using `time.time()` on a function that runs in 50 microseconds and concluding that clock jitter is a real effect.
+
+This module walks through those tools, their overlaps and their gotchas, and closes with the methodology that makes all of them useful: set a target, measure a baseline, change one thing, re-measure. The capstone gives you a deliberately-slow program with several distinct bottlenecks to find and fix.
+
+Use the table of contents below to work through each section.

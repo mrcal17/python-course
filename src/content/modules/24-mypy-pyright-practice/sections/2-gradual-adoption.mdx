@@ -1,0 +1,86 @@
+---
+kind: section
+title: "Gradual adoption"
+order: 2
+moduleSlug: "24-mypy-pyright-practice"
+---
+
+Nobody bolts a strict type checker onto a large untyped codebase and gets a clean run on day one. Both mypy and pyright were designed with gradual typing in mind — the entire point of the exercise — and the workflow that actually works is to start loose and dial up over weeks or months.
+
+### The two-speed strategy
+
+The pattern that works in practice:
+
+- **New code runs under strict mode.** Every new module added to the project must pass `mypy --strict` (or pyright's `strict` mode). Enforced in CI.
+- **Old code runs under lax mode.** Existing modules get a looser config that lets them compile without annotations, with per-file carve-outs for the worst offenders.
+
+The config looks like this:
+
+```toml
+[tool.mypy]
+python_version = "3.12"
+strict = true                # the default bar
+
+[[tool.mypy.overrides]]
+module = ["legacy.scraper", "legacy.db.*"]
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+check_untyped_defs = false
+```
+
+Every override is a loan from future-you. The goal is that the list shrinks over time, module by module, until it's empty and you can delete the block.
+
+### Dialing strictness up one flag at a time
+
+`--strict` is the union of many smaller flags. If the jump from "no checking" to "full strict" is too sharp, turn flags on one at a time in this rough order of return-on-pain:
+
+1. `disallow_untyped_defs` — every function must have annotations. Biggest single win; forces the rest of the work to happen.
+2. `no_implicit_optional` — `def f(x: int = None)` no longer silently means `Optional[int]`. Catches real bugs.
+3. `warn_return_any` — returning a value typed `Any` from a function declared to return `T` is now an error.
+4. `warn_unused_ignores` — tells you when a `# type: ignore` is no longer needed (because the underlying code got fixed), so you can delete it.
+5. `strict_equality` — comparing `x == y` where the types are disjoint is an error. Catches `x == None` instead of `x is None`, and `"5" == 5` kinds of bugs.
+
+You can enable each separately:
+
+```toml
+[tool.mypy]
+python_version = "3.12"
+disallow_untyped_defs = true
+no_implicit_optional = true
+# ...rest added over time
+```
+
+Pyright has the equivalent as individual `report*` keys in `pyrightconfig.json`, and its strictness presets (`off` / `basic` / `strict`) bundle them differently.
+
+### `# type: ignore` during adoption
+
+The temporary scaffolding of gradual adoption is liberal use of `# type: ignore`. Every one of these is an IOU you're writing to future maintenance — "I know this is wrong, fix later." The rule is that every ignore gets a specific error code:
+
+```python
+result = untyped_library_call()  # type: ignore[no-any-return]
+```
+
+Not bare `# type: ignore`. Bare ignores silence *all* future errors on that line, including ones unrelated to your original problem. Silencing the wrong error by accident is how bugs hide for years.
+
+> **Warn on unused:** Turn on `warn_unused_ignores` early. It's the self-cleaning mechanism: when you fix the underlying issue, the checker tells you the ignore is no longer needed and you delete it. Without that flag, ignores pile up forever.
+
+### `py.typed` for library packages
+
+If you're writing a library that other projects will import, your annotations are worthless to downstream type checkers unless you tell them the library is typed. The signal is a **`py.typed` marker file** — an empty file named exactly `py.typed` placed at the top of your package:
+
+```
+mypackage/
+    __init__.py
+    py.typed            <- empty marker
+    core.py
+    utils.py
+```
+
+And the `setup.cfg` / `pyproject.toml` has to include it in the package data:
+
+```toml
+[tool.setuptools.package-data]
+mypackage = ["py.typed"]
+```
+
+Without the marker, mypy and pyright treat every symbol from your package as `Any` and ignore your annotations entirely — a surprising number of published packages have this bug. The test is trivial: `pip install` your package in a fresh venv, import it, and check whether the downstream checker sees the types. If it says `Cannot find implementation or library stub`, the marker is missing.

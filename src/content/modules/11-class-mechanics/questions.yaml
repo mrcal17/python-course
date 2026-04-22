@@ -1,0 +1,512 @@
+- id: q01
+  type: mcq
+  question: "What happens when Python executes a `class Foo:` statement?"
+  choices:
+    - "Python immediately allocates space for all future instances of `Foo` and stores their layout."
+    - "Python runs the class body top-to-bottom in a fresh namespace, then hands that namespace to `type` to build a class object."
+    - "Python schedules the class body to be lazily executed the first time `Foo()` is called."
+    - "Python parses the body but does not execute it until an instance is created."
+  answer: 1
+  explanation: "A `class` statement is an executable statement. Python creates a fresh local namespace, runs every line of the body in it (including `def`, assignments, `print`, `for` loops, etc.), and then calls `type(name, bases, namespace)` to produce the class object. This is why any name bound in the body — including loop variables — ends up as a class attribute."
+  section: "1-class-body"
+  sectionTitle: "The class body as code"
+
+- id: q02
+  type: mcq
+  question: "What is `self` in an instance method?"
+  choices:
+    - "A reserved keyword that Python passes automatically; it cannot be renamed."
+    - "The conventional name for the method's first parameter; Python fills it with the instance via the descriptor protocol when you call `instance.method()`."
+    - "A synonym for `this`, interpreted specially by the compiler."
+    - "A reference to the class object, equivalent to `cls`."
+  answer: 1
+  explanation: "`self` is just the conventional name for the first parameter. It is not a keyword. When you write `instance.method()`, Python looks up `method` on the class, finds a function (which is a descriptor), and calls `function.__get__(instance, type(instance))` — the resulting bound method prepends the instance as the first argument. You could name the parameter anything; calling it `self` is the convention everyone follows."
+  section: "2-self-cls"
+  sectionTitle: "self, cls, and bound methods"
+
+- id: q03
+  type: mcq
+  question: "Which of these is the correct order when `Foo(1, 2)` is called?"
+  choices:
+    - "`__init__` allocates the instance, `__new__` initializes it."
+    - "`__new__(cls, 1, 2)` allocates and returns the instance; then `__init__(instance, 1, 2)` initializes it (only if `__new__` returned an instance of `cls`)."
+    - "`__init__` runs first; if it returns a truthy value, `__new__` runs next."
+    - "Only `__init__` runs; `__new__` is a legacy hook that Python ignores for user-defined classes."
+  answer: 1
+  explanation: "Instance creation splits into two steps. `Foo.__new__(Foo, *args, **kwargs)` allocates and returns the instance. If the returned object is an instance of `Foo` (or a subclass), `Foo.__init__(obj, *args, **kwargs)` runs to initialize it. If `__new__` returns something that is not a `Foo` (e.g. a cached singleton of a different type, or `None`), `__init__` is skipped."
+  section: "3-init-vs-new"
+  sectionTitle: "__init__ vs __new__"
+
+- id: q04
+  type: mcq
+  question: "Why is an alternative constructor written as `@classmethod def from_iso(cls, s): return cls(...)` rather than `return Date(...)`?"
+  choices:
+    - "Performance — `cls(...)` is faster than `Date(...)` because it skips a name lookup."
+    - "Style only — the two are functionally identical."
+    - "Subclass compatibility — `cls` is whichever class the classmethod was invoked on, so `SubDate.from_iso(...)` correctly returns a `SubDate` instance."
+    - "Because `Date` is not defined yet inside the class body."
+  answer: 2
+  explanation: "`cls` is bound to the actual class the method was called through, so a subclass inherits the alternative constructor and gets back instances of its own type. Hardcoding the parent class name defeats inheritance. This is why `dict.fromkeys`, `datetime.fromtimestamp`, and `Path.home` are all classmethods."
+  section: "4-classmethod-staticmethod"
+  sectionTitle: "classmethod and staticmethod"
+
+- id: q05
+  type: mcq
+  question: "What does adding `__slots__ = ('x', 'y')` to a class do?"
+  choices:
+    - "It forces `x` and `y` to be read-only after `__init__`."
+    - "It replaces the per-instance `__dict__` with a fixed-layout array of named slots, reducing memory and disallowing attribute names not listed."
+    - "It validates the types of `x` and `y` at assignment time."
+    - "It is purely documentation — the interpreter ignores it."
+  answer: 1
+  explanation: "`__slots__` opts the class out of the per-instance `__dict__`. Instances get a compact array of fixed slots, named by the tuple's entries. Memory drops significantly for small classes, and assigning an attribute not in `__slots__` raises `AttributeError`. It does not make attributes read-only and does not perform type validation."
+  section: "5-slots"
+  sectionTitle: "__slots__"
+
+- id: q06
+  type: mcq
+  question: "Inside `class Counter:`, you write `self.__count = 0`. How is this attribute actually stored?"
+  choices:
+    - "As `__count` — Python stores it verbatim."
+    - "As `_Counter__count` — Python mangles the name by prepending `_ClassName`."
+    - "As `private_count` — Python's privacy mechanism."
+    - "It is not stored at all; double-underscore attributes are compile-time constants."
+  answer: 1
+  explanation: "Any identifier in a class body that starts with two underscores and does not end with two underscores is name-mangled by the compiler. `__count` inside `class Counter` becomes `_Counter__count`. This is a name-collision mechanism for multiple inheritance, not a privacy mechanism — the attribute is still accessible from outside via its mangled name."
+  section: "6-public-private-name-mangling"
+  sectionTitle: "Public, private, and _mangled"
+
+- id: q07
+  type: mcq
+  question: "A class attribute `grades = []` is defined in the class body. Two instances each call `self.grades.append(1)`. What is the state of each instance's `grades`?"
+  choices:
+    - "Each instance has its own `[1]`, because `append` creates an instance attribute on first write."
+    - "Both instances share the same list, which now contains `[1, 1]`."
+    - "The call raises `TypeError` because class attributes cannot be mutated."
+    - "The second `append` overwrites the first; the shared list contains `[1]`."
+  answer: 1
+  explanation: "A class-level mutable attribute is one object, shared by every instance that does not shadow it. `self.grades.append(1)` reads `grades` on the instance, falls through to the class attribute, and mutates the shared list. Both appends land in the same list, so it contains `[1, 1]` and both instances see it. The fix is to move `self.grades = []` into `__init__`."
+  section: "7-class-attrs-vs-instance-attrs"
+  sectionTitle: "Class attributes vs instance attributes"
+
+- id: q08
+  type: mcq
+  question: "Which of the following best describes the difference between `@classmethod` and `@staticmethod`?"
+  choices:
+    - "`@classmethod` receives the class as the first argument (`cls`); `@staticmethod` receives nothing — it is a plain function that happens to live in a class namespace."
+    - "`@classmethod` can be called on the class, `@staticmethod` only on instances."
+    - "`@staticmethod` methods are faster; `@classmethod` methods are slower."
+    - "`@classmethod` is required for alternative constructors; `@staticmethod` is required for utility functions. No other differences exist."
+  answer: 0
+  explanation: "The only runtime difference is what the descriptor protocol binds as the first argument. `@classmethod` binds the class; `@staticmethod` binds nothing. Use `@classmethod` when the method needs to know its class (alternative constructors, subclass-aware factories). Use `@staticmethod` when the function just happens to live in the class for namespacing reasons."
+  section: "4-classmethod-staticmethod"
+  sectionTitle: "classmethod and staticmethod"
+
+- id: q09
+  type: mcq
+  question: "You override `__new__` to implement a singleton. A user calls `MyClass()` twice. What happens to `__init__`?"
+  choices:
+    - "It runs once on the first call and is skipped on the second."
+    - "It runs on every call, re-initializing the cached instance unless you guard against it."
+    - "It never runs, because `__new__` returned an already-initialized object."
+    - "It raises `RuntimeError` when called on the same instance twice."
+  answer: 1
+  explanation: "`__init__` runs every time `MyClass(...)` is called, as long as `__new__` returned an instance of `MyClass` (or a subclass). If `__new__` returned a cached instance, `__init__` will still execute and can overwrite fields that were already set. The fix is to either guard `__init__` with an 'already initialized' check, or perform all setup in `__new__`, or use a sentinel that makes re-initialization idempotent. The capstone handles this explicitly."
+  section: "3-init-vs-new"
+  sectionTitle: "__init__ vs __new__"
+
+- id: q10
+  type: mcq
+  question: "You call `instance.method`. Python returns a bound method. What does that bound method carry?"
+  choices:
+    - "Only the function object; the instance is looked up again at call time."
+    - "Only the instance; the function is re-resolved from the class on each call."
+    - "Both the underlying function and the instance, so calling it prepends the instance as the first argument."
+    - "A copy of the instance's `__dict__` snapshotted at attribute-access time."
+  answer: 2
+  explanation: "A bound method is a small wrapper object holding a reference to both the function (e.g. `Dog.bark`) and the instance (e.g. the specific `Dog`). Calling it is equivalent to calling the function with the instance inserted as the first argument. This is why you can grab `d.bark` once, pass it around, and call it later — the binding is captured at attribute-access time."
+  section: "2-self-cls"
+  sectionTitle: "self, cls, and bound methods"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Foo:
+        x = 1
+        for i in range(3):
+            pass
+        y = i + 10
+
+    print(Foo.x, Foo.y, Foo.i)
+  accepted:
+    - "1 12 2"
+    - "1 12 2\n"
+  explanation: "The class body runs as ordinary code in a fresh namespace. The `for` loop leaves `i = 2` bound in the namespace (the loop does not create a new scope), and `y = i + 10` uses that `i` to compute 12. When the body finishes, every name bound in the namespace — `x`, `i`, and `y` — becomes a class attribute. This is why leaking loop variables is a real concern in class bodies."
+  section: "1-class-body"
+  sectionTitle: "The class body as code"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Thing:
+        items = []
+
+    a = Thing()
+    b = Thing()
+    a.items.append("x")
+    print(b.items)
+    print(a.items is b.items)
+  accepted:
+    - "['x']\nTrue"
+    - "['x']\nTrue\n"
+  explanation: "`items` is a class attribute — one list, shared. `a.items.append('x')` looks up `items` on `a`, finds no instance attribute, falls through to the class, and mutates the shared list. `b.items` resolves to the same list, so `b` sees `['x']`. The identity check confirms it is literally the same object."
+  section: "7-class-attrs-vs-instance-attrs"
+  sectionTitle: "Class attributes vs instance attributes"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Base:
+        def __init__(self):
+            self.__x = "base"
+        def get(self):
+            return self.__x
+
+    class Sub(Base):
+        def __init__(self):
+            super().__init__()
+            self.__x = "sub"
+
+    s = Sub()
+    print(s.get())
+    print(sorted(s.__dict__.keys()))
+  accepted:
+    - "base\n['_Base__x', '_Sub__x']"
+    - "base\n['_Base__x', '_Sub__x']\n"
+  explanation: "Name mangling rewrites `self.__x` at compile time based on the enclosing class. In `Base`, `self.__x` becomes `self._Base__x`. In `Sub`, `self.__x` becomes `self._Sub__x`. So the two classes never collide — each stores to its own mangled name, and `Base.get` (which reads `self._Base__x`) still sees the base value. The instance `__dict__` contains both mangled names."
+  section: "6-public-private-name-mangling"
+  sectionTitle: "Public, private, and _mangled"
+
+- id: q14
+  type: predict-output
+  code: |
+    class C:
+        x = 10
+        def __init__(self):
+            self.y = 20
+
+    a = C()
+    b = C()
+    C.x = 99
+    print(a.x, b.x)
+    a.x = 500
+    print(a.x, b.x, C.x)
+  accepted:
+    - "99 99\n500 99 99"
+    - "99 99\n500 99 99\n"
+  explanation: "Instances look up `x` on the class when they have no instance attribute of that name. Mutating `C.x = 99` is seen by every instance. Then `a.x = 500` creates an instance attribute on `a` that shadows the class attribute for `a` only. `b.x` still falls through to the class and reads 99; `C.x` is untouched."
+  section: "1-class-body"
+  sectionTitle: "The class body as code"
+
+- id: q15
+  type: predict-output
+  code: |
+    class P:
+        __slots__ = ("x", "y")
+        def __init__(self, x, y):
+            self.x = x
+            self.y = y
+
+    p = P(1, 2)
+    print(p.x + p.y)
+    try:
+        p.z = 99
+    except AttributeError as e:
+        print("blocked")
+    try:
+        p.__dict__
+    except AttributeError:
+        print("no __dict__")
+  accepted:
+    - "3\nblocked\nno __dict__"
+    - "3\nblocked\nno __dict__\n"
+  explanation: "With `__slots__`, `p.x` and `p.y` work because they are declared slots. Assigning `p.z` raises `AttributeError` because `z` is not a declared slot. Accessing `p.__dict__` also raises `AttributeError` because `__slots__` replaces the per-instance dict entirely."
+  section: "5-slots"
+  sectionTitle: "__slots__"
+
+- id: q16
+  type: predict-output
+  code: |
+    class Cached:
+        _instance = None
+        def __new__(cls):
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+            return cls._instance
+        def __init__(self):
+            self.counter = getattr(self, "counter", 0) + 1
+
+    a = Cached()
+    b = Cached()
+    print(a is b)
+    print(a.counter)
+  accepted:
+    - "True\n2"
+    - "True\n2\n"
+  explanation: "`__new__` caches the instance, so `a is b` is `True`. But `__init__` runs on *every* `Cached()` call, and the `getattr(self, 'counter', 0) + 1` pattern increments on each call. After two constructions, `counter` is 2. This is the classic 'naive singleton' bug — `__init__` does not know that it is running on an already-initialized instance. The module's capstone handles this pattern correctly."
+  section: "3-init-vs-new"
+  sectionTitle: "__init__ vs __new__"
+
+- id: q17
+  type: predict-output
+  code: |
+    class Greeter:
+        def __init__(self, name):
+            self.name = name
+        def hello(self):
+            return f"hi, {self.name}"
+
+    g = Greeter("ada")
+    fn = g.hello
+    g.name = "grace"
+    print(fn())
+    print(Greeter.hello(g))
+  accepted:
+    - "hi, grace\nhi, grace"
+    - "hi, grace\nhi, grace\n"
+  explanation: "A bound method captures a reference to the instance, not a copy. When `fn()` runs, it accesses `self.name` on the live instance — which was changed to 'grace' after the binding. `Greeter.hello(g)` calls the unbound function directly with `g` as the first argument, producing the same result. Both prints show 'hi, grace'."
+  section: "2-self-cls"
+  sectionTitle: "self, cls, and bound methods"
+
+- id: q18
+  type: predict-output
+  code: |
+    class Parser:
+        @classmethod
+        def from_string(cls, s):
+            return cls(s.upper())
+        def __init__(self, value):
+            self.value = value
+
+    class FancyParser(Parser):
+        pass
+
+    p = FancyParser.from_string("hello")
+    print(type(p).__name__)
+    print(p.value)
+  accepted:
+    - "FancyParser\nHELLO"
+    - "FancyParser\nHELLO\n"
+  explanation: "`from_string` is a classmethod, so `cls` is whichever class it was invoked on — here, `FancyParser`. `cls(s.upper())` calls `FancyParser('HELLO')`, producing a `FancyParser` instance with `value='HELLO'`. This is why alternative constructors should use `cls(...)` rather than hardcoding the parent class name."
+  section: "4-classmethod-staticmethod"
+  sectionTitle: "classmethod and staticmethod"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Team` is supposed to give each instance its own empty `players` list, but the tests show players leaking between teams. Fix the bug."
+  starter: |
+    class Team:
+        players = []
+
+        def __init__(self, name):
+            self.name = name
+
+        def add_player(self, p):
+            self.players.append(p)
+  tests: |
+    def test_two_teams_have_separate_rosters():
+        a = Team("A")
+        b = Team("B")
+        a.add_player("alice")
+        assert a.players == ["alice"]
+        assert b.players == []
+    def test_three_teams_independent():
+        t1 = Team("t1")
+        t2 = Team("t2")
+        t3 = Team("t3")
+        t1.add_player("x")
+        t2.add_player("y")
+        assert t1.players == ["x"]
+        assert t2.players == ["y"]
+        assert t3.players == []
+    def test_new_team_starts_empty():
+        a = Team("A")
+        a.add_player("x")
+        b = Team("B")
+        assert b.players == []
+  explanation: "`players = []` in the class body creates one list shared by every instance. `self.players.append(p)` mutates that shared list, so every team sees everyone's players. The fix is to make `players` an instance attribute: delete the class-level `players = []` and inside `__init__` write `self.players = []`. This creates a fresh list per instance. The same rule applies to any mutable default: lists, dicts, sets belong in `__init__`, not in the class body."
+  section: "7-class-attrs-vs-instance-attrs"
+  sectionTitle: "Class attributes vs instance attributes"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Registry` is supposed to be a singleton — `Registry()` should always return the same object. It is also supposed to preserve any values that were added to it. Both tests fail. Fix it."
+  starter: |
+    class Registry:
+        _instance = None
+
+        def __new__(cls):
+            if cls._instance is None:
+                cls._instance = super().__new__(cls)
+            return cls._instance
+
+        def __init__(self):
+            self.items = []
+
+        def add(self, x):
+            self.items.append(x)
+  tests: |
+    def test_singleton_identity():
+        a = Registry()
+        b = Registry()
+        assert a is b
+    def test_items_preserved_across_calls():
+        a = Registry()
+        a.add("first")
+        b = Registry()
+        assert b.items == ["first"]
+  explanation: "The `__new__` correctly returns the cached instance, so `a is b` holds. The bug is that `__init__` runs on every `Registry()` call, so `self.items = []` resets the list every time you construct a 'new' Registry, wiping out anything previously added. Two idiomatic fixes: (1) guard `__init__` so it only runs once, e.g. `if not hasattr(self, 'items'): self.items = []`; or (2) move the initialization into `__new__` immediately after allocating the instance. Option (1): `def __init__(self):\\n    if not hasattr(self, 'items'):\\n        self.items = []`. This is one of the classic subtleties of mixing `__new__` with `__init__`."
+  section: "3-init-vs-new"
+  sectionTitle: "__init__ vs __new__"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Temperature` has a class method `from_fahrenheit` that subclasses should inherit, but `Kelvin.from_fahrenheit(32)` returns a `Temperature` instead of a `Kelvin`. Fix the bug."
+  starter: |
+    class Temperature:
+        def __init__(self, celsius):
+            self.celsius = celsius
+
+        @classmethod
+        def from_fahrenheit(cls, f):
+            return Temperature((f - 32) * 5 / 9)
+
+
+    class Kelvin(Temperature):
+        pass
+  tests: |
+    def test_base_from_fahrenheit():
+        t = Temperature.from_fahrenheit(32)
+        assert isinstance(t, Temperature)
+        assert t.celsius == 0
+    def test_subclass_from_fahrenheit_returns_subclass():
+        k = Kelvin.from_fahrenheit(32)
+        assert isinstance(k, Kelvin)
+    def test_subclass_still_a_temperature():
+        k = Kelvin.from_fahrenheit(212)
+        assert isinstance(k, Temperature)
+        assert k.celsius == 100
+  explanation: "The classmethod hardcodes `Temperature(...)` instead of using `cls(...)`. When called as `Kelvin.from_fahrenheit(32)`, `cls` is `Kelvin`, but the method ignores it and constructs a `Temperature` anyway — the subclass loses its type. Fix: `return cls((f - 32) * 5 / 9)`. This is the whole point of writing alternative constructors as classmethods — `cls` is the class the user called the method on, and using it lets subclasses inherit the constructor without overriding it."
+  section: "4-classmethod-staticmethod"
+  sectionTitle: "classmethod and staticmethod"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Pixel` uses `__slots__` for memory reasons. The subclass `ColoredPixel` adds a `color` attribute but fails to assign it. Fix the subclass."
+  starter: |
+    class Pixel:
+        __slots__ = ("x", "y")
+
+        def __init__(self, x, y):
+            self.x = x
+            self.y = y
+
+
+    class ColoredPixel(Pixel):
+        __slots__ = ("x", "y", "color")
+
+        def __init__(self, x, y, color):
+            super().__init__(x, y)
+            self.color = color
+  tests: |
+    def test_base_works():
+        p = Pixel(1, 2)
+        assert (p.x, p.y) == (1, 2)
+    def test_subclass_sets_color():
+        cp = ColoredPixel(1, 2, "red")
+        assert (cp.x, cp.y, cp.color) == (1, 2, "red")
+    def test_subclass_cannot_add_random_attr():
+        cp = ColoredPixel(1, 2, "red")
+        ok = False
+        try:
+            cp.size = 5
+        except AttributeError:
+            ok = True
+        assert ok
+  explanation: "The subclass repeats `x` and `y` in its own `__slots__`, which is wrong — it creates *shadow* slots that collide with the parent's slots and break attribute descriptors. The rule is: in subclasses, list only the *new* slot names. Fix: `__slots__ = ('color',)`. The subclass inherits `x` and `y` from `Pixel`'s `__slots__` automatically. With that change, `cp.x`, `cp.y`, and `cp.color` all work, and random attributes like `cp.size` still raise `AttributeError`."
+  section: "5-slots"
+  sectionTitle: "__slots__"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `Date` so that `from_iso` is a proper `@classmethod` that uses `cls` (so subclasses inherit it correctly), and so that `is_weekend` is a `@staticmethod` that takes a date (no instance state). Keep the public API identical from the caller's perspective."
+  starter: |
+    class Date:
+        def __init__(self, year, month, day):
+            self.year = year
+            self.month = month
+            self.day = day
+
+        def from_iso(self, s):
+            y, m, d = s.split("-")
+            return Date(int(y), int(m), int(d))
+
+        def is_weekend(self, weekday):
+            return weekday >= 5
+  tests: |
+    def test_from_iso_basic():
+        d = Date.from_iso("2025-01-15")
+        assert (d.year, d.month, d.day) == (2025, 1, 15)
+    def test_from_iso_subclass():
+        class Fancy(Date):
+            pass
+        f = Fancy.from_iso("2025-01-15")
+        assert isinstance(f, Fancy)
+    def test_is_weekend_true():
+        assert Date.is_weekend(6) is True
+    def test_is_weekend_false():
+        assert Date.is_weekend(2) is False
+  explanation: "Two problems in the starter: `from_iso` is a plain method that takes `self` (so it only works on an instance and hardcodes `Date(...)` — subclasses lose their type), and `is_weekend` takes `self` even though it ignores it. The idiomatic refactor: `from_iso` becomes `@classmethod` taking `cls`, and returns `cls(int(y), int(m), int(d))` so subclasses get their own type back. `is_weekend` becomes `@staticmethod` taking just the weekday, callable as `Date.is_weekend(6)` with no instance needed. This is the classmethod-vs-staticmethod decision in miniature: does it need to know the class (yes, to construct it) or is it pure utility (no `self`, no `cls`)?"
+  section: "4-classmethod-staticmethod"
+  sectionTitle: "classmethod and staticmethod"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `Config` to stop using mutable class-level state for per-instance data, and remove the leaking loop variable from the class body. The public API must be the same."
+  starter: |
+    class Config:
+        overrides = {}
+        for _name in ["debug", "verbose", "trace"]:
+            pass
+
+        def __init__(self, name):
+            self.name = name
+
+        def set(self, key, value):
+            self.overrides[key] = value
+
+        def get(self, key):
+            return self.overrides.get(key)
+  tests: |
+    def test_two_configs_are_independent():
+        a = Config("a")
+        b = Config("b")
+        a.set("debug", True)
+        assert b.get("debug") is None
+    def test_set_and_get_roundtrip():
+        c = Config("c")
+        c.set("x", 1)
+        assert c.get("x") == 1
+    def test_loop_variable_does_not_leak():
+        assert not hasattr(Config, "_name")
+  explanation: "Two bugs from this module. (1) `overrides = {}` is a class-level mutable dict shared across all instances — `a.set(...)` mutates it, `b.get(...)` sees the change. Fix: move `self.overrides = {}` into `__init__`. (2) The `for _name in [...]` loop body is a no-op, but the loop leaks `_name` as a class attribute (`Config._name == 'trace'`). Fix: delete the loop entirely if it is unused, or wrap it so no name is bound in the class namespace. After the refactor, each `Config` has its own `overrides`, and `hasattr(Config, '_name')` is `False`."
+  section: "1-class-body"
+  sectionTitle: "The class body as code"
+
+- id: q25
+  type: short-answer
+  question: "Python has no `private` keyword. Explain the difference between a single-underscore `_name` and a double-underscore `__name` attribute, and why name mangling exists."
+  reference: "`_name` (single leading underscore) is a *convention only* — it signals to human readers 'this is an implementation detail, please do not touch from outside.' The interpreter does nothing with it; the only language-level effect is that `from module import *` skips underscore-prefixed names. `__name` (double leading underscore, without trailing underscores) triggers *name mangling*: the compiler rewrites every occurrence of `self.__name` inside a class body to `self._ClassName__name`. This is not a privacy mechanism — the attribute is still accessible from outside as `obj._ClassName__name`. Its purpose is to prevent *name collisions in multiple inheritance*: a base class can store internal state in `self.__state` without worrying that a subclass will accidentally overwrite it by using the same attribute name, because the two names are mangled differently based on their enclosing class. Use `_single_underscore` for 'please do not touch' conventions, and reserve `__double_underscore` for internal state in base classes specifically designed to be subclassed."
+  explanation: "The answer should hit three points: (1) single-underscore is convention only, no interpreter involvement; (2) double-underscore is compile-time name mangling rewriting `__x` to `_ClassName__x`; (3) the purpose is collision avoidance in inheritance hierarchies, NOT privacy (privacy is a side effect, and a poor one — the mangled name is still accessible). A weak answer says 'single is a hint, double is private' without understanding that neither is actually private."
+  section: "6-public-private-name-mangling"
+  sectionTitle: "Public, private, and _mangled"

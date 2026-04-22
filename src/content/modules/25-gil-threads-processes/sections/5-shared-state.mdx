@@ -1,0 +1,97 @@
+---
+kind: section
+title: "Sharing state between processes"
+order: 5
+moduleSlug: "25-gil-threads-processes"
+---
+
+Once you have multiple processes, they each live in their own address space. You cannot just assign to a global and have the other process see it. Python gives you five ways to move data across the boundary, each with a different cost profile.
+
+**`multiprocessing.Queue`** is the process-safe twin of `queue.Queue`. `put` and `get` work as you'd expect; the implementation uses a pipe underneath and pickles each item on its way across. Good for producer-consumer pipelines between processes.
+
+```python
+import multiprocessing as mp
+
+def worker(jobs, results):
+    for item in iter(jobs.get, None):  # 'None' is the sentinel
+        results.put(item * item)
+
+if __name__ == "__main__":
+    jobs, results = mp.Queue(), mp.Queue()
+    p = mp.Process(target=worker, args=(jobs, results))
+    p.start()
+    for i in range(5):
+        jobs.put(i)
+    jobs.put(None)
+    p.join()
+    while not results.empty():
+        print(results.get())
+```
+
+**`multiprocessing.Pipe`** is a lower-level channel: a pair of connection endpoints returned by `Pipe()`. Each end can `send` and `recv` arbitrary picklable objects. Use this for a dedicated one-to-one channel; use `Queue` for many-to-one or many-to-many.
+
+**`multiprocessing.Value`** and **`multiprocessing.Array`** are shared-memory primitives for single scalars and fixed-size typed arrays. They use a lock internally and are fine for simple counters or small shared buffers.
+
+```python
+import multiprocessing as mp
+
+def bump(counter):
+    for _ in range(100_000):
+        with counter.get_lock():
+            counter.value += 1
+
+if __name__ == "__main__":
+    counter = mp.Value("i", 0)
+    procs = [mp.Process(target=bump, args=(counter,)) for _ in range(4)]
+    for p in procs: p.start()
+    for p in procs: p.join()
+    print(counter.value)  # 400_000
+```
+
+Note the `get_lock()` dance: `Value` has an internal lock you must hold for a read-modify-write to be safe across processes.
+
+**`multiprocessing.Manager`** gives you a server process that holds Python objects (`dict`, `list`, `Queue`, `Value`, `Namespace`, and others) and exposes proxy objects to other processes. Every operation on a proxy is a round-trip to the manager process, so Managers are *convenient* but *slow*: fine for loosely-shared config or status dictionaries, wrong for hot-path data.
+
+```python
+import multiprocessing as mp
+
+def worker(shared, key, value):
+    shared[key] = value
+
+if __name__ == "__main__":
+    with mp.Manager() as mgr:
+        shared = mgr.dict()
+        procs = [mp.Process(target=worker, args=(shared, i, i*i)) for i in range(5)]
+        for p in procs: p.start()
+        for p in procs: p.join()
+        print(dict(shared))
+```
+
+Each write to `shared[key]` is a message to the manager process, which performs the update and replies. Correct, convenient, but orders of magnitude slower than a real `dict` in a single process.
+
+**`multiprocessing.shared_memory`** (new in 3.8) is the zero-copy option. It gives you a named block of bytes that multiple processes can `mmap` into their address space. You can pass a NumPy array or a raw buffer through one without pickling — the processes literally read the same memory pages. This is the right tool when you have large numerical arrays that processes need to read (and possibly write) in parallel.
+
+```python
+from multiprocessing import shared_memory
+import numpy as np  # shown for illustration; avoid in exercises
+
+if __name__ == "__main__":
+    shm = shared_memory.SharedMemory(create=True, size=1024)
+    # share `shm.name` with a child process; the child attaches via
+    # SharedMemory(name=shm.name) and sees the same bytes — no pickle.
+    shm.close()
+    shm.unlink()
+```
+
+You pay for zero-copy with bookkeeping: you must `unlink()` the block yourself when done, or it leaks as a named OS object. Use a `try`/`finally` or a context manager wrapper.
+
+The cost hierarchy, roughly, from cheapest to priciest per operation:
+
+1. `shared_memory` (zero-copy for bytes-like data, no pickle).
+2. `Value` / `Array` (shared memory with a lock, no pickle for the payload).
+3. `Pipe` / `Queue` (pickles each item, but direct between processes).
+4. `Manager` (pickles *and* takes a round-trip to the manager process).
+
+> **Note:** Sending a large object through a queue is sometimes slower than the computation you hoped to parallelize. Profile. The classic anti-pattern is "pass the giant dataframe to each worker" via `Pool.map`; the pickle-copy traffic can wipe out all the parallelism. The fix is to load the data once in the worker, pass only an index range, or use `shared_memory` to hand out a zero-copy view.
+
+The general advice mirrors section 3: keep shared state minimal, prefer message-passing over shared mutation, and when you do share mutable state, be explicit about the lock. Shared memory across processes has every hazard of shared memory across threads, *plus* pickle, *plus* the fact that your debugger can see into only one process at a time.

@@ -1,0 +1,70 @@
+---
+kind: section
+title: "Dict and set comprehensions"
+order: 2
+moduleSlug: "03-comprehensions"
+---
+
+The same bracket trick works for the other two built-in collections. Swap square brackets for curly braces, and you get a set; add a `key: value` expression, and you get a dict.
+
+```python
+{expr for item in iterable}                # set comprehension
+{key_expr: val_expr for item in iterable}  # dict comprehension
+```
+
+The discriminator is the colon. `{x for x in xs}` is a set comprehension; `{x: y for x, y in xs}` is a dict comprehension. Same curly braces, different shape inside.
+
+```python
+>>> {c.lower() for c in "Mississippi"}
+{'m', 'i', 's', 'p'}
+
+>>> {n: n * n for n in range(5)}
+{0: 0, 1: 1, 2: 4, 3: 9, 4: 16}
+```
+
+The set form is how you deduplicate in one expression. The dict form is how you build a lookup table without the four-line loop.
+
+A few idioms worth knowing by name.
+
+**Inverting a dict.** Swap keys and values in one expression:
+
+```python
+>>> scores = {"alice": 90, "bob": 85, "carol": 92}
+>>> {v: k for k, v in scores.items()}
+{90: 'alice', 85: 'bob', 92: 'carol'}
+```
+
+This only round-trips cleanly when the values are unique and hashable; duplicates silently overwrite, and unhashable values raise. A common subtle bug: inverting a dict whose values are lists (unhashable).
+
+**Filtering a dict.** Keep only the items that match a predicate:
+
+```python
+>>> passing = {name: score for name, score in scores.items() if score >= 90}
+>>> passing
+{'alice': 90, 'carol': 92}
+```
+
+**Keying from a sequence.** Build a dict from a list where you derive the key from each item:
+
+```python
+>>> words = ["apple", "banana", "cherry"]
+>>> by_first_letter = {w[0]: w for w in words}
+>>> by_first_letter
+{'a': 'apple', 'b': 'banana', 'c': 'cherry'}
+```
+
+Note the collision behavior: later items overwrite earlier ones with the same key. If you need all matches grouped by key, you want `collections.defaultdict(list)` or `itertools.groupby`, not a dict comprehension.
+
+**Counting — but don't.** You *can* count occurrences with a comprehension plus a mutable accumulator, but it's awkward and `collections.Counter` does it in a single call:
+
+```python
+>>> from collections import Counter
+>>> Counter("mississippi")
+Counter({'i': 4, 's': 4, 'p': 2, 'm': 1})
+```
+
+The comprehension equivalent (`{c: "mississippi".count(c) for c in set("mississippi")}`) does O(n) work per unique character and O(n²) total. Reach for the right tool: comprehensions for transforming and filtering, `Counter` for counting, `defaultdict` for grouping.
+
+> **Note:** Set comprehensions are underused. Any time you find yourself writing `list(set(...))` to dedupe a transformation, a set comprehension is shorter and clearer — and if you need ordering, Python 3.7+ dicts preserve insertion order, so `list({x: None for x in xs})` is the one-liner "deduplicate while preserving order" idiom.
+
+The filtering and nested-loop rules from list comprehensions carry over verbatim. You can use `if` clauses in set and dict comprehensions, you can use multiple `for` clauses, and the loop variable stays local. The syntax generalizes cleanly because it's the same underlying construct with a different accumulator.

@@ -1,0 +1,90 @@
+---
+kind: section
+title: "Device (cpu, cuda, mps)"
+order: 3
+moduleSlug: "41-tensors-dtypes"
+---
+
+Every tensor has a `device` attribute. A CPU tensor lives in host RAM. A CUDA tensor lives in GPU memory. An MPS tensor lives on Apple's Metal Performance Shaders backend. The flat buffer is on that device; operations dispatch to kernels compiled for that device. Two tensors on different devices cannot be combined in a single op — there is no implicit copy.
+
+```python
+>>> import torch
+>>> x = torch.randn(3, 3)
+>>> x.device
+device(type='cpu')
+>>> torch.cuda.is_available()
+True
+>>> x_cuda = x.to("cuda")
+>>> x_cuda.device
+device(type='cuda', index=0)
+```
+
+`torch.cuda.is_available()` is the portability check you write at the top of every script. `torch.backends.mps.is_available()` is the analog for Apple Silicon. The idiom for "GPU if you have one, else CPU":
+
+```python
+device = "cuda" if torch.cuda.is_available() else "cpu"
+```
+
+### Moving tensors
+
+Three ways to move a tensor to a device, all producing a new tensor (not in place):
+
+```python
+>>> x.to("cuda")               # general; accepts dtype and device
+>>> x.cuda()                   # shortcut for .to('cuda')
+>>> x.cuda(0)                  # specific GPU index
+>>> x_cuda.cpu()               # move back to CPU
+```
+
+`.to()` is the general form and the one modern code uses. It takes a device string (`"cuda"`, `"cuda:1"`, `"cpu"`, `"mps"`), a `torch.device` object, or a dtype, or both in one call: `x.to("cuda", torch.float16)`.
+
+Moving is a copy across the PCIe bus (or the Apple unified memory fabric). It is not free. A typical heuristic: send big tensors *once* (the model weights, a training batch) and do all work on that device before coming back.
+
+### The "forgot to move it" error
+
+Mixing devices in a single op raises the most famous PyTorch error:
+
+```python
+>>> x_cpu = torch.randn(3)
+>>> x_gpu = torch.randn(3).cuda()
+>>> x_cpu + x_gpu
+Traceback (most recent call last):
+  ...
+RuntimeError: Expected all tensors to be on the same device, but found at
+least two devices, cuda:0 and cpu!
+```
+
+Every PyTorch user hits this. The usual cause: you moved your model to GPU but forgot to move the input batch, or vice versa. The fix is to be systematic about it:
+
+```python
+model = model.to(device)
+for x, y in loader:
+    x, y = x.to(device), y.to(device)
+    pred = model(x)
+    loss = criterion(pred, y)
+    ...
+```
+
+Move the model once, move each batch as it arrives. The model's `.to(device)` is recursive — it visits every parameter and buffer in every submodule, so you don't need to walk them by hand.
+
+> **Note:** `model.to(device)` mutates the model in place (the parameters are moved), but for tensors `.to(device)` returns a new tensor and leaves the original alone. This asymmetry catches people. For a tensor, you must write `x = x.to(device)` — just `x.to(device)` creates a moved copy and throws it away.
+
+### `torch.device`
+
+A `torch.device` object is what the attribute actually is; the string `"cuda"` is a convenience. You can construct one explicitly:
+
+```python
+>>> d = torch.device("cuda", 0)
+>>> d
+device(type='cuda', index=0)
+>>> torch.zeros(3, device=d)
+tensor([0., 0., 0.], device='cuda:0')
+```
+
+Most factory functions accept a `device=` argument so you can create the tensor on the right device in the first place, skipping the CPU-then-copy round trip:
+
+```python
+>>> torch.zeros(1000, 1000, device="cuda")  # allocated directly on GPU
+```
+
+For hot code paths that repeatedly allocate scratch tensors, this matters. For one-off setup, `x.to(device)` is fine.

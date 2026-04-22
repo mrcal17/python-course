@@ -1,0 +1,15 @@
+---
+kind: module
+title: "The GIL, Threads, and Processes"
+order: 25
+---
+
+Python has a reputation for being bad at concurrency, and like most reputations, it's half true and half confused. The confusion is almost always about a three-letter acronym: the GIL, the Global Interpreter Lock. People hear "Python can only run one thread at a time" and conclude that threads are pointless in Python. That conclusion is wrong, but the reason it's wrong takes a few careful distinctions. By the end of this module you should be able to look at any workload and say — not guess, *say* — which of Python's three concurrency stories fits it, and why.
+
+The three stories are **threads**, **processes**, and **asyncio**. They solve different problems, impose different costs, and share very little implementation. Threads give you shared memory and cheap context switches, and they work beautifully for I/O-bound work (web requests, database calls, file reads) — but the GIL prevents them from running Python bytecode in parallel, so they're useless for pure-Python CPU-bound work. Processes give you true parallelism because each one has its own interpreter and its own GIL, but they pay for it with startup cost and the need to serialize (pickle) everything crossing a process boundary. Asyncio is a cooperative scheduler in a single thread, and wins on massive I/O concurrency where spawning thousands of threads would melt the OS — but it demands your whole code path be `async`-aware, and a single blocking call stalls the whole event loop.
+
+The GIL sits under threads. It's a mutex around the interpreter state that makes Python's reference counting safe without per-object locks, and keeps C extensions simple to write. It does not prevent parallel I/O — blocking syscalls release the GIL while they wait — and it does not prevent parallel computation in C extensions that release the GIL (NumPy, SciPy, and friends do this routinely). It only prevents two threads from executing Python bytecode at the same time. Python 3.13 ships an experimental "free-threaded" build that removes the GIL entirely, but it's opt-in and not yet the default; for this module we assume the standard GIL-ed interpreter.
+
+This module covers the mechanics: what the GIL is and isn't, how to spawn threads with `threading`, how to synchronize them safely with `Lock`, `Queue`, and friends, how to switch to processes with `multiprocessing` when you need real parallelism, how to share data across processes without stepping on each other, and — most importantly — how to choose. Asyncio gets its own module later; here we focus on threads, processes, and the rock between them.
+
+Use the table of contents below to work through each section.

@@ -1,0 +1,92 @@
+---
+kind: section
+title: "try/except/else/finally"
+order: 1
+moduleSlug: "37-exceptions-depth"
+---
+
+A `try` statement has four clauses, and most code uses only two. The full form looks like this:
+
+```python
+try:
+    result = do_the_thing()
+except SomeError as e:
+    handle(e)
+else:
+    # runs ONLY if the try block did not raise
+    use(result)
+finally:
+    # runs NO MATTER WHAT — exception or not, return or not, break or not
+    cleanup()
+```
+
+Each clause has a specific job. Knowing which code goes where is the whole point of using the four-block form instead of stuffing everything into `try:`.
+
+The `try` block should contain **only the code that can raise the exception you plan to catch**. Everything else goes elsewhere. The reason is simple: if you put non-raising code inside `try`, and it raises something unexpected, your handler will catch it anyway and "handle" it — incorrectly.
+
+```python
+# BAD: the handler catches ValueError from int(), but also from log()
+try:
+    n = int(user_input)
+    log(f"parsed {n}")           # what if log raises ValueError?
+    result = compute(n)           # or compute?
+except ValueError:
+    print("bad input")
+
+# GOOD: only the parse is in try; everything downstream is in else
+try:
+    n = int(user_input)
+except ValueError:
+    print("bad input")
+else:
+    log(f"parsed {n}")
+    result = compute(n)
+```
+
+This is what `else` is for. It runs **only if the `try` block completed without raising** — so any exception raised inside `else` is NOT caught by the `except`. That's the whole point. `else` lets you keep the `try` block tiny (just the suspect call) while still running follow-up work only on success, without accidentally swallowing unrelated exceptions from that follow-up.
+
+The `finally` block runs **always**. Exception caught or not, exception re-raised or not, early `return`, `break`, `continue` — the interpreter always visits `finally` on the way out of the `try` statement. This makes it the right place for cleanup that must happen regardless of outcome: closing a file, releasing a lock, restoring some global state.
+
+```python
+lock.acquire()
+try:
+    critical_section()
+finally:
+    lock.release()   # runs even if critical_section raised
+```
+
+One subtlety worth knowing: a `return` inside `finally` **overrides** a `return` (or an exception) from the `try` block. If `try` raised or returned a value, and then `finally` itself `return`s, the `finally`'s return is what the function emits. This is almost always a bug — don't `return` from `finally` unless you really mean to suppress the exception.
+
+> **Note:** If you're using a `with` statement (context managers — covered in module 16), most of what you'd put in `finally` belongs in `__exit__` instead. `try/finally` is the plumbing; `with` is the structured user-level version. Reach for `with` first if a context manager exists for what you're doing.
+
+<details>
+<summary>Click to expand: why `else` prevents silent-swallow bugs</summary>
+
+The danger of putting everything in `try` is that your handler is now a much larger catch-all than you intended. Consider:
+
+```python
+try:
+    config = json.loads(raw)        # raises JSONDecodeError
+    connection = connect(config["host"])   # raises ConnectionError, KeyError
+    result = connection.query(...)         # raises a dozen things
+except json.JSONDecodeError:
+    print("bad config file")
+```
+
+A `KeyError` from `config["host"]` is NOT a JSON problem. But the programmer has written code that pretends it is: the `KeyError` propagates out uncaught, which is the right outcome — but the programmer didn't *see* that when they wrote the `try`. They just shoved everything in there.
+
+Rewriting with `else` forces a decision:
+
+```python
+try:
+    config = json.loads(raw)
+except json.JSONDecodeError:
+    print("bad config file")
+else:
+    connection = connect(config["host"])
+    result = connection.query(...)
+```
+
+Now the `try` block contains exactly the call that can raise `JSONDecodeError`. The downstream work lives in `else`, where any exceptions from it travel up the stack uninterpreted. Smaller `try` blocks are nearly always clearer than larger ones, and `else` is the tool that lets you shrink them.
+
+</details>

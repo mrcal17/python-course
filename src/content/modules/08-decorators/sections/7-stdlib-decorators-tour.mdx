@@ -1,0 +1,132 @@
+---
+kind: section
+title: "Stdlib decorators to know"
+order: 7
+moduleSlug: "08-decorators"
+---
+
+Python ships with a set of decorators you'll reach for daily once you know they exist. This is a whirlwind tour, not a manual — the goal is that you know what each one does and when to reach for it.
+
+**`@functools.lru_cache(maxsize=...)` and `@functools.cache`**
+
+Memoizes return values by argument. `@cache` is just `@lru_cache(maxsize=None)` — unbounded. `@lru_cache(maxsize=128)` bounds the size and evicts least-recently-used entries.
+
+```python
+from functools import cache
+
+@cache
+def fib(n):
+    if n < 2:
+        return n
+    return fib(n - 1) + fib(n - 2)
+```
+
+Arguments must be *hashable* (they become dict keys), and the function should be *pure* (side effects are skipped on cache hits). The cached function gets `.cache_info()` and `.cache_clear()` methods attached for observability and tests.
+
+**`@functools.cached_property`**
+
+A one-shot property: computes on first access, stores the result as an instance attribute, and subsequent accesses read the attribute directly.
+
+```python
+from functools import cached_property
+
+class Dataset:
+    def __init__(self, path):
+        self.path = path
+
+    @cached_property
+    def size(self):
+        return sum(1 for _ in open(self.path))
+```
+
+Invalidate by deleting the attribute (`del ds.size`). Limitation: it needs `__dict__` on the instance, so it doesn't work with `__slots__` unless you add `__dict__` to the slots.
+
+**`@functools.singledispatch`**
+
+Turn a function into a generic that dispatches on the type of its first argument. Register additional implementations with `@func.register`.
+
+```python
+from functools import singledispatch
+
+@singledispatch
+def describe(x):
+    return f"some value: {x!r}"
+
+@describe.register
+def _(x: int):
+    return f"integer {x}"
+
+@describe.register
+def _(x: list):
+    return f"list of {len(x)}"
+```
+
+```python
+>>> describe(42)
+'integer 42'
+>>> describe([1, 2, 3])
+'list of 3'
+>>> describe("hi")
+"some value: 'hi'"
+```
+
+This is Python's version of multiple dispatch (limited to the first argument). Useful when an `if isinstance(...)` chain would be cleaner as separate functions per type.
+
+**`@functools.total_ordering`**
+
+A class decorator that, given any one of `__lt__`, `__le__`, `__gt__`, `__ge__` plus `__eq__`, synthesizes the missing comparison methods. Saves boilerplate when you want a fully-ordered value type.
+
+```python
+from functools import total_ordering
+
+@total_ordering
+class Version:
+    def __init__(self, major, minor):
+        self.major, self.minor = major, minor
+    def __eq__(self, other):
+        return (self.major, self.minor) == (other.major, other.minor)
+    def __lt__(self, other):
+        return (self.major, self.minor) < (other.major, other.minor)
+```
+
+You now get `<=`, `>`, `>=` automatically. Note the performance caveat: synthesized comparisons involve two calls (e.g., `__ge__` becomes `not self < other`), so if comparison is on a hot path, hand-writing all four is faster.
+
+**`@contextlib.contextmanager`**
+
+Turns a generator function into a context manager. The function yields exactly once; everything before the `yield` is setup (`__enter__`), everything after is teardown (`__exit__`).
+
+```python
+from contextlib import contextmanager
+import time
+
+@contextmanager
+def timing(label):
+    start = time.perf_counter()
+    try:
+        yield
+    finally:
+        print(f"{label}: {time.perf_counter() - start:.3f}s")
+
+with timing("load"):
+    data = load_data()
+```
+
+Much terser than writing a class with `__enter__` and `__exit__` when the setup/teardown logic is linear and you don't need additional methods on the context object. If you *do* need methods or multiple re-entries, write the class version.
+
+**`@property`, `@classmethod`, `@staticmethod` (recap)**
+
+These three are built into the language, not `functools`, but they're the decorators you meet first:
+
+- `@property` — makes a method callable as an attribute. `obj.area` instead of `obj.area()`. Use when an attribute has a computed form, rarely for real work beyond a cheap derivation.
+- `@classmethod` — binds `cls` as the first argument instead of `self`. Classic use: alternative constructors, e.g., `Date.from_string(s)`.
+- `@staticmethod` — no implicit first argument; just a namespaced function. Use sparingly — if a method doesn't need `self` *or* `cls`, it often belongs as a module-level function, not on the class.
+
+As noted in the stacking section, these three produce *descriptors*, not plain functions. They must be the outermost decorator on a method; anything stacked above them will break.
+
+**Others worth knowing about, one line each.** `@functools.wraps` (covered at length above); `@functools.partialmethod` (pre-bind args on a method); `@contextlib.asynccontextmanager` (async version, for `async with`); `@typing.final` and `@typing.overload` (type-checker hints, no runtime effect); `@dataclasses.dataclass` (generates `__init__`, `__repr__`, `__eq__`, etc.; own module later); `@enum.unique` (errors if Enum members share a value).
+
+The common thread: most stdlib decorators encode a pattern that's *tedious to write by hand, easy to get subtly wrong, and worth centralizing*. Recognizing them — next time you want to memoize a function or write a generator-based context manager — saves real work.
+
+### What's next
+
+The next module moves from wrapping functions to wrapping *contexts*: **Context Managers and `with`**. The `@contextlib.contextmanager` decorator we just met is a bridge — the generator-yielding style is the shortcut, but we'll start from first principles (`__enter__` and `__exit__` on a class), see how the pattern generalizes beyond resource management, and finish with `contextlib.ExitStack` and the less obvious `contextlib.suppress`, `redirect_stdout`, and friends. Decorators and context managers share a philosophical kinship: both are about running code *around* other code, and seeing the shape repeat makes both easier to reach for.

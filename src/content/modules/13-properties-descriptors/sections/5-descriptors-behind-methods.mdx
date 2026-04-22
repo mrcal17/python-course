@@ -1,0 +1,93 @@
+---
+kind: section
+title: "Descriptors behind methods, @classmethod, @staticmethod"
+order: 5
+moduleSlug: "13-properties-descriptors"
+---
+
+Here is the fact that reframes everything. When you define a method:
+
+```python
+class Dog:
+    def bark(self):
+        return "woof"
+```
+
+...`bark` is just a function. The `class` statement puts it on `Dog` as a class attribute. Nothing special has happened yet — `Dog.__dict__['bark']` is a plain function object, the same kind you'd get from a top-level `def`.
+
+The interesting part happens when you *access* it through an instance:
+
+```python
+>>> d = Dog()
+>>> d.bark
+<bound method Dog.bark of <__main__.Dog object at 0x...>>
+>>> d.bark()
+'woof'
+```
+
+`d.bark` is not a function. It's a **bound method** — a little object that wraps the function and the instance together, so calling it passes `d` as `self` automatically. Where did that wrapper come from? From the descriptor protocol. Functions, it turns out, define `__get__`:
+
+```python
+>>> def f(self): return "hi"
+>>> f.__get__
+<method-wrapper '__get__' of function object at 0x...>
+```
+
+When you access `d.bark`, Python finds `bark` on the class, sees it is a (non-data) descriptor, and calls `bark.__get__(d, Dog)`. A function's `__get__` returns a bound-method object that remembers the instance. That's the whole story: **method binding is just function-as-descriptor**. There is no separate "method" type with special support in the language; methods are functions that happened to be accessed through the descriptor protocol.
+
+You can prove this to yourself by calling `__get__` directly:
+
+```python
+>>> Dog.bark            # accessed on the class: plain function
+<function Dog.bark at 0x...>
+>>> Dog.bark.__get__(d, Dog)
+<bound method Dog.bark of <__main__.Dog object at 0x...>>
+>>> Dog.bark.__get__(d, Dog)()
+'woof'
+```
+
+`Dog.bark` on the class returns the function itself (because for functions, `__get__` with `instance=None` returns the function — the "unbound" behavior). `Dog.bark.__get__(d, Dog)` does by hand exactly what `d.bark` does automatically. Once you've seen this, method binding loses its mystery.
+
+### `@classmethod` and `@staticmethod`
+
+Both are descriptors. They wrap a function and customize what `__get__` does.
+
+**`@classmethod`** is a descriptor whose `__get__` returns a bound method *with the class bound as the first argument*, regardless of whether you accessed it via an instance or the class:
+
+```python
+class Dog:
+    @classmethod
+    def family(cls):
+        return cls.__name__ + " family"
+
+>>> Dog.family()     # cls is Dog
+'Dog family'
+>>> Dog().family()   # cls is still Dog
+'Dog family'
+```
+
+When `@classmethod` wraps a function, `__get__` returns a bound method where the first argument is `owner` (the class), not `instance`. So `family` always receives the class.
+
+**`@staticmethod`** is a descriptor whose `__get__` just returns the *raw function* — no binding of any kind:
+
+```python
+class Dog:
+    @staticmethod
+    def noise():
+        return "woof"
+
+>>> Dog.noise
+<function Dog.noise at 0x...>
+>>> Dog().noise()
+'woof'
+```
+
+No `self`, no `cls`, no binding. `@staticmethod` exists entirely to turn off the default function-descriptor binding. That's its only job — it's a descriptor that un-wraps.
+
+### Why this matters
+
+Once you've seen that method binding, `classmethod`, `staticmethod`, and `property` are all the same mechanism, the language's surface area shrinks considerably. Everything on a class behaves uniformly: it's either a descriptor or it isn't, and if it is, `__get__`/`__set__` decide what access means. `@property` isn't a separate feature. `@classmethod` isn't a separate feature. The function-to-bound-method transition isn't a separate feature. They're all specializations of one protocol.
+
+This also means you can build your own. A memoizing method decorator, an instance-scoped singleton, an audited attribute, a type-validated field — any of these is a descriptor. You've already written one in the previous section.
+
+> **Aside:** A subtle consequence: because descriptors live on the *class*, not the instance, adding methods by assignment to an instance (`d.bark = lambda: "bark"`) does **not** go through the descriptor protocol and does **not** produce a bound method. The instance's `__dict__` gets a function, and `d.bark()` calls it with no `self`. That's a small but occasionally confusing asymmetry — "assigning a function to an instance does not make it a method."

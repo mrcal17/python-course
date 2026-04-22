@@ -1,0 +1,13 @@
+---
+kind: module
+title: "Tensors and Dtypes"
+order: 41
+---
+
+If you came here from Module 34, you already know most of what a PyTorch tensor is. A `torch.Tensor` is NumPy's `ndarray` with three superpowers bolted on: it can live on a GPU, it can track gradients through `autograd`, and every operation you apply to it dispatches through PyTorch's kernel registry — which means the same code runs on CPU, CUDA, Apple's MPS backend, or whatever accelerator appears next. Strip those three superpowers away and you are left with a flat buffer, a shape, a stride tuple, and a dtype. All the NumPy-era intuitions about contiguity, views, broadcasting, and vectorization carry straight over.
+
+The three superpowers are also the three things that bite beginners. A tensor on CPU cannot be added to a tensor on CUDA — you get `RuntimeError: Expected all tensors to be on the same device`. A tensor with `requires_grad=True` cannot be handed to NumPy without first calling `.detach()`. A `float32` model and a `float64` input will silently upcast your whole forward pass to `float64`, and your GPU kernels will run at half throughput or refuse to dispatch at all. None of these are bugs in PyTorch; they are the cost of admission for having autograd and device-aware dispatch on top of the ndarray. Getting fluent with tensors means getting fluent with layout, dtypes, and device placement — in that order.
+
+This module is about the mechanics, not the math. We start with tensor creation: the half-dozen factory functions you will actually use (`torch.tensor`, `torch.zeros`, `torch.ones`, `torch.arange`, `torch.randn`, `torch.full`), and the distinction between `torch.from_numpy` (which shares memory with NumPy, zero-copy) and `torch.tensor(np_array)` (which copies). Then dtypes: PyTorch's defaults, the promotion rules, and the classic `float32`-vs-`float64` bug that silently doubles your memory and halves your GPU throughput. Then device placement: `cpu`, `cuda`, `mps`, the `.to(device)` idiom, and why you move the *model and the data* together. Then memory layout — strides, contiguity, and when `.view()` refuses to work where `.reshape()` will. Then `requires_grad`: leaf vs non-leaf tensors, `detach()`, `clone()`, and `with torch.no_grad()`. Then in-place operations (the trailing underscore methods) and the autograd pitfalls they bring. Finally the NumPy bridge, and the standard safe incantation `x.detach().cpu().numpy()` that every PyTorch user ends up typing thousands of times.
+
+You'll need PyTorch installed (`pip install torch`) to run the examples and the capstone. Use the table of contents below to work through each section.

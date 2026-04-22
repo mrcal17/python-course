@@ -1,0 +1,82 @@
+---
+kind: section
+title: "Tasks and asyncio.gather"
+order: 3
+moduleSlug: "27-asyncio"
+---
+
+`await coro` runs *one* coroutine to completion before moving on. That's sequential. To run coroutines *concurrently*, you need to hand them to the loop as independent units of work — **tasks**.
+
+```python
+import asyncio
+
+async def fetch(url: str) -> str:
+    await asyncio.sleep(1.0)  # pretend I/O
+    return f"body of {url}"
+
+async def main():
+    t1 = asyncio.create_task(fetch("a"))
+    t2 = asyncio.create_task(fetch("b"))
+    t3 = asyncio.create_task(fetch("c"))
+    # all three are now running concurrently on the loop
+    a = await t1
+    b = await t2
+    c = await t3
+    print(a, b, c)
+
+asyncio.run(main())
+```
+
+This program takes about **one** second, not three. The three `fetch` calls all hit their `asyncio.sleep` nearly simultaneously; the loop parks all three on the same one-second timer and wakes them all when it fires. `await t1`, `await t2`, `await t3` then collect the results in order (the ordering of the awaits doesn't affect timing — they all finish at the same moment).
+
+`asyncio.create_task(coro)` wraps a coroutine in a `Task` and schedules it on the running loop immediately. The task starts running as soon as the loop next has a chance to tick. You can hold onto the task, await it, cancel it, or check `.done()` / `.result()` / `.exception()`.
+
+### `asyncio.gather`
+
+Awaiting three tasks in a row is a common pattern, so there's a shortcut: `asyncio.gather`.
+
+```python
+async def main():
+    a, b, c = await asyncio.gather(fetch("a"), fetch("b"), fetch("c"))
+    print(a, b, c)
+```
+
+`gather` takes any number of awaitables, wraps bare coroutines into tasks for you, runs them concurrently, and returns a list of results in the same order you passed them in. If any raise, by default gather propagates the first exception and cancels the rest (the cancellation is best-effort — other coroutines may have already finished). Pass `return_exceptions=True` to get exceptions back as values instead of having them thrown.
+
+> **Note:** For new code, `asyncio.TaskGroup` (next section) is generally preferred over `gather` when you spawn multiple tasks. `gather` predates structured concurrency and has some sharp edges around cancellation — tasks it starts aren't cancelled if the `gather` call itself is cancelled by an outer frame. `TaskGroup` gets that right. Keep `gather` in your vocabulary for one-line concurrent awaits and code targeting Python 3.10 or earlier.
+
+### `asyncio.wait_for` — timeouts
+
+Want "run this coroutine, but give up after 2 seconds"? That's `wait_for`:
+
+```python
+try:
+    result = await asyncio.wait_for(fetch("a"), timeout=2.0)
+except TimeoutError:
+    print("took too long")
+```
+
+The coroutine is cancelled when the timeout fires (you'll see how cancellation works in the last section), and `wait_for` re-raises as `TimeoutError`. For bounding a block of code rather than a single call, use the `async with asyncio.timeout(2.0):` context manager (3.11+).
+
+### `asyncio.as_completed` — first-ready ordering
+
+Sometimes you don't care about input order — you want to process each result the moment it arrives. `as_completed` takes awaitables and returns an iterator that yields them in the order they finish:
+
+```python
+async def main():
+    tasks = [fetch(u) for u in ["slow", "medium", "fast"]]
+    for coro in asyncio.as_completed(tasks):
+        result = await coro
+        print("got:", result)
+```
+
+Useful for "kick off N fetches and start processing each as soon as it lands" patterns. The fast one prints first, even though it was passed in last.
+
+<details>
+<summary>Click to expand: why does `create_task` need a running loop?</summary>
+
+`create_task` has to register the new task with the *currently running* event loop. If there isn't one, there's nowhere to register the task, and calling it raises `RuntimeError: no running event loop`. This is why you can only call `create_task` from inside an `async def` body reached via `asyncio.run` (or similar). Calling it at module top level, before `asyncio.run`, won't work.
+
+There is an older form, `asyncio.ensure_future`, that is slightly more forgiving about where it's called from — but in modern code prefer `create_task`. The naming `create_task` also matches what the function actually does: turn a coroutine into a `Task`.
+
+</details>

@@ -1,0 +1,110 @@
+---
+kind: section
+title: "einsum examples"
+order: 2
+moduleSlug: "45-einsum-einops"
+---
+
+The two rules from the previous section are enough to read almost any einsum string in the wild. Here's a gallery of the ones that actually show up in deep learning code, with the non-einsum spelling alongside so you can see the before and after.
+
+### Batched matmul
+
+```python
+>>> import torch
+>>> a = torch.randn(32, 10, 4)   # batch of 32, each 10x4
+>>> b = torch.randn(32, 4, 7)    # batch of 32, each 4x7
+>>> torch.einsum("bij,bjk->bik", a, b).shape
+torch.Size([32, 10, 7])
+```
+
+Same as `torch.bmm(a, b)`. The leading `b` on both inputs is the batch axis — it's preserved (appears in the output) and *not* summed, because it appears on both sides of the comma and in the output. `j` is still the contraction index. Compare to plain matmul `"ij,jk->ik"`: just tack `b` on the front of every term. That "add one more axis" pattern is why einsum scales to broadcasting cleanly.
+
+### Attention scores
+
+In a transformer, for each query token you compute a dot product against each key token, producing an attention score matrix.
+
+```python
+>>> B, Q, K, D = 4, 10, 10, 64
+>>> q = torch.randn(B, Q, D)
+>>> k = torch.randn(B, K, D)
+>>> scores = torch.einsum("bqd,bkd->bqk", q, k)
+>>> scores.shape
+torch.Size([4, 10, 10])
+```
+
+Read the string: "batch of `q`-by-`d` queries and batch of `k`-by-`d` keys; I want a batch of `q`-by-`k` scores." The `d` (feature dimension) is the contraction — that's the dot product. `b` is preserved (same batch for both inputs), `q` comes from the queries, `k` comes from the keys. The non-einsum version is `(q @ k.transpose(-1, -2))`, which works but hides the fact that you're contracting over `d` specifically. The einsum string says it outright.
+
+### Multi-head attention
+
+Add a `h` (heads) axis and the pattern generalizes.
+
+```python
+>>> B, H, Q, K, D = 4, 8, 10, 10, 64
+>>> q = torch.randn(B, H, Q, D)
+>>> k = torch.randn(B, H, K, D)
+>>> scores = torch.einsum("bhqd,bhkd->bhqk", q, k)
+>>> scores.shape
+torch.Size([4, 8, 10, 10])
+```
+
+Both `b` and `h` appear on both inputs and in the output, so they are broadcast-preserved. `d` is contracted, `q` and `k` are kept. The equivalent with `@` and `transpose` would be `q @ k.transpose(-1, -2)` — correct, but you had to know that `@` broadcasts over leading axes and that `transpose(-1, -2)` flips the last two. The einsum string tells you by construction.
+
+### The V step of attention
+
+After softmax, you multiply attention probabilities by the values tensor. `probs` is `(B, H, Q, K)`, `v` is `(B, H, K, D)`, and you want `(B, H, Q, D)`.
+
+```python
+>>> probs = torch.softmax(scores, dim=-1)
+>>> v = torch.randn(B, H, K, D)
+>>> out = torch.einsum("bhqk,bhkd->bhqd", probs, v)
+>>> out.shape
+torch.Size([4, 8, 10, 64])
+```
+
+`k` is the contraction — for each output position `q` you're summing the weighted values over all key positions. `b`, `h`, `q`, `d` survive. This is the operation that every attention tutorial spells as `probs @ v` — both are correct, but the einsum makes it unambiguous which axis is the contraction.
+
+### Diagonal and trace
+
+```python
+>>> m = torch.arange(16).reshape(4, 4).float()
+>>> torch.einsum("ii->i", m)
+tensor([ 0.,  5., 10., 15.])
+>>> torch.einsum("ii->", m)
+tensor(30.)
+```
+
+Same as `torch.diagonal(m)` and `torch.trace(m)`. The repeated `i` is the thing that makes these work — it's the "two axes must be equal" constraint from the previous section.
+
+### Outer product
+
+```python
+>>> u = torch.arange(3).float()
+>>> v = torch.arange(4).float()
+>>> torch.einsum("i,j->ij", u, v).shape
+torch.Size([3, 4])
+```
+
+No shared index between the inputs, no sum. Every `(i, j)` slot of the output is `u[i] * v[j]`. The absence of a contraction index in the output tells you this is a rank-1-each-input, rank-2-output operation.
+
+### A bilinear form
+
+If you have a batch of feature vectors `x` of shape `(B, D)` and a square weight `W` of shape `(D, D)`, the bilinear form `x @ W @ x.T` for each row is:
+
+```python
+>>> B, D = 5, 4
+>>> x = torch.randn(B, D)
+>>> W = torch.randn(D, D)
+>>> torch.einsum("bi,ij,bj->b", x, W, x).shape
+torch.Size([5])
+```
+
+Three inputs: `x` with labels `bi`, `W` with `ij`, `x` again with `bj`. The `i` is shared between `x` and `W`, the `j` is shared between `W` and the second `x`. Both `i` and `j` disappear from the output — contracted — leaving just `b`. One line, no intermediate tensor, no `unsqueeze` or `bmm` gymnastics.
+
+The common thread: **once an axis has a name, every operation on it is spelled in the string**. You don't argue about which axis is which on the way to the operator; the axes are already labeled by the time you call the function.
+
+<details>
+<summary>Click to expand: when einsum is slower than the specialized op</summary>
+
+`torch.einsum` is backed by a planner that usually picks a good order of operations (pairwise matmuls, contractions) for you. For simple patterns that map cleanly to a single kernel — `"ij,jk->ik"` is literally `matmul` — the planner does exactly what `@` does and the performance is identical. For complex patterns with many inputs the planner may pick a suboptimal ordering; in hot training loops you occasionally see people replace an einsum with a hand-rolled sequence of `matmul`/`bmm`/`reshape` to squeeze out a few percent. That is a profile-guided optimization, not a style rule — write the einsum first, measure, and only hand-tune if the profile says so.
+
+</details>

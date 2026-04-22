@@ -1,0 +1,40 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../../../layouts/BaseLayout.astro';
+import Quiz from '../../../components/quiz/Quiz';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import yaml from 'js-yaml';
+import type { Question } from '../../../components/quiz/types';
+
+export async function getStaticPaths() {
+  const all = await getCollection('modules');
+  const moduleEntries = all.filter((e) => e.data.kind === 'module');
+  return moduleEntries.map((entry) => ({
+    params: { module: entry.id.split('/')[0] },
+    props: { moduleTitle: entry.data.title, order: entry.data.order },
+  }));
+}
+
+const { moduleTitle, order } = Astro.props;
+const moduleSlug = Astro.params.module as string;
+
+const moduleDir = path.join(process.cwd(), 'src', 'content', 'modules', moduleSlug);
+const questionsRaw = await fs.readFile(path.join(moduleDir, 'questions.yaml'), 'utf-8');
+const bank = yaml.load(questionsRaw) as Question[];
+---
+<BaseLayout title={`Quiz: ${moduleTitle}`}>
+  <nav class="text-sm mb-6 flex items-center gap-2">
+    <a href={`/modules/${moduleSlug}`} class="text-neutral-400 hover:text-neutral-200">← Back to Module {order}</a>
+  </nav>
+
+  <header class="mb-8">
+    <p class="text-sm text-neutral-500 uppercase tracking-wide">Module {order} Quiz</p>
+    <h1 class="text-3xl font-bold tracking-tight mt-1">{moduleTitle}</h1>
+    <p class="text-neutral-400 text-sm mt-3">
+      {bank.length} questions in the bank; {Math.min(5, bank.length)} per attempt. 100% required. Retakes prefer unseen questions.
+    </p>
+  </header>
+
+  <Quiz client:only="react" moduleId={moduleSlug} bank={bank} perAttempt={5} />
+</BaseLayout>

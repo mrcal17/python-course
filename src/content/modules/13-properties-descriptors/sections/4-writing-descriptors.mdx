@@ -1,0 +1,93 @@
+---
+kind: section
+title: "Writing descriptors"
+order: 4
+moduleSlug: "13-properties-descriptors"
+---
+
+Let's build a reusable validator. We want to be able to write:
+
+```python
+class User:
+    age = TypedAttribute(int)
+    name = TypedAttribute(str)
+```
+
+...and have assignments like `user.age = "twelve"` raise `TypeError`. The descriptor has to know its own attribute name (`age`, `name`) so it can store per-instance state somewhere, and it has to validate every write.
+
+Here is the whole thing, then we'll walk through it:
+
+```python
+class TypedAttribute:
+    def __init__(self, expected_type: type) -> None:
+        self.expected_type = expected_type
+
+    def __set_name__(self, owner, name):
+        # called at class creation: owner is the class, name is the attribute
+        self._name = name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self                       # class-level access
+        return instance.__dict__[self._name]
+
+    def __set__(self, instance, value):
+        if not isinstance(value, self.expected_type):
+            raise TypeError(
+                f"{self._name} must be {self.expected_type.__name__}, "
+                f"got {type(value).__name__}"
+            )
+        instance.__dict__[self._name] = value
+```
+
+Walk through it in order.
+
+**`__init__`**: the descriptor is just an object; it accepts the type it cares about. You'll instantiate one per field (`age = TypedAttribute(int)`, `name = TypedAttribute(str)`), which is why the type is configuration and not hard-coded.
+
+**`__set_name__`** (added in Python 3.6): Python calls this on every class-level descriptor when the *owning class* is being created, passing the class object and the attribute name the descriptor was bound to. This is how the descriptor learns it is called `age` or `name`. Before 3.6 you had to pass the name in explicitly (`age = TypedAttribute(int, "age")`) which was horrible and error-prone. Now it's free.
+
+**`__get__`**: reads come through here. We use the instance's `__dict__` as storage, keyed by the attribute's own name. `instance.__dict__[self._name]` is where we stashed the value in `__set__`. If `instance is None` (someone accessed the attribute on the class, not an instance), we return the descriptor itself — the convention.
+
+**`__set__`**: writes come through here. We validate with `isinstance`, raise if wrong, and otherwise store into `instance.__dict__` under `self._name`.
+
+```python
+class User:
+    age = TypedAttribute(int)
+    name = TypedAttribute(str)
+    def __init__(self, name: str, age: int) -> None:
+        self.name = name   # dispatches to TypedAttribute.__set__
+        self.age = age
+
+>>> u = User("Ada", 36)
+>>> u.age
+36
+>>> u.age = "thirty-seven"
+TypeError: age must be int, got str
+>>> u.name = 99
+TypeError: name must be str, got int
+```
+
+Because `TypedAttribute` defines `__set__`, it's a **data descriptor** — it outranks the instance's `__dict__`. But crucially, we're *using* the instance dict as storage. That works because we go through `__dict__` by key directly (`instance.__dict__[self._name] = value`), which is a raw dict write that doesn't trigger descriptor lookup. Normal attribute access on the instance (`u.age`) sees the data descriptor first, routes through `__get__`, and then *we* pull from `__dict__`.
+
+### Where to store per-instance state (and where not to)
+
+The temptation a beginner has is to store state on the descriptor object itself:
+
+```python
+class BadTyped:
+    def __init__(self, expected_type):
+        self.expected_type = expected_type
+        self.value = None   # BUG: one slot shared by every instance
+
+    def __get__(self, instance, owner):
+        return self.value
+
+    def __set__(self, instance, value):
+        self.value = value
+```
+
+The descriptor lives on the class, so there's exactly one `BadTyped` instance per declared field *no matter how many `User` instances you create*. Every user shares the same `self.value`. Assign to one user's age and every user's age changes. This is the single most common descriptor bug.
+
+The fix is always the same: **store per-instance state on the instance**, usually in `instance.__dict__` under the descriptor's own attribute name. That's what the example above does. Alternative storage schemes (a `WeakKeyDictionary` keyed by the instance, a mangled attribute name like `_TypedAttribute_age`) also work, but the `instance.__dict__[self._name]` pattern is the cleanest and cheapest — and it plays well with `vars(obj)`, pickling, and debugging, because the value shows up under its natural name when you inspect the instance.
+
+> **Aside:** If the owning class uses `__slots__`, there is no `instance.__dict__`, and you need a different storage strategy — usually a `WeakValueDictionary` or a private slot in `__slots__` itself. We'll touch on this in the pitfalls section.

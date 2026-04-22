@@ -1,0 +1,84 @@
+---
+kind: section
+title: "Dict methods: picking the right one"
+order: 3
+moduleSlug: "04-dicts-sets"
+---
+
+Four methods look almost the same but behave differently. Knowing which one to reach for is half the idiom.
+
+### `d[k]` — mandatory lookup
+
+Raises `KeyError` if `k` is missing. Use when the key must exist and absence is a bug. This is the version you want when you'd rather blow up loudly than get silent wrong answers.
+
+```python
+>>> config = {"host": "localhost", "port": 5432}
+>>> config["host"]
+'localhost'
+>>> config["timeout"]
+KeyError: 'timeout'
+```
+
+### `d.get(k)` — tolerant lookup
+
+Returns `None` (or the supplied default) if `k` is missing. Never raises. Use when absence is expected and you have something sensible to do in that case.
+
+```python
+>>> config.get("timeout")        # returns None
+>>> config.get("timeout", 30)    # returns 30
+```
+
+The two-argument form is usually the right one. `d.get(k)` returning `None` often just pushes the "missing" problem one frame up, where it manifests as `None.something` blowing up inscrutably.
+
+> **Note:** `d.get(k, default)` does *not* insert the default into `d`. It's a read-only "what value would I use here?" lookup. If you want "read and also remember," see `setdefault` below.
+
+### `d.setdefault(k, default)` — read-or-insert
+
+The conjunction of "get with a default" and "insert it if missing." Returns the existing value if `k` is present; otherwise inserts `default` under `k` and returns `default`. Both in one atomic-looking step.
+
+```python
+>>> groups = {}
+>>> groups.setdefault("fruit", []).append("apple")
+>>> groups.setdefault("fruit", []).append("pear")
+>>> groups.setdefault("veg", []).append("kale")
+>>> groups
+{'fruit': ['apple', 'pear'], 'veg': ['kale']}
+```
+
+This is the classic "group by" pattern. Each call to `setdefault` returns the list stored under the key, creating it if necessary, so `.append` always lands in the right bucket. The older version of this code — and the version you'll still see in a lot of existing codebases — looks like:
+
+```python
+if "fruit" not in groups:
+    groups["fruit"] = []
+groups["fruit"].append("apple")
+```
+
+Two lookups of `"fruit"` instead of one, and explicit bookkeeping that `setdefault` handles for you. Prefer `setdefault` — or, for even cleaner code when *every* key needs a default, `defaultdict` (next section).
+
+One gotcha: the default expression is evaluated on every call, even when the key already exists. If the default is expensive (e.g. `expensive_factory()`), `setdefault` builds it and then throws it away when the key was already present. In that case, use an explicit `if key not in d:` check, or `defaultdict` with a factory.
+
+### `d[k]` vs `d.get(k)` vs `d.setdefault` — a quick decision tree
+
+- Want to crash on missing? `d[k]`.
+- Want a default but don't want to store it? `d.get(k, default)`.
+- Want a default *and* want to store it for next time? `d.setdefault(k, default)`.
+
+### Merging with `|` and `|=` (3.9+)
+
+Since Python 3.9, dicts support the `|` union operator (non-destructive merge) and `|=` (in-place merge). The right operand wins on key collisions.
+
+```python
+>>> a = {"x": 1, "y": 2}
+>>> b = {"y": 99, "z": 3}
+>>> a | b
+{'x': 1, 'y': 99, 'z': 3}
+>>> a  # unchanged
+{'x': 1, 'y': 2}
+>>> a |= b
+>>> a
+{'x': 1, 'y': 99, 'z': 3}
+```
+
+This replaces the older idioms — `{**a, **b}` for non-destructive merge, `a.update(b)` for in-place. Both still work; `|` and `|=` are nicer on the eyes and parallel the set operators.
+
+> **Aside:** `{**a, **b}` is still useful when you want to merge more than two dicts in one expression, or mix a dict with literal key-value pairs: `{**defaults, **overrides, "timestamp": now()}`. The `|` operator doesn't accept literals as operands — both sides must be dicts.

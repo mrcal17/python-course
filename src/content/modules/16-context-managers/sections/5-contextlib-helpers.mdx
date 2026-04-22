@@ -1,0 +1,89 @@
+---
+kind: section
+title: "contextlib helpers"
+order: 5
+moduleSlug: "16-context-managers"
+---
+
+`contextlib` is a small standard-library module full of context-manager utilities. A handful come up over and over.
+
+**`contextlib.closing(thing)`** — wrap an object with a `.close()` method (but no `__exit__`) so it works in a `with` block. The classic case is older APIs that pre-date the context manager protocol, or libraries that give you something close-able but not context-managed. `urllib.request.urlopen` returns a response object that *is* a context manager today, but many third-party clients still aren't — `closing` plugs the gap:
+
+```python
+from contextlib import closing
+from urllib.request import urlopen
+
+with closing(urlopen("https://example.com")) as response:
+    body = response.read()
+# response.close() ran on exit.
+```
+
+If the object already has `__enter__` / `__exit__`, use it directly — `closing` is specifically for the close-but-not-a-context-manager case.
+
+**`contextlib.suppress(*exceptions)`** — swallow specific exception types if they propagate out of the block. Equivalent to `try: ... except (A, B): pass` but three lines shorter and more visible:
+
+```python
+from contextlib import suppress
+import os
+
+with suppress(FileNotFoundError):
+    os.remove("maybe_exists.tmp")
+# If the file didn't exist, we moved on. Any other exception still propagates.
+```
+
+Use sparingly. "Swallow exceptions and pretend nothing happened" is the classic way to hide bugs, and `suppress` makes it easy. It's the right tool for intentional "I don't care if this failed" code — cleanup, best-effort deletes — and the wrong tool for defensive programming you haven't thought through.
+
+**`contextlib.redirect_stdout(f)` / `contextlib.redirect_stderr(f)`** — temporarily point `sys.stdout` or `sys.stderr` at a file-like object. Useful for capturing output from code that prints instead of returning, or for silencing noisy libraries:
+
+```python
+import io
+from contextlib import redirect_stdout
+
+buf = io.StringIO()
+with redirect_stdout(buf):
+    help(list)
+captured = buf.getvalue()
+```
+
+Original `sys.stdout` is restored on exit, even if the body raises. There's also a related `contextlib.redirect_stderr` with identical semantics for stderr.
+
+**`contextlib.nullcontext(enter_result=None)`** — a context manager that does nothing. Returns `enter_result` from `__enter__`, does nothing in `__exit__`. It exists for one specific reason: conditional context managers. You want either "with a real lock" or "with no lock at all," and you don't want two copies of the body:
+
+```python
+from contextlib import nullcontext
+
+cm = lock if use_locking else nullcontext()
+with cm:
+    do_work()
+```
+
+Also useful when a function takes "either a path to open, or an already-open file":
+
+```python
+def process(src):
+    if isinstance(src, str):
+        cm = open(src)
+    else:
+        cm = nullcontext(src)   # already open; don't close it
+    with cm as f:
+        return f.read()
+```
+
+That idiom is worth internalizing — it lets the caller choose ownership.
+
+**`contextlib.chdir(path)` (Python 3.11+)** — temporarily change the working directory. On exit, restores whatever the previous cwd was, even on exception:
+
+```python
+from contextlib import chdir
+
+with chdir("/tmp"):
+    # cwd is /tmp here; any relative paths resolve against it.
+    ...
+# cwd is back to what it was before.
+```
+
+Before 3.11, you wrote this by hand with `os.getcwd()` and `os.chdir()` inside a `try` / `finally`, or used a `@contextmanager` generator. The stdlib version is not magic — it's exactly that idiom, blessed.
+
+A few more that come up less often but are worth knowing about: `contextlib.AbstractContextManager` (an ABC — subclass it to get a default `__enter__` that returns `self`, and register `.close()` methods as `__exit__`-compatible), `contextlib.ContextDecorator` (makes a context manager also usable as a decorator — covered more in section 6 patterns), and `contextlib.aclosing` / `contextlib.AsyncExitStack` / `contextlib.asynccontextmanager` (the async siblings of the tools above).
+
+> **Note:** `contextlib` is all pure Python — you can read the source in the standard library (`Lib/contextlib.py`) in about fifteen minutes. It's one of the cleanest modules in the stdlib and a great place to see idiomatic context manager code in the wild.

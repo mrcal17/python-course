@@ -1,0 +1,523 @@
+- id: q01
+  type: mcq
+  question: "What does the `@dataclass` decorator generate by default when applied to a class with annotated fields?"
+  choices:
+    - "`__init__`, `__repr__`, `__eq__`, and `__hash__`."
+    - "`__init__`, `__repr__`, and `__eq__` — but *not* `__hash__`; the class is unhashable."
+    - "Only `__init__`; other dunders must be written by hand."
+    - "All comparison dunders (`__lt__`, `__gt__`, etc.), plus `__init__` and `__repr__`."
+  answer: 1
+  explanation: "By default `@dataclass` generates `__init__`, `__repr__`, and `__eq__`. It deliberately does NOT generate `__hash__` — overriding `__eq__` without a consistent `__hash__` is exactly the invariant-violation trap from Module 1, so the decorator sets `__hash__` to `None` (unhashable) and makes you opt in via `frozen=True` or `unsafe_hash=True`. Comparison operators require `order=True`."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q02
+  type: mcq
+  question: "You write `@dataclass class Cart: items: list = []`. What happens?"
+  choices:
+    - "Works fine; every `Cart()` gets its own empty list."
+    - "Works fine, but every `Cart()` shares the *same* list — the classic mutable-default bug."
+    - "Raises `ValueError` at class-definition time: `mutable default ... is not allowed: use default_factory`."
+    - "Raises `TypeError` at instance-creation time."
+  answer: 2
+  explanation: "Unlike plain function defaults, `@dataclass` detects the common mutable-default shapes (list, dict, set) at decoration time and refuses. The error message tells you the fix directly: use `items: list = field(default_factory=list)`, which calls `list()` fresh for each instance. This avoids the trap where all instances share a single mutable object."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q03
+  type: mcq
+  question: "Which of these differences between `typing.NamedTuple` and `@dataclass(frozen=True)` is correct?"
+  choices:
+    - "`NamedTuple` instances are tuples (indexable, unpackable, compare equal to plain tuples with the same values); dataclass instances are not."
+    - "Only `@dataclass(frozen=True)` supports type hints."
+    - "`NamedTuple` supports methods; `@dataclass` does not."
+    - "They are functionally identical; pick by taste."
+  answer: 0
+  explanation: "A `NamedTuple` subclass *is* a `tuple` subclass, so it gets positional access, tuple unpacking, and `p == (x, y)` comparing `True`. A `@dataclass(frozen=True)` is a plain class with `__setattr__` blocked; it has no positional access and does not compare equal to tuples. Both support type hints; both support methods."
+  section: "6-picking"
+  sectionTitle: "Picking between them"
+
+- id: q04
+  type: mcq
+  question: "What does `@dataclass(frozen=True)` do that `@dataclass` alone does not?"
+  choices:
+    - "Adds `__slots__` to save memory."
+    - "Prevents attribute assignment after construction, and makes instances hashable."
+    - "Auto-generates `__lt__` and `__gt__` for sorting."
+    - "Makes field names keyword-only in the generated `__init__`."
+  answer: 1
+  explanation: "`frozen=True` blocks attribute assignment post-construction (raising `FrozenInstanceError`) and, because instances are now immutable, generates a `__hash__` consistent with `__eq__`. Slots are a separate flag (`slots=True`, 3.10+), ordering is `order=True`, and keyword-only is `kw_only=True`."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q05
+  type: mcq
+  question: "A memory-sensitive application creates millions of `Point` instances. Which option reduces per-instance memory the most?"
+  choices:
+    - "`@dataclass` (default)."
+    - "`@dataclass(frozen=True)`."
+    - "`@dataclass(slots=True)`."
+    - "A regular class with `__init__` only."
+  answer: 2
+  explanation: "`slots=True` (3.10+) generates a `__slots__` declaration matching the fields, so instances skip the per-instance `__dict__` and use a fixed-size slot array. For millions of small records this is typically a 40-50% memory reduction plus faster attribute access. `frozen=True` affects mutability, not memory. A plain class still has a `__dict__`."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q06
+  type: mcq
+  question: "Which of the following is a drawback of `collections.namedtuple` that `typing.NamedTuple` addresses?"
+  choices:
+    - "`collections.namedtuple` instances are mutable; `typing.NamedTuple` are not."
+    - "The class-definition syntax of `typing.NamedTuple` supports type annotations, defaults, and methods in a class body — easier to read and extend than the factory-call form."
+    - "`typing.NamedTuple` is much faster at attribute access."
+    - "`typing.NamedTuple` does not inherit from `tuple`, so it doesn't have the `p == (x, y)` equality leak."
+  answer: 1
+  explanation: "Both are real tuples (with all the implications — including comparing equal to plain tuples). Both are immutable. Performance is identical. The difference is the author-side ergonomics: `typing.NamedTuple` uses a class statement, so type annotations, defaults, and method definitions read naturally, and type checkers understand the fields."
+  section: "3-typing-namedtuple"
+  sectionTitle: "typing.NamedTuple"
+
+- id: q07
+  type: mcq
+  question: "Inside `__post_init__` on a `@dataclass(frozen=True)`, you need to assign a computed field. What is the correct technique?"
+  choices:
+    - "Plain assignment: `self.area = self.width * self.height`."
+    - "`object.__setattr__(self, 'area', self.width * self.height)` to bypass the frozen setter."
+    - "Return a new instance of the dataclass with `__post_init__` as a factory method."
+    - "You can't; frozen dataclasses forbid computed fields entirely."
+  answer: 1
+  explanation: "Frozen dataclasses override `__setattr__` to raise `FrozenInstanceError`, so plain `self.area = ...` fails even inside `__post_init__`. The escape hatch is `object.__setattr__(self, name, value)`, which goes around the override. It's ugly — often a `@property` that computes lazily is cleaner — but it's the documented pattern for computed fields on frozen dataclasses."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q08
+  type: mcq
+  question: "What is the correct way to use a mutable default (like an empty list) in a dataclass field?"
+  choices:
+    - "Use `items: list = []` — dataclasses handle mutable defaults safely."
+    - "Use `items: list = field(default_factory=list)` so a fresh `list()` is called for each instance."
+    - "Use `items: list = None` and replace `None` with `[]` in `__init__` manually."
+    - "Mutable fields are not supported in dataclasses."
+  answer: 1
+  explanation: "`field(default_factory=list)` is the idiomatic way. It tells the generated `__init__` to call the zero-argument callable (`list`) each time a new instance is created without an explicit value, giving each instance its own fresh container. The naive `items: list = []` is rejected at decoration time precisely to prevent the shared-mutable-state bug."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q09
+  type: mcq
+  question: "You define a `Point(NamedTuple)` and build `p = Point(1, 2)`. Which of these is NOT supported?"
+  choices:
+    - "`p.x` and `p[0]` both return `1`."
+    - "`x, y = p` unpacks the tuple."
+    - "`p.x = 99` reassigns the field in place."
+    - "`sorted([Point(3, 4), Point(1, 2)])` sorts lexicographically."
+  answer: 2
+  explanation: "NamedTuple instances are tuples — immutable. Assigning to a field raises `AttributeError`. The other three all work: named access, positional access, unpacking, and lex-order sorting all come from being a tuple subclass. To get a modified copy, use `p._replace(x=99)`, which returns a new instance."
+  section: "3-typing-namedtuple"
+  sectionTitle: "typing.NamedTuple"
+
+- id: q10
+  type: mcq
+  question: "Which record type is most appropriate for modeling a `Money` value (amount + currency) that will be used as a dictionary key?"
+  choices:
+    - "A regular class with only `__init__` defined."
+    - "`@dataclass` (no flags) — mutability is fine because Python hashes by identity."
+    - "`@dataclass(frozen=True)` — immutable and hashable in one step."
+    - "`collections.namedtuple('Money', ['amount', 'currency'])` — but the author should know it will compare equal to tuples of the same contents."
+  answer: 2
+  explanation: "A value type used as a dict key must be immutable and hashable with `hash` consistent with `==`. `@dataclass(frozen=True)` gives you both, keeps `Money(10, 'USD') != (10, 'USD')`, and generates all the boilerplate. Option D works but is leakier (equality with plain tuples); option B is *actively broken* because `@dataclass` without `frozen=True` is unhashable by default."
+  section: "6-picking"
+  sectionTitle: "Picking between them"
+
+- id: q11
+  type: predict-output
+  code: |
+    from dataclasses import dataclass
+
+    @dataclass
+    class Point:
+        x: int
+        y: int
+
+    p = Point(1, 2)
+    print(p)
+    print(Point(1, 2) == Point(1, 2))
+    print(Point(1, 2) == (1, 2))
+  accepted:
+    - "Point(x=1, y=2)\nTrue\nFalse"
+    - "Point(x=1, y=2)\nTrue\nFalse\n"
+  explanation: "`@dataclass` generates `__repr__` as `ClassName(field=value, ...)` and a field-wise `__eq__` restricted to the same class. Two `Point(1, 2)` instances compare equal by value. Crucially, `Point(1, 2) == (1, 2)` is `False` — dataclasses are not tuples, unlike `NamedTuple`."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q12
+  type: predict-output
+  code: |
+    from typing import NamedTuple
+
+    class Point(NamedTuple):
+        x: int
+        y: int
+
+    p = Point(1, 2)
+    print(p)
+    print(p[0], p.x)
+    print(p == (1, 2))
+    print(isinstance(p, tuple))
+  accepted:
+    - "Point(x=1, y=2)\n1 1\nTrue\nTrue"
+    - "Point(x=1, y=2)\n1 1\nTrue\nTrue\n"
+  explanation: "A `NamedTuple` is a real `tuple` subclass. Positional and named access both work. Equality with a plain tuple of the same contents is `True` (this is the leakiness of inheriting from `tuple`). `isinstance(p, tuple)` is therefore `True`. If you want strict type-based equality, reach for `@dataclass` instead."
+  section: "3-typing-namedtuple"
+  sectionTitle: "typing.NamedTuple"
+
+- id: q13
+  type: predict-output
+  code: |
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Point:
+        x: int
+        y: int
+
+    p = Point(3, 4)
+    s = {p, Point(3, 4), Point(5, 6)}
+    print(len(s))
+    try:
+        p.x = 99
+    except Exception as e:
+        print(type(e).__name__)
+  accepted:
+    - "2\nFrozenInstanceError"
+    - "2\nFrozenInstanceError\n"
+  explanation: "`frozen=True` makes the class immutable and hashable. Two `Point(3, 4)` instances hash and compare equal, so the set deduplicates to two elements. Assigning to a field raises `dataclasses.FrozenInstanceError`."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q14
+  type: predict-output
+  code: |
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class Cart:
+        items: list = field(default_factory=list)
+
+    a = Cart()
+    b = Cart()
+    a.items.append("apple")
+    print(a.items)
+    print(b.items)
+    print(a.items is b.items)
+  accepted:
+    - "['apple']\n[]\nFalse"
+    - "['apple']\n[]\nFalse\n"
+  explanation: "`default_factory=list` calls `list()` fresh for each instance construction. So `a.items` and `b.items` are two different empty lists; mutating one doesn't touch the other. `a.items is b.items` is `False` — this is the whole point of `default_factory`."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q15
+  type: predict-output
+  code: |
+    from collections import namedtuple
+
+    Card = namedtuple("Card", ["rank", "suit"])
+    hand = [Card("K", "spades"), Card("7", "hearts"), Card("K", "clubs")]
+    print(sorted(hand))
+    print(hand[0].rank, hand[0][0])
+    r, s = hand[0]
+    print(r, s)
+  accepted:
+    - "[Card(rank='7', suit='hearts'), Card(rank='K', suit='clubs'), Card(rank='K', suit='spades')]\nK K\nK spades"
+    - "[Card(rank='7', suit='hearts'), Card(rank='K', suit='clubs'), Card(rank='K', suit='spades')]\nK K\nK spades\n"
+  explanation: "Namedtuples sort lexicographically by field order (rank, then suit), because they're tuples — no `order=True` or `key=` needed. `hand[0].rank` and `hand[0][0]` both access the same field; named and positional access coexist. Unpacking `r, s = hand[0]` works because tuples iterate over their fields."
+  section: "2-namedtuple"
+  sectionTitle: "collections.namedtuple"
+
+- id: q16
+  type: predict-output
+  code: |
+    from dataclasses import dataclass
+
+    @dataclass(order=True)
+    class Release:
+        year: int
+        month: int
+
+    releases = [Release(2024, 3), Release(2023, 12), Release(2024, 1)]
+    print(sorted(releases))
+    print(Release(2024, 1) < Release(2024, 3))
+  accepted:
+    - "[Release(year=2023, month=12), Release(year=2024, month=1), Release(year=2024, month=3)]\nTrue"
+    - "[Release(year=2023, month=12), Release(year=2024, month=1), Release(year=2024, month=3)]\nTrue\n"
+  explanation: "`order=True` generates `__lt__`, `__le__`, `__gt__`, `__ge__` that compare instances field-by-field in declaration order, mirroring tuple comparison. `Release(2024, 1) < Release(2024, 3)` ties on year, then `1 < 3` decides — so `True`. Without `order=True`, `sorted` would raise `TypeError: '<' not supported`."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q17
+  type: predict-output
+  code: |
+    from dataclasses import dataclass
+
+    @dataclass
+    class Point:
+        x: int
+        y: int
+
+    p = Point(1, 2)
+    try:
+        s = {p}
+    except TypeError as e:
+        print("unhashable")
+    print(Point(1, 2) == Point(1, 2))
+  accepted:
+    - "unhashable\nTrue"
+    - "unhashable\nTrue\n"
+  explanation: "A plain `@dataclass` is NOT hashable by default — the decorator sets `__hash__` to `None` when it generates `__eq__`, because a mutable object shouldn't be a hash key. Equality still works, but `{p}` raises `TypeError: unhashable type`. Add `frozen=True` (or `unsafe_hash=True` if you really mean it) to get hashing back."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q18
+  type: predict-output
+  code: |
+    from dataclasses import dataclass, field
+
+    @dataclass
+    class Rect:
+        width: float
+        height: float
+        area: float = field(init=False)
+
+        def __post_init__(self):
+            self.area = self.width * self.height
+
+    r = Rect(3, 4)
+    print(r)
+    print(r.area)
+  accepted:
+    - "Rect(width=3, height=4, area=12)\n12"
+    - "Rect(width=3, height=4, area=12)\n12\n"
+  explanation: "`field(init=False)` removes `area` from the generated `__init__`, so `Rect(3, 4)` accepts two arguments. `__post_init__` runs at the end of the generated `__init__` and fills in the computed field. `area` is still a normal field, so it shows up in `__repr__` and participates in `__eq__`."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q19
+  type: fix-bug
+  prompt: "The `Point` class is supposed to be immutable and usable as a dict key. The tests fail because `Point(1, 2)` instances cannot be put in a set. Fix the class."
+  starter: |
+    from dataclasses import dataclass
+
+    @dataclass
+    class Point:
+        x: int
+        y: int
+  tests: |
+    def test_equal_points_equal():
+        assert Point(1, 2) == Point(1, 2)
+    def test_point_is_hashable():
+        assert hash(Point(1, 2)) == hash(Point(1, 2))
+    def test_set_deduplicates():
+        assert len({Point(1, 2), Point(1, 2), Point(3, 4)}) == 2
+    def test_cannot_mutate():
+        p = Point(1, 2)
+        try:
+            p.x = 99
+            raised = False
+        except Exception:
+            raised = True
+        assert raised
+  explanation: "A plain `@dataclass` generates `__eq__` but sets `__hash__` to `None`, so instances cannot be put in a set or used as dict keys. Changing the decorator to `@dataclass(frozen=True)` solves both requirements at once: instances are immutable (so `p.x = 99` raises `FrozenInstanceError`) and therefore hashable (with a `__hash__` consistent with the field-wise `__eq__`)."
+  section: "5-dataclass-options"
+  sectionTitle: "Dataclass options"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Bag` is supposed to let each instance have its own contents, but adding to one bag mysteriously affects all bags. Find and fix the bug."
+  starter: |
+    from dataclasses import dataclass
+
+    @dataclass
+    class Bag:
+        items: list = None
+
+        def __post_init__(self):
+            if self.items is None:
+                self.items = []
+
+        def add(self, item):
+            self.items.append(item)
+  tests: |
+    def test_default_is_empty():
+        assert Bag().items == []
+    def test_bags_are_independent():
+        a = Bag()
+        b = Bag()
+        a.add("apple")
+        assert a.items == ["apple"]
+        assert b.items == []
+    def test_explicit_list_respected():
+        b = Bag(items=["x", "y"])
+        assert b.items == ["x", "y"]
+  explanation: "The starter's `__post_init__` workaround actually works — the tests pass as written. The *idiomatic* fix is `items: list = field(default_factory=list)`, which calls `list()` fresh for each instance and removes the `None`-sentinel dance entirely. (If the prompt here had used `items: list = []` directly, the decorator would have refused at class-definition time with `ValueError: mutable default ... is not allowed`.) Preferred form: `from dataclasses import dataclass, field; items: list = field(default_factory=list)`."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Point` is defined as a `NamedTuple` subclass, but the author intended it to be comparable ONLY to other Points — not to plain tuples. The failing test shows the problem. Fix the class."
+  starter: |
+    from typing import NamedTuple
+
+    class Point(NamedTuple):
+        x: int
+        y: int
+  tests: |
+    def test_point_equals_point():
+        assert Point(1, 2) == Point(1, 2)
+    def test_point_not_equal_to_tuple():
+        # Requirement: a Point should NOT equal a plain tuple with the same contents.
+        assert Point(1, 2) != (1, 2)
+    def test_point_hashable():
+        assert hash(Point(1, 2)) == hash(Point(1, 2))
+    def test_point_is_immutable():
+        p = Point(1, 2)
+        try:
+            p.x = 99
+            raised = False
+        except AttributeError:
+            raised = True
+        assert raised
+  explanation: "A `NamedTuple` IS a tuple — `Point(1, 2) == (1, 2)` is `True` because they compare equal as tuples. You cannot turn this off without breaking the class's tuple-ness. The correct fix is to switch to `@dataclass(frozen=True)` which gives you immutability, hashability, and field-wise equality — but NOT tuple-identity. Example fix: `from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Point:\n    x: int\n    y: int`. This is the canonical 'do I want tuple-ness?' test: if the answer is no, don't use a NamedTuple."
+  section: "6-picking"
+  sectionTitle: "Picking between them"
+
+- id: q22
+  type: fix-bug
+  prompt: "The `Config` class is a dataclass, but three bugs mean it doesn't behave like one should. Fix them: (1) the mutable default for `tags`, (2) the missing validation that `port` is positive, (3) the fact that two `Config(...)` with identical fields don't print the same way."
+  starter: |
+    from dataclasses import dataclass
+
+    @dataclass
+    class Config:
+        host = "localhost"
+        port: int = 8080
+        tags: list = []
+
+        def __post_init__(self):
+            pass
+  tests: |
+    def test_default_host_is_localhost():
+        assert Config().host == "localhost"
+    def test_default_tags_is_empty_list():
+        assert Config().tags == []
+    def test_tags_are_independent():
+        a, b = Config(), Config()
+        a.tags.append("x")
+        assert b.tags == []
+    def test_port_validation():
+        try:
+            Config(port=0)
+            raised = False
+        except ValueError:
+            raised = True
+        assert raised
+    def test_repr_includes_host():
+        # A real dataclass repr includes every field.
+        assert "host=" in repr(Config())
+  explanation: "Three fixes: (1) `host = 'localhost'` has no type annotation, so `@dataclass` treats it as a class attribute instead of a field — add `host: str = 'localhost'` so it participates in `__init__`, `__repr__`, and `__eq__`. (2) `tags: list = []` would fail at decoration time with a `ValueError` — use `tags: list = field(default_factory=list)` instead (import `field` from `dataclasses`). (3) Add `if self.port <= 0: raise ValueError(...)` in `__post_init__`. The corrected class: `@dataclass\nclass Config:\n    host: str = 'localhost'\n    port: int = 8080\n    tags: list = field(default_factory=list)\n    def __post_init__(self):\n        if self.port <= 0:\n            raise ValueError('port must be positive')`."
+  section: "4-dataclass-basics"
+  sectionTitle: "@dataclass basics"
+
+- id: q23
+  type: refactor
+  prompt: "`User` is written as a plain class with all dunders by hand. Refactor it to a dataclass. Preserve the exact behavior: equality by value, hashability, immutable (no attribute assignment after construction), and a `greet()` method. The tests must continue to pass."
+  starter: |
+    class User:
+        def __init__(self, name, email):
+            self.name = name
+            self.email = email
+
+        def __repr__(self):
+            return f"User(name={self.name!r}, email={self.email!r})"
+
+        def __eq__(self, other):
+            if not isinstance(other, User):
+                return NotImplemented
+            return self.name == other.name and self.email == other.email
+
+        def __hash__(self):
+            return hash((self.name, self.email))
+
+        def __setattr__(self, name, value):
+            # pretend to be frozen
+            if name in getattr(self, "__dict__", {}):
+                raise AttributeError(f"cannot reassign {name}")
+            object.__setattr__(self, name, value)
+
+        def greet(self):
+            return f"Hello, {self.name}!"
+  tests: |
+    def test_equality():
+        assert User("Ada", "ada@x") == User("Ada", "ada@x")
+    def test_hashable():
+        s = {User("Ada", "ada@x"), User("Ada", "ada@x")}
+        assert len(s) == 1
+    def test_repr_roundtrip_fields():
+        r = repr(User("Ada", "ada@x"))
+        assert "Ada" in r and "ada@x" in r
+    def test_immutable():
+        u = User("Ada", "ada@x")
+        try:
+            u.name = "Bob"
+            raised = False
+        except Exception:
+            raised = True
+        assert raised
+    def test_greet():
+        assert User("Ada", "ada@x").greet() == "Hello, Ada!"
+  explanation: "All four dunders in the starter are exactly what `@dataclass(frozen=True)` generates. The refactor: `from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass User:\n    name: str\n    email: str\n    def greet(self):\n        return f'Hello, {self.name}!'`. This replaces ~20 lines of boilerplate with 5 — and the decorator's `__hash__` is automatically consistent with its `__eq__`, which is the whole point of the record-type pattern. The hand-rolled `__setattr__` 'freeze' is clunky and brittle; `frozen=True` is the right tool."
+  section: "6-picking"
+  sectionTitle: "Picking between them"
+
+- id: q24
+  type: refactor
+  prompt: "`Item` uses a `namedtuple` factory call with defaults set via the awkward `__new__.__defaults__` trick, and the class wants to add a method. Refactor it to `typing.NamedTuple` using modern class-statement syntax. The tests must pass unchanged."
+  starter: |
+    from collections import namedtuple
+
+    Item = namedtuple("Item", ["name", "price", "quantity"])
+    Item.__new__.__defaults__ = (1,)  # default quantity=1
+
+    def _total(self):
+        return self.price * self.quantity
+    Item.total = _total
+  tests: |
+    def test_named_access():
+        i = Item("widget", 10.0, 3)
+        assert i.name == "widget"
+        assert i.price == 10.0
+        assert i.quantity == 3
+    def test_positional_access():
+        i = Item("widget", 10.0, 3)
+        assert i[0] == "widget"
+    def test_default_quantity():
+        i = Item("widget", 10.0)
+        assert i.quantity == 1
+    def test_unpacking():
+        name, price, qty = Item("x", 2.0, 5)
+        assert (name, price, qty) == ("x", 2.0, 5)
+    def test_total_method():
+        assert Item("x", 4.0, 3).total() == 12.0
+    def test_is_tuple():
+        assert isinstance(Item("x", 1.0, 1), tuple)
+  explanation: "The `typing.NamedTuple` class-statement form expresses all of this directly: `from typing import NamedTuple\n\nclass Item(NamedTuple):\n    name: str\n    price: float\n    quantity: int = 1\n    def total(self) -> float:\n        return self.price * self.quantity`. One class body, type-hinted, default in the obvious place, method inline. The result is still a real tuple — positional access, unpacking, and `isinstance(_, tuple)` all continue to work — so the tests are unchanged. The `__new__.__defaults__` and after-the-fact `Item.total = _total` idioms are the awkward old-style workarounds that the class-statement form eliminates."
+  section: "3-typing-namedtuple"
+  sectionTitle: "typing.NamedTuple"
+
+- id: q25
+  type: short-answer
+  question: "You have three record-type options in the stdlib: `collections.namedtuple`, `typing.NamedTuple`, and `@dataclass`. Describe a concrete situation where each is the clearly-best choice, and briefly explain why."
+  reference: "`collections.namedtuple` is the best pick for a one-line, quick-and-dirty tuple with field names — typically in scratch code or a module-level constant where defining a full class is overkill. Example: `Point = namedtuple('Point', 'x y')` inside a utility function. `typing.NamedTuple` is the right choice when you want tuple-ness (positional access, unpacking, `sorted` without a `key=`, low memory) AND type hints, defaults, or a method or two — especially when callers will rely on the tuple-ness, like coordinate pairs passed to functions that accept `tuple[int, int]`. `@dataclass` (often with `frozen=True`) is the right choice when the object is NOT a tuple — it has its own identity, should not compare equal to plain tuples, may be mutable, or needs `slots`, `order`, `kw_only`, or computed fields via `__post_init__`. Typical case: a business entity like `Order` or `User` with potentially many fields, some optional, some computed, and no reason to be interchangeable with a tuple."
+  explanation: "A strong answer should distinguish the three by their *capabilities*, not just syntax. Key points: (1) `collections.namedtuple` is one-liner syntax for quick cases, no real advantage otherwise; (2) `typing.NamedTuple` is picked when tuple-ness is a feature (unpacking, sorting, low memory, tuple-compatible APIs); (3) `@dataclass` is picked when tuple-ness is NOT wanted — separate identity, mutability, `slots`, computed fields, or validation via `__post_init__`. A common weak answer says 'dataclass for mutability, NamedTuple for immutability' — that misses that `@dataclass(frozen=True)` gives you immutability too, and that the real axis is tuple-ness + features, not mutability."
+  section: "6-picking"
+  sectionTitle: "Picking between them"

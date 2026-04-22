@@ -1,0 +1,103 @@
+---
+kind: section
+title: "Leaf tensor pitfalls"
+order: 5
+moduleSlug: "48-autograd-gotchas"
+---
+
+A tensor is a **leaf** if and only if it was created by the user — not as the output of an operation. The Python-level check is `x.is_leaf`. Leaves are the tensors that will actually receive `.grad` after `backward()`; non-leaf tensors don't, because autograd has no reason to accumulate gradients for intermediate values that weren't explicitly asked for.
+
+```python
+>>> import torch
+>>> x = torch.randn(3, requires_grad=True)
+>>> x.is_leaf
+True
+>>> y = x * 2
+>>> y.is_leaf
+False
+>>> y.grad_fn
+<MulBackward0 object at 0x7f...>
+```
+
+`x` is a leaf: you made it. `y` is the output of a multiplication, so it's non-leaf and has a `grad_fn`.
+
+### The `requires_grad_()` error
+
+You cannot call `.requires_grad_(True)` on a non-leaf tensor. Autograd refuses because it doesn't make sense — a non-leaf tensor's gradient isn't a thing autograd stores, so flipping the flag would be a lie.
+
+```python
+>>> y.requires_grad_(True)
+RuntimeError: you can only change requires_grad flags of leaf variables.
+If you want to use a computed variable in a subgraph that doesn't require
+differentiation use var_no_grad = var.detach().
+```
+
+The error message is actually the fix in compressed form. If you want `y`'s value but as a fresh leaf, `y.detach().clone().requires_grad_(True)` does it. That detaches, copies, and then flips the flag on the copy — which is a leaf because you just made it with `clone()` outside the graph.
+
+### Only leaves get `.grad`
+
+After `backward()`, `.grad` is populated only on leaf tensors with `requires_grad=True`:
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> y = x * 2
+>>> z = y.sum()
+>>> z.backward()
+>>> x.grad
+tensor([2., 2., 2.])
+>>> y.grad        # non-leaf, grad is None
+>>> print(y.grad)
+None
+```
+
+If you need `.grad` on an intermediate, call `y.retain_grad()` before `backward()`. That tells autograd to hold onto the gradient for this particular non-leaf. Use sparingly — it pins memory.
+
+### `.data` and in-place ops on leaves
+
+Setting `.data` on a leaf bypasses autograd's version tracking. It's the quickest way to silently break a backward pass:
+
+```python
+x = torch.randn(3, requires_grad=True)
+y = x * 2
+x.data = torch.randn(3)    # mutate x's data without autograd noticing
+y.sum().backward()
+# x.grad is now computed from the NEW x values, which is wrong —
+# the gradient should be based on whatever x was when y was computed.
+```
+
+The same hazard arises with explicit in-place ops on a leaf that's already been used in a forward pass:
+
+```python
+x = torch.randn(3, requires_grad=True)
+y = x * 2
+x.add_(1)                  # in-place on a leaf that's in a live graph
+y.sum().backward()
+# RuntimeError: a leaf Variable that requires grad is being used in an
+# in-place operation.
+```
+
+The good news is that this particular case autograd catches and raises. The `.data` bypass is the insidious one because autograd has no idea you did it. Rule: **never write `x.data = ...` on a tensor that's part of a live graph**. Use in-place ops under `torch.no_grad()` (which suspends graph construction and version tracking in the expected way), or operate on `.detach()` copies.
+
+### Operator outputs are not leaves
+
+This trips people up when they try to build parameters from expressions:
+
+```python
+w = torch.randn(3).cuda().requires_grad_(True)
+# WRONG: w is not a leaf. `.cuda()` is an op that produces a non-leaf.
+```
+
+The `.cuda()` call is an operation, so its output isn't a leaf. `requires_grad_(True)` on that non-leaf raises the error from earlier. Two fixes:
+
+```python
+# Option A: set requires_grad on the leaf before the op (but then the op breaks it)
+w = torch.randn(3, requires_grad=True).cuda()  # still broken — .cuda() is an op
+
+# Option B: create the tensor on the right device to begin with
+w = torch.randn(3, device="cuda", requires_grad=True)  # leaf, on GPU, good
+
+# Option C: allocate, move, THEN flip the flag (leaf because .cuda() precedes requires_grad)
+w = torch.randn(3).cuda().detach().requires_grad_(True)
+```
+
+Option B is the clean pattern and is what `nn.Parameter` and the init functions do for you. When you're managing tensors by hand and want a parameter, create it with `device=` and `requires_grad=True` in the factory call. That guarantees it's a leaf.

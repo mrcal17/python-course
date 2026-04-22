@@ -1,0 +1,71 @@
+---
+kind: section
+title: "type as metaclass"
+order: 2
+moduleSlug: "32-metaclasses"
+---
+
+When Python encounters the `class` statement, here's what actually happens. Consider:
+
+```python
+class Point:
+    x = 0
+    y = 0
+    def distance_from_origin(self):
+        return (self.x ** 2 + self.y ** 2) ** 0.5
+```
+
+Python's interpreter does roughly this:
+
+1. It figures out the **metaclass**. With no `metaclass=` keyword and a base of `object`, the metaclass is `type`.
+2. It builds a fresh **namespace dict** (this is where `__prepare__` can substitute a different mapping — we'll see that shortly). Everything indented inside the class body is executed with this dict as its local scope.
+3. It runs the class body. `x = 0` stores `"x": 0` in the namespace. The `def distance_from_origin(...)` stores `"distance_from_origin": <function>` in the namespace.
+4. It calls the metaclass with three arguments: the name, the bases, the populated namespace. Roughly `type("Point", (object,), namespace)`.
+5. The metaclass returns an object. That object is bound to the name `Point` in the enclosing scope.
+
+So this:
+
+```python
+class Point:
+    x = 0
+```
+
+...is essentially identical to this:
+
+```python
+Point = type("Point", (object,), {"x": 0})
+```
+
+Both produce a class named `"Point"` with a single class attribute `x = 0`. The `class` form is more readable and scales to methods, decorators, docstrings, and inheritance without ceremony, but it's sugar. Under the hood it's one more object being constructed by calling `type`.
+
+This also explains why `type` is a little philosophically strange: it is itself a class (so it must have a type), and its type is itself.
+
+```python
+>>> type(type)
+<class 'type'>
+```
+
+`type` is its own metaclass. That loop has to stop somewhere, and the interpreter stops it here. Every other class's metaclass chain eventually terminates at `type`.
+
+Now — **how does Python decide which metaclass to use?** The algorithm, simplified:
+
+```python
+class Foo(Base, metaclass=Meta):
+    ...
+```
+
+If you pass `metaclass=Meta`, that's the metaclass. If you don't, Python looks at the bases: the metaclass is the most-derived metaclass among all of the bases' types. If the bases have incompatible metaclasses (neither is a subclass of the other), Python raises `TypeError: metaclass conflict` at class-definition time. This is the rule that bites in multiple inheritance — we'll revisit it in the pitfalls section.
+
+```python
+>>> class A: pass
+>>> class B: pass
+>>> type(A), type(B)
+(<class 'type'>, <class 'type'>)
+>>> class C(A, B): pass    # both bases have metaclass 'type', fine
+>>> type(C)
+<class 'type'>
+```
+
+All three are `type`, so there's no conflict. Once you introduce a custom metaclass in one branch, this calculation starts doing real work.
+
+The point of this section: `class` statements aren't magic syntax. They're a standardized call into a metaclass, and the default metaclass is `type`. Everything in the next section is about substituting a different callable for that one call.

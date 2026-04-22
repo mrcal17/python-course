@@ -1,0 +1,90 @@
+---
+kind: section
+title: "TypedDict and Literal"
+order: 6
+moduleSlug: "22-type-hints-basics"
+---
+
+Two targeted tools for describing the shape of data that's technically just dicts and strings but has a known structure you want the checker to verify.
+
+### `TypedDict` — dicts with known keys
+
+A lot of real code passes dicts around with a specific shape: a config dict with keys like `"host"`, `"port"`, `"timeout"`; a record from JSON with known field names; an options bag. Annotating such a dict as `dict[str, Any]` throws away all the structure. `TypedDict` lets you declare what keys exist and what type each value has:
+
+```python
+from typing import TypedDict
+
+class User(TypedDict):
+    id: int
+    name: str
+    email: str
+
+def greet(user: User) -> str:
+    return f"hi {user['name']}"
+
+alice: User = {"id": 1, "name": "Alice", "email": "a@x.com"}
+greet(alice)               # ok
+greet({"id": 1})           # error: missing keys "name", "email"
+greet({"id": "x", ...})    # error: "id" should be int, got str
+```
+
+At runtime, a `TypedDict` is still just a `dict` — `isinstance(alice, dict)` is `True`, `isinstance(alice, User)` doesn't even work (it raises). The class declaration is a compile-time description; the checker uses it to verify keys and value types at every access and every dict-literal that claims to match the shape.
+
+You can access keys the usual way — `user["name"]` — and the checker will infer the correct type for each key. Typos are caught: `user["naem"]` is a type error.
+
+**Required vs `NotRequired` keys (3.11+).** By default, every key in a `TypedDict` is required. If some keys are optional (may or may not be present), mark them with `NotRequired`:
+
+```python
+from typing import TypedDict, NotRequired
+
+class Config(TypedDict):
+    host: str
+    port: int
+    timeout: NotRequired[float]   # may be omitted
+
+c1: Config = {"host": "localhost", "port": 80}            # ok
+c2: Config = {"host": "localhost", "port": 80, "timeout": 5.0}  # ok
+```
+
+There's also `Required` for the symmetric case where you've set `total=False` on the `TypedDict` (meaning "all keys optional by default") and want to mark specific keys as required. `total=False` at the class level and `NotRequired[T]` per field are two ways to spell the same idea; pick whichever keeps the common case less noisy.
+
+`TypedDict` is much better than `dict[str, Any]` for anything whose shape you know. It gives you autocomplete on the keys, catches typos, and documents the structure for the next reader.
+
+### `Literal` — specific constant values as types
+
+Sometimes a parameter must be one of a small fixed set of values — color names, modes, status codes, log levels. Spelling that as `str` is too loose; a bad string goes undetected until runtime. `Literal` lets you say "this parameter is one of exactly these values":
+
+```python
+from typing import Literal
+
+Color = Literal["red", "green", "blue"]
+
+def draw_line(color: Color) -> None:
+    print(f"drawing {color}")
+
+draw_line("red")        # ok
+draw_line("purple")     # error: "purple" is not in the allowed set
+```
+
+You can also inline `Literal[...]` without a named alias:
+
+```python
+def open_file(path: str, mode: Literal["r", "w", "a", "rb", "wb"]) -> None:
+    ...
+```
+
+`Literal` works for strings, ints, bools, and `None` — the usual enum-like constants. It pairs naturally with narrowing:
+
+```python
+def area(shape: Literal["circle", "square"], size: float) -> float:
+    if shape == "circle":
+        return 3.14 * size * size
+    else:
+        return size * size   # checker knows shape is "square" here
+```
+
+The `shape == "circle"` test narrows the literal union the same way `is None` narrows `T | None`. In the `else` branch, the checker has eliminated `"circle"` from the `Literal["circle", "square"]` and treats `shape` as `Literal["square"]`.
+
+> **Note:** `Literal` is not a replacement for `enum.Enum`. If the values have behavior attached, or if you want exhaustive iteration, use an enum. `Literal` is the lightweight option for when you just have a small set of string or integer constants and don't want the enum boilerplate.
+
+Between `TypedDict` and `Literal`, you can describe the shape of configuration dicts, JSON-shaped records, and API request/response payloads with enough precision that the checker catches most structural mistakes — the kind of mistakes that previously only surfaced at runtime when a caller passed the wrong thing.

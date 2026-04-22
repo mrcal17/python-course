@@ -1,0 +1,549 @@
+- id: q01
+  type: mcq
+  question: "In modern Python (3.12+), which file is the single-source-of-truth manifest for a package's metadata, dependencies, and build configuration?"
+  choices:
+    - "`setup.py`"
+    - "`setup.cfg`"
+    - "`pyproject.toml`"
+    - "`requirements.txt`"
+  answer: 2
+  explanation: "PEP 517/518/621 standardized `pyproject.toml` as the single manifest. `setup.py` still technically works with `setuptools` but is deprecated; `setup.cfg` was an interim stop on the way to `pyproject.toml`; `requirements.txt` is an installer input file, not a manifest — it tells `pip` what to install, it does not describe a package's own metadata."
+  section: "2-pyproject-toml"
+  sectionTitle: "pyproject.toml"
+
+- id: q02
+  type: mcq
+  question: "What distinguishes a regular package from a namespace package?"
+  choices:
+    - "A regular package has `__init__.py`; a namespace package does not, and can be split across multiple directories on `sys.path`."
+    - "A regular package can have submodules; a namespace package cannot."
+    - "Namespace packages are deprecated and should not be used in new code."
+    - "Regular packages are compiled to bytecode; namespace packages are not."
+  answer: 0
+  explanation: "PEP 420 introduced namespace packages — directories without `__init__.py` that Python treats as packages. The key property is that multiple directories on `sys.path` with the same name can contribute to the same namespace package (useful for plugin systems). Regular packages always have `__init__.py` and live in exactly one directory. Both are supported; for your own code, regular packages are the simpler default."
+  section: "1-modules-packages"
+  sectionTitle: "Modules and packages"
+
+- id: q03
+  type: mcq
+  question: "You create a venv with `python -m venv .venv` and `pip install requests` inside it. Where does the `requests` package end up on disk?"
+  choices:
+    - "In the system Python's `site-packages` directory."
+    - "In `.venv/lib/pythonX.Y/site-packages/requests/` (or the Windows equivalent)."
+    - "In `~/.cache/pip/`."
+    - "Nowhere on disk — pip keeps it in memory."
+  answer: 1
+  explanation: "Each venv has its own `site-packages` directory inside the venv, and activating (or using the venv's `python`/`pip`) makes `sys.path` point there. That is the whole mechanism of per-project isolation — install requests twice, into two different venvs, and they are two separate installations in two separate directories."
+  section: "3-virtual-envs"
+  sectionTitle: "Virtual environments"
+
+- id: q04
+  type: mcq
+  question: "In `[project.scripts]`, what does the entry `mytool = \"mypkg.cli:main\"` do when a user `pip install`s the package?"
+  choices:
+    - "It adds `mypkg.cli.main` to `mypkg/__init__.py` as a re-export."
+    - "It writes an executable shim into the environment's `bin/` (or `Scripts/`) directory that imports `mypkg.cli` and calls `main()`, so typing `mytool` in the shell runs that function."
+    - "It registers `mytool` as a pytest plugin."
+    - "It aliases the Python command `python -m mypkg.cli` so `mytool` runs it from any directory."
+  answer: 1
+  explanation: "`[project.scripts]` creates a console entry point. At install time the installer writes a tiny Python script into the environment's `bin/` (Unix) or `Scripts/` (Windows) directory — roughly `from mypkg.cli import main; sys.exit(main())` with an appropriate shebang. Because the venv's `bin/` is on `PATH` after activation, typing `mytool` runs that script, which runs your function."
+  section: "6-entry-points"
+  sectionTitle: "Entry points and CLIs"
+
+- id: q05
+  type: mcq
+  question: "What is the role of the `[build-system]` table in `pyproject.toml`?"
+  choices:
+    - "It lists the runtime dependencies of the package."
+    - "It specifies which build backend (e.g. `hatchling`, `setuptools`) should be used to turn the source tree into a wheel, and what it needs installed to run."
+    - "It configures CI build steps."
+    - "It is an optional legacy table that modern tools ignore."
+  answer: 1
+  explanation: "`[build-system]` is the PEP 517/518 declaration: `requires` names the build-time dependencies (e.g. `hatchling`), and `build-backend` names the Python object that implements the build-backend hooks. Installers read this table first, install the requires into an isolated environment, and then invoke the backend to produce the wheel. It has nothing to do with runtime dependencies (those go in `[project] dependencies`)."
+  section: "2-pyproject-toml"
+  sectionTitle: "pyproject.toml"
+
+- id: q06
+  type: mcq
+  question: "Which command installs a package in **editable** mode from the current directory, so edits to the source immediately take effect without reinstalling?"
+  choices:
+    - "`pip install .`"
+    - "`pip install -e .`"
+    - "`pip install --editable-mode .`"
+    - "`pip install --develop .`"
+  answer: 1
+  explanation: "`pip install -e .` (the `-e` flag, short for `--editable`) creates a pointer install — a small file in `site-packages` that directs Python to import the package from your source tree. Subsequent edits to the source are picked up on the next import, with no reinstall. `pip install .` (without `-e`) copies the built wheel into `site-packages`, so edits have no effect until you reinstall."
+  section: "3-virtual-envs"
+  sectionTitle: "Virtual environments"
+
+- id: q07
+  type: mcq
+  question: "What is the difference between a wheel (`.whl`) and a source distribution (`.tar.gz`)?"
+  choices:
+    - "They are identical formats with different extensions."
+    - "A wheel is a pre-built archive that installs without any build step; an sdist is the source tree, and an installer that gets an sdist must invoke the build backend to produce a wheel before installing."
+    - "A wheel is for Python 3, an sdist is for Python 2."
+    - "Wheels contain only binary C extensions; sdists contain only Python source."
+  answer: 1
+  explanation: "Wheels are the fast-install format: a ZIP with a `.dist-info/` directory and the package contents, unpacked straight into `site-packages`. Sdists are the source, requiring the build backend to be installed and invoked to produce a wheel. Installers prefer wheels when a compatible one exists, and fall back to building from sdist otherwise. Pure-Python packages produce one universal wheel (`py3-none-any`); packages with C extensions produce per-platform wheels."
+  section: "5-build-publish"
+  sectionTitle: "Building and publishing"
+
+- id: q08
+  type: mcq
+  question: "Which statement about `uv` in 2025–2026 is most accurate?"
+  choices:
+    - "`uv` replaces Python itself — you no longer need the CPython interpreter."
+    - "`uv` is a fast Rust-based installer and resolver, near-drop-in compatible with `pip` for most commands, that also offers project-workflow commands (`uv sync`, `uv run`, `uv lock`)."
+    - "`uv` is a deprecated predecessor to `pip`."
+    - "`uv` only works with packages authored specifically for it."
+  answer: 1
+  explanation: "`uv` is Astral's Rust-based installer/resolver. `uv pip install` accepts the same arguments as `pip install` and installs into the same `site-packages` with identical semantics, just much faster. Beyond that it adds project-level commands (`uv venv`, `uv sync`, `uv run`, `uv add`, `uv lock`) inspired by `cargo`/`poetry`. It does not replace the Python interpreter; it reads the same `pyproject.toml` every other tool does."
+  section: "4-uv-and-installers"
+  sectionTitle: "uv (and pip)"
+
+- id: q09
+  type: mcq
+  question: "Under SemVer (semantic versioning), a project at version 1.4.2 releases a new version that fixes a bug but changes no public API. What should the new version be?"
+  choices:
+    - "2.0.0"
+    - "1.5.0"
+    - "1.4.3"
+    - "1.4.2.1"
+  answer: 2
+  explanation: "SemVer is `MAJOR.MINOR.PATCH`. A bug fix with no API change is a PATCH bump: 1.4.2 → 1.4.3. A MINOR bump (1.5.0) signals new backward-compatible functionality. A MAJOR bump (2.0.0) signals a breaking change. Four-component versions are not SemVer at all."
+  section: "7-semver-deps"
+  sectionTitle: "Semantic versioning and dependency pins"
+
+- id: q10
+  type: mcq
+  question: "Why is uploading to TestPyPI (`test.pypi.org`) before real PyPI a recommended practice?"
+  choices:
+    - "TestPyPI is free while real PyPI charges per upload."
+    - "PyPI never allows re-using a version number once uploaded (even if deleted), so TestPyPI lets you verify the artifacts build, upload, and install cleanly before you commit to a permanent version on the real index."
+    - "TestPyPI runs security scans that real PyPI does not."
+    - "It is required by law."
+  answer: 1
+  explanation: "Real PyPI's one-shot version rule — you cannot reuse `0.1.0` after publishing it, even if you delete it — makes mistakes expensive. TestPyPI is a separate, PyPI-compatible index specifically for validating the upload workflow: you build, `twine upload --repository testpypi`, `pip install --index-url https://test.pypi.org/simple/ mypkg`, verify it works, then bump the version (if needed) and upload for real."
+  section: "5-build-publish"
+  sectionTitle: "Building and publishing"
+
+- id: q11
+  type: predict-output
+  code: |
+    # pyproject.toml fragment (imagine it exists in your project):
+    #
+    # [project]
+    # name = "foo"
+    # version = "1.2.3"
+    #
+    # [project.optional-dependencies]
+    # dev = ["pytest"]
+    # docs = ["mkdocs"]
+
+    # Given that package, which of these pip invocations installs BOTH
+    # pytest AND mkdocs along with foo?
+    #
+    # A) pip install foo
+    # B) pip install foo[dev]
+    # C) pip install foo[dev,docs]
+    # D) pip install foo dev docs
+    #
+    # Print the letter of the correct option.
+
+    print("C")
+  accepted:
+    - "C"
+    - "C\n"
+  explanation: "Extras are selected with bracket syntax: `foo[dev]` installs foo plus the `dev` extra; `foo[dev,docs]` installs foo plus both. `foo` alone installs only the core runtime deps (no extras). `foo dev docs` would tell pip to install three separate packages named `foo`, `dev`, and `docs`, which is almost certainly not what you want."
+  section: "2-pyproject-toml"
+  sectionTitle: "pyproject.toml"
+
+- id: q12
+  type: predict-output
+  code: |
+    # Given this pyproject.toml fragment:
+    #
+    # [project]
+    # name = "myapp"
+    #
+    # [project.scripts]
+    # myapp = "myapp.cli:main"
+    # myapp-admin = "myapp.admin:run"
+    #
+    # and the user has run `pip install myapp` into an active venv,
+    # how many new executables appear in .venv/bin/?
+    # (Count only those created by [project.scripts]; not python/pip/etc.)
+
+    print(2)
+  accepted:
+    - "2"
+    - "2\n"
+  explanation: "Each entry in `[project.scripts]` creates one shim script in the environment's `bin/` (or `Scripts/` on Windows). Two entries, two shims: `myapp` and `myapp-admin`. They are independent executables, each importing the configured function."
+  section: "6-entry-points"
+  sectionTitle: "Entry points and CLIs"
+
+- id: q13
+  type: predict-output
+  code: |
+    # You write this dependency in pyproject.toml:
+    #
+    #   "requests~=2.28"
+    #
+    # Which of the following versions satisfy that specifier?
+    # Output the allowed ones, comma-separated, in the given order:
+    # 2.27.0, 2.28.0, 2.28.5, 2.99.0, 3.0.0
+
+    allowed = ["2.28.0", "2.28.5", "2.99.0"]
+    print(",".join(allowed))
+  accepted:
+    - "2.28.0,2.28.5,2.99.0"
+    - "2.28.0,2.28.5,2.99.0\n"
+  explanation: "`~=2.28` is 'compatible release' — it means `>=2.28, <3.0`. So `2.27.0` is too old (below the lower bound), `3.0.0` crosses the major version boundary and is excluded, but everything from `2.28.0` up to just-under-`3.0.0` is allowed. This is the Python equivalent of npm's/Cargo's caret (`^`) pinning."
+  section: "7-semver-deps"
+  sectionTitle: "Semantic versioning and dependency pins"
+
+- id: q14
+  type: predict-output
+  code: |
+    # Inside an active venv, you run:
+    #
+    #   python -c "import sys; print(sys.prefix == sys.base_prefix)"
+    #
+    # What does it print?
+
+    # Inside an active venv, sys.prefix points to the venv root,
+    # and sys.base_prefix points to the underlying system Python.
+    # They differ iff you're in a venv.
+    print(False)
+  accepted:
+    - "False"
+    - "False\n"
+  explanation: "`sys.base_prefix` is the path to the Python installation that the venv was created from; `sys.prefix` is the venv's own root. They are equal outside any venv, and different inside one. This is the canonical programmatic way to detect whether you're running inside a venv: `in_venv = sys.prefix != sys.base_prefix`."
+  section: "3-virtual-envs"
+  sectionTitle: "Virtual environments"
+
+- id: q15
+  type: predict-output
+  code: |
+    # After building, your dist/ directory contains:
+    #
+    #   dist/mypkg-1.0.0-py3-none-any.whl
+    #   dist/mypkg-1.0.0.tar.gz
+    #
+    # Which filename is the WHEEL (not the sdist)?
+    # Print it.
+
+    print("mypkg-1.0.0-py3-none-any.whl")
+  accepted:
+    - "mypkg-1.0.0-py3-none-any.whl"
+    - "mypkg-1.0.0-py3-none-any.whl\n"
+  explanation: "Wheels have a `.whl` extension and a filename that encodes compatibility tags: `<name>-<version>-<python>-<abi>-<platform>.whl`. The `.tar.gz` is the source distribution. `py3-none-any` means 'any Python 3 interpreter, no ABI constraints, any platform' — a pure-Python wheel that works everywhere."
+  section: "5-build-publish"
+  sectionTitle: "Building and publishing"
+
+- id: q16
+  type: predict-output
+  code: |
+    # You have two Python files:
+    #
+    #   myproj/
+    #       mypkg/
+    #           core.py   (contains: VALUE = 42)
+    #
+    # And no __init__.py files anywhere.
+    # From inside myproj/ you run:
+    #
+    #   python -c "from mypkg.core import VALUE; print(VALUE)"
+    #
+    # What is printed? (Assume Python 3.12.)
+
+    # mypkg/ has no __init__.py -- it's a namespace package,
+    # which Python 3.3+ supports. The import works.
+    print(42)
+  accepted:
+    - "42"
+    - "42\n"
+  explanation: "Namespace packages (PEP 420, Python 3.3+) don't require `__init__.py`. Python recognizes `mypkg/` as a package, finds `core.py` inside it, and imports `VALUE`. The import succeeds and prints 42. (Before 3.3 this would have been `ImportError: No module named mypkg`.)"
+  section: "1-modules-packages"
+  sectionTitle: "Modules and packages"
+
+- id: q17
+  type: predict-output
+  code: |
+    # You run `uv sync` on a project whose uv.lock pins `requests==2.31.0`,
+    # while pyproject.toml lists only `requests>=2.28`.
+    #
+    # Which version of requests ends up installed in the venv?
+
+    print("2.31.0")
+  accepted:
+    - "2.31.0"
+    - "2.31.0\n"
+  explanation: "`uv sync` installs the versions from the lockfile exactly — that's the whole point of a lockfile. The range in `pyproject.toml` describes acceptable versions for *resolution*, but once a resolution has been locked, `uv sync` just installs what's pinned. To pick up a newer compatible version you'd run `uv lock --upgrade` (or `uv sync --upgrade`), which re-resolves within the pyproject ranges and updates the lockfile."
+  section: "4-uv-and-installers"
+  sectionTitle: "uv (and pip)"
+
+- id: q18
+  type: fix-bug
+  prompt: "The following `pyproject.toml` is supposed to declare a CLI package, but `pip install .` fails with a build-system error. Fix the TOML so the build system is correctly declared using `hatchling`, and the console entry point is spelled with the correct table name. Return the fixed TOML as a single string."
+  starter: |
+    PYPROJECT = '''
+    [build]
+    requires = ["hatchling"]
+    backend = "hatchling.build"
+
+    [project]
+    name = "foo"
+    version = "0.1.0"
+    requires-python = ">=3.10"
+
+    [scripts]
+    foo = "foo.cli:main"
+    '''
+  tests: |
+    def _get():
+        import tomllib
+        return tomllib.loads(PYPROJECT)
+
+    def test_build_system_table_exists():
+        data = _get()
+        assert "build-system" in data, "table must be [build-system]"
+
+    def test_build_system_requires_hatchling():
+        data = _get()
+        assert data["build-system"]["requires"] == ["hatchling"]
+
+    def test_build_system_backend_field():
+        data = _get()
+        assert data["build-system"]["build-backend"] == "hatchling.build"
+
+    def test_project_scripts_table_exists():
+        data = _get()
+        assert "scripts" in data.get("project", {}), \
+            "entry points go under [project.scripts], not a top-level [scripts]"
+
+    def test_project_scripts_entry():
+        data = _get()
+        assert data["project"]["scripts"]["foo"] == "foo.cli:main"
+  explanation: "Two independent bugs. (1) `[build]` should be `[build-system]` and its keys should be `requires` and `build-backend` (with a hyphen) — the spellings come from PEP 517/518 and are fixed. (2) `[scripts]` as a top-level table is ignored by the packaging standard; the correct table is `[project.scripts]`, a subtable of `[project]`. Fixed version:\n\n```toml\n[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n\n[project]\nname = \"foo\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\n\n[project.scripts]\nfoo = \"foo.cli:main\"\n```"
+  section: "2-pyproject-toml"
+  sectionTitle: "pyproject.toml"
+
+- id: q19
+  type: fix-bug
+  prompt: "`mypkg/cli.py` has a `main` function, and `pyproject.toml` declares `mypkg = \"mypkg.cli:main\"`, but after `pip install .` the user runs `mypkg` and sees `ImportError: cannot import name 'main' from 'mypkg.cli'`. Identify and fix the bug in the `cli.py` source. Return the fixed source as a string."
+  starter: |
+    CLI_SOURCE = '''
+    import argparse
+
+    def run():
+        parser = argparse.ArgumentParser(prog="mypkg")
+        parser.add_argument("name")
+        args = parser.parse_args()
+        print(f"hello, {args.name}")
+        return 0
+    '''
+  tests: |
+    def _mod():
+        import types
+        mod = types.ModuleType("mypkg.cli")
+        exec(CLI_SOURCE, mod.__dict__)
+        return mod
+
+    def test_main_exists():
+        mod = _mod()
+        assert hasattr(mod, "main"), "entry point 'mypkg.cli:main' needs a top-level function named main"
+
+    def test_main_is_callable():
+        mod = _mod()
+        assert callable(mod.main)
+
+    def test_main_returns_int_on_success():
+        mod = _mod()
+        import io
+        import contextlib
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            rc = mod.main(["alice"])
+        assert rc == 0
+  explanation: "The entry point string `mypkg.cli:main` tells the installer shim to import the module `mypkg.cli` and call its `main` attribute. But `cli.py` defines `run`, not `main`. The installer cheerfully writes the shim, and the import fails at the user's first invocation. Fix: rename `run` to `main` (or change the `pyproject.toml` entry — but changing the source is typically easier and the convention is to name the CLI function `main`). Also wire `main` to accept optional argv so it is testable:\n\n```python\nimport argparse\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(prog='mypkg')\n    parser.add_argument('name')\n    args = parser.parse_args(argv)\n    print(f'hello, {args.name}')\n    return 0\n```"
+  section: "6-entry-points"
+  sectionTitle: "Entry points and CLIs"
+
+- id: q20
+  type: fix-bug
+  prompt: "A colleague's project has pyproject.toml listing `requests>=2.28` but their CI is failing because a new version of `requests` silently broke them. They've asked you to pin requests to an exact version AND switch to using a lockfile for reproducibility. Fix the `dependencies` list to express the intent 'at least 2.28 is acceptable in theory (this is a library), and also produce a lockfile in CI for reproducible applications.' Here is the fragment to fix — return it as a string."
+  starter: |
+    DEPS = '''
+    dependencies = [
+        "requests>=2.28",
+    ]
+    '''
+  tests: |
+    def _parse():
+        import tomllib
+        s = "[project]\nname='x'\nversion='0.0.0'\n" + DEPS
+        return tomllib.loads(s)
+
+    def test_has_requests_with_lower_bound():
+        data = _parse()
+        deps = data["project"]["dependencies"]
+        spec = next((d for d in deps if d.startswith("requests")), None)
+        assert spec is not None, "requests is missing"
+        assert ">=" in spec or "~=" in spec, (
+            "libraries should use lower bounds, not exact pins -- the lockfile is the "
+            "right place to pin exact versions for reproducibility"
+        )
+
+    def test_does_not_pin_requests_exactly():
+        data = _parse()
+        deps = data["project"]["dependencies"]
+        spec = next(d for d in deps if d.startswith("requests"))
+        assert "==" not in spec, (
+            "don't pin ==X in a library's pyproject -- that prevents users from "
+            "resolving against their own constraints"
+        )
+  explanation: "This is a trick: the colleague's request conflates two separate concepts. An *exact pin* in `pyproject.toml` is the wrong fix for a library, because it stops downstream users from co-installing with packages that need a different version. Lockfiles exist precisely so you can keep loose bounds in `pyproject.toml` while still getting reproducible installs — the lockfile records the resolved versions separately. Right answer: keep the lower bound `requests>=2.28` in `pyproject.toml`, and generate a lockfile (`uv lock`, `poetry.lock`, etc.) in the application repo. Commit the lockfile for applications; don't commit it (or don't even generate it) for libraries. The tests enforce this: the spec must have a lower bound but must not be an exact pin."
+  section: "7-semver-deps"
+  sectionTitle: "Semantic versioning and dependency pins"
+
+- id: q21
+  type: short-answer
+  question: "Explain the difference between a **requirement file** (or `[project] dependencies` table) and a **lockfile**. Which is checked into git for libraries? Which for applications? Why?"
+  reference: "A requirement file (or the `dependencies` array in `pyproject.toml`) lists *direct* dependencies with version *ranges* — what the author wants to allow. A lockfile lists the entire *transitive* dependency graph with *exact* pinned versions and content hashes — what was actually resolved at a point in time. The requirement file describes intent; the lockfile describes installation. For libraries, you commit the requirement file with loose ranges and do NOT commit a lockfile, because each downstream user will resolve against their own constraints and forcing exact versions would fragment the ecosystem. For applications, you commit both: the requirement file for the human-readable intent and the lockfile (`uv.lock`, `poetry.lock`, etc.) so every deployment installs the same exact versions — applications are the leaf of the dependency graph and benefit from reproducibility without hurting anyone."
+  explanation: "Key points the answer should hit: (1) direct vs transitive — requirement files are authored, lockfiles are generated and include indirect dependencies; (2) ranges vs exact pins — requirement files describe acceptable versions, lockfiles record resolved versions; (3) the library/application convention — libraries commit ranges only, applications commit both; (4) the *why* — if every library pinned exact versions, resolving a dependency graph across multiple libraries would frequently fail. Partial credit for getting (1) and (2) but missing (3) and (4)."
+  section: "7-semver-deps"
+  sectionTitle: "Semantic versioning and dependency pins"
+
+- id: q22
+  type: predict-output
+  code: |
+    # You have a source tree at /home/me/proj/ with a pyproject.toml,
+    # and an activated venv. You run:
+    #
+    #     pip install -e .
+    #
+    # then in Python you inspect where the installed package imports from:
+    #
+    #     import mypkg
+    #     print("source" if "/home/me/proj/" in mypkg.__file__ else "copy")
+    #
+    # What is printed?
+
+    # -e is an editable install -- site-packages contains a pointer
+    # to the source tree, not a copy. Imports resolve back to the source.
+    print("source")
+  accepted:
+    - "source"
+    - "source\n"
+  explanation: "Editable installs (`pip install -e .`) don't copy the package into `site-packages`. Instead, they place a small pointer file (e.g. `__editable__.mypkg.pth`) that redirects imports back to the source tree. So `mypkg.__file__` points somewhere under your source directory, and edits to the source are picked up on the next import. This is the whole value of `-e` during development — no reinstall needed after edits. A non-editable `pip install .` would have copied files into `site-packages`, and `mypkg.__file__` would point there instead."
+  section: "3-virtual-envs"
+  sectionTitle: "Virtual environments"
+
+- id: q23
+  type: refactor
+  prompt: "This `pyproject.toml` is legal but violates modern conventions and misses some recommended fields. Refactor it to: (1) use `hatchling` instead of `setuptools` as the build backend; (2) declare `requires-python = \">=3.10\"`; (3) move `pytest` out of runtime `dependencies` and into a `[project.optional-dependencies] dev` group (since it's only needed for development); (4) add a `[project.scripts] foo = \"foo.cli:main\"` entry so the package ships a CLI. Return the fixed TOML string."
+  starter: |
+    PYPROJECT = '''
+    [build-system]
+    requires = ["setuptools>=61.0"]
+    build-backend = "setuptools.build_meta"
+
+    [project]
+    name = "foo"
+    version = "0.1.0"
+    dependencies = [
+        "requests>=2.28",
+        "pytest>=7.0",
+    ]
+    '''
+  tests: |
+    def _get():
+        import tomllib
+        return tomllib.loads(PYPROJECT)
+
+    def test_build_backend_is_hatchling():
+        data = _get()
+        assert data["build-system"]["build-backend"] == "hatchling.build"
+
+    def test_build_requires_hatchling():
+        data = _get()
+        assert data["build-system"]["requires"] == ["hatchling"]
+
+    def test_requires_python_set():
+        data = _get()
+        assert data["project"]["requires-python"] == ">=3.10"
+
+    def test_pytest_not_in_runtime_deps():
+        data = _get()
+        deps = data["project"]["dependencies"]
+        assert not any(d.startswith("pytest") for d in deps), (
+            "pytest belongs in [project.optional-dependencies] dev, not runtime"
+        )
+
+    def test_requests_still_in_runtime_deps():
+        data = _get()
+        deps = data["project"]["dependencies"]
+        assert any(d.startswith("requests") for d in deps)
+
+    def test_pytest_in_dev_extra():
+        data = _get()
+        dev = data["project"]["optional-dependencies"]["dev"]
+        assert any(d.startswith("pytest") for d in dev)
+
+    def test_cli_entry_point():
+        data = _get()
+        assert data["project"]["scripts"]["foo"] == "foo.cli:main"
+  explanation: "Target TOML:\n\n```toml\n[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n\n[project]\nname = \"foo\"\nversion = \"0.1.0\"\nrequires-python = \">=3.10\"\ndependencies = [\n    \"requests>=2.28\",\n]\n\n[project.optional-dependencies]\ndev = [\"pytest>=7.0\"]\n\n[project.scripts]\nfoo = \"foo.cli:main\"\n```\n\nFour independent refactors: swap the backend (both `requires` and `build-backend`); add `requires-python`; move `pytest` from runtime to the `dev` extra (so `pip install foo` doesn't drag `pytest` in); add the `[project.scripts]` entry for the CLI. `requests` stays in runtime because it's actually needed at runtime."
+  section: "2-pyproject-toml"
+  sectionTitle: "pyproject.toml"
+
+- id: q24
+  type: fix-bug
+  prompt: "This script hard-codes a version string in two places, and users have complained that it drifts from the real package version in `pyproject.toml`. Fix it so the version comes from the installed package metadata (`importlib.metadata.version`) with the distribution name `example-pkg`. After the fix, the single source of truth for the version is `pyproject.toml`. Keep the `--version` CLI flag working. Return the fixed source as a string."
+  starter: |
+    CLI_SOURCE = '''
+    import argparse
+
+    __version__ = "0.2.0"  # duplicated!
+
+    def main(argv=None):
+        parser = argparse.ArgumentParser(prog="example-pkg")
+        parser.add_argument("--version", action="version", version="example-pkg 0.2.0")
+        parser.parse_args(argv)
+        print("running example-pkg version 0.2.0")
+        return 0
+    '''
+  tests: |
+    import re
+
+    def test_importlib_metadata_used():
+        assert "importlib.metadata" in CLI_SOURCE or "from importlib import metadata" in CLI_SOURCE, \
+            "use importlib.metadata.version to get the version"
+
+    def test_version_string_not_hardcoded_twice():
+        # Count literal "0.2.0" occurrences; should be 0 in the refactored source.
+        matches = re.findall(r'["\']0\.2\.0["\']', CLI_SOURCE)
+        assert len(matches) == 0, \
+            "hard-coded '0.2.0' should be gone; read from installed metadata instead"
+
+    def test_package_name_referenced_in_version_lookup():
+        assert "example-pkg" in CLI_SOURCE, \
+            "pass the distribution name 'example-pkg' to importlib.metadata.version"
+
+    def test_main_still_runs():
+        # Make sure the refactor didn't break argparse wiring.
+        assert "argparse" in CLI_SOURCE
+        assert "action=\"version\"" in CLI_SOURCE or "action='version'" in CLI_SOURCE
+  explanation: "Target refactor:\n\n```python\nimport argparse\nfrom importlib.metadata import version\n\n__version__ = version('example-pkg')\n\ndef main(argv=None):\n    parser = argparse.ArgumentParser(prog='example-pkg')\n    parser.add_argument('--version', action='version', version=f'example-pkg {__version__}')\n    parser.parse_args(argv)\n    print(f'running example-pkg version {__version__}')\n    return 0\n```\n\nKey ideas: (1) `importlib.metadata.version(distribution_name)` reads the `METADATA` file installers drop in `site-packages/*.dist-info/` — the same metadata that was in `pyproject.toml` when the wheel was built; (2) the argument to `version()` is the *distribution* name (the `name` in `[project]`), not necessarily the import-package name — these often differ (e.g. `PyYAML` distribution, `yaml` import); (3) one source of truth: edit `pyproject.toml`, rebuild, installed version updates automatically."
+  section: "6-entry-points"
+  sectionTitle: "Entry points and CLIs"
+
+- id: q25
+  type: short-answer
+  question: "Walk through what happens, mechanically, from the moment you type `pip install requests` in an activated venv to the moment `import requests` works at the Python prompt. Mention `sys.path`, `site-packages`, and wheels."
+  reference: "When you type `pip install requests` in an activated venv, `pip` queries PyPI's index for the latest `requests` version compatible with your Python, downloads the corresponding wheel (or sdist and builds it), and unpacks it into `.venv/lib/pythonX.Y/site-packages/`. A wheel is essentially a ZIP, so 'install' is basically 'unzip into site-packages plus record the install metadata in a `.dist-info/` directory and any entry-point shims in `bin/`'. Afterwards, `.venv/lib/pythonX.Y/site-packages/requests/` exists on disk. When you run `python` inside the venv, `sys.path` includes that `site-packages` directory (because activation puts the venv's interpreter first on PATH, and that interpreter's `sys.prefix` points at the venv, which causes `sys.path` to include the venv's `site-packages`). `import requests` walks `sys.path`, finds the `requests/` package directory, executes its `__init__.py`, and binds the resulting module to `requests` in your namespace."
+  explanation: "Strong answer hits: (1) pip resolves + downloads a wheel from PyPI; (2) wheels are ZIPs unpacked into `site-packages`; (3) `dist-info/` metadata and entry-point shims are written as part of install; (4) `sys.path` includes the venv's `site-packages` because the venv's interpreter was launched; (5) `import` walks `sys.path` and finds the package directory. Missing any of (1), (2), (4), or (5) is a significant gap; missing (3) is excusable."
+  section: "1-modules-packages"
+  sectionTitle: "Modules and packages"

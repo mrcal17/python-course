@@ -1,0 +1,71 @@
+---
+kind: section
+title: "self, cls, and bound methods"
+order: 2
+moduleSlug: "11-class-mechanics"
+---
+
+`self` is not a keyword. It's not reserved. It's not special to the interpreter. It is simply the name — by convention — of the first parameter of an instance method, and Python passes the instance into that slot for you. You could call it `this`, `me`, or `potato`; the language would not care. Everyone else reading your code would, so don't.
+
+What *is* special is the mechanism that fills in that first argument. Consider:
+
+```python
+class Dog:
+    def bark(self):
+        return "woof"
+```
+
+When you write `Dog.bark`, you get a plain function:
+
+```python
+>>> Dog.bark
+<function Dog.bark at 0x...>
+>>> Dog.bark(Dog())
+'woof'
+```
+
+But when you write `instance.bark`, you get a **bound method**:
+
+```python
+>>> d = Dog()
+>>> d.bark
+<bound method Dog.bark of <Dog object at 0x...>>
+>>> d.bark()
+'woof'
+```
+
+A bound method is a small wrapper object that remembers both the function (`Dog.bark`) and the instance (`d`), and when you call it, it prepends the instance as the first argument. So `d.bark()` and `Dog.bark(d)` compute the same thing — the first is just sugar for the second.
+
+The mechanism behind this is the **descriptor protocol**. Functions are descriptors: they define `__get__`, and when Python looks up `d.bark`, it finds the function on the class, sees it has `__get__`, and calls `function.__get__(d, Dog)` — which returns a bound method. Module 12 goes into descriptors in detail; for now, the takeaway is that bound-method behavior is not hardcoded. It's the descriptor protocol applied to function objects, and the same mechanism powers `property`, `classmethod`, and `staticmethod`.
+
+`cls` is the classmethod version of the same idea. When a method is decorated with `@classmethod`, the descriptor protocol passes the *class* (not the instance) as the first argument:
+
+```python
+class Dog:
+    species = "canis familiaris"
+
+    @classmethod
+    def describe(cls):
+        return f"class {cls.__name__} of {cls.species}"
+```
+
+```python
+>>> Dog.describe()
+'class Dog of canis familiaris'
+>>> Dog().describe()
+'class Dog of canis familiaris'
+```
+
+Notice that calling through an instance still passes the class — `describe(d)` would *not* work, because the classmethod wrapper replaces the first argument with `type(d)` either way. That's the point. `cls` lets you write methods that operate on the class itself, which matters for alternative constructors and subclass-aware factories (Section 4).
+
+> **Note:** Inside a method, `self.method()` is equivalent to `type(self).method(self)`. This matters for inheritance — `self.method()` uses the MRO to pick the most-derived version, while `Base.method(self)` bypasses the MRO and calls `Base`'s version explicitly. `super().method()` walks the MRO from the *next* class up.
+
+One last consequence worth internalizing: because methods are just functions, you can grab them, pass them around, and call them like any other callable.
+
+```python
+>>> greeters = [d.bark for d in [Dog(), Dog(), Dog()]]
+>>> [g() for g in greeters]
+['woof', 'woof', 'woof']
+```
+
+Each bound method carries its instance along, so storing three of them in a list doesn't require any wrapping. That's often a cleaner alternative to lambdas or partials when you just want to defer a method call.

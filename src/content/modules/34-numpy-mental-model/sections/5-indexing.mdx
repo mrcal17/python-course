@@ -1,0 +1,104 @@
+---
+kind: section
+title: "Indexing modes"
+order: 5
+moduleSlug: "34-numpy-mental-model"
+---
+
+NumPy offers three ways to pick elements out of an array: **basic indexing** (integers and slices), **advanced indexing** (integer arrays and boolean masks), and **combinations** of the two. They're easy to confuse because the syntax looks similar. This section lays them out side by side.
+
+### Basic indexing
+
+Integers select single elements or single rows. Slices (`start:stop:step`) select contiguous (or strided) runs. `...` (ellipsis) fills in as many `:` as needed. `None` / `np.newaxis` inserts a size-1 axis. Result is a **view**.
+
+```python
+>>> a = np.arange(24).reshape(2, 3, 4)
+>>> a[0]                      # first "page" -> shape (3, 4)
+>>> a[0, 1]                   # specific row -> shape (4,)
+>>> a[0, 1, 2]                # single scalar
+>>> a[:, 1, :]                # axis-1 slab -> shape (2, 4)
+>>> a[..., 0]                 # last-axis 0 across everything -> shape (2, 3)
+>>> a[:, None, :, :]          # insert a new axis -> shape (2, 1, 3, 4)
+```
+
+You can mix integers and slices freely. Each integer **drops** that axis from the result; each slice **keeps** the axis (possibly shortened).
+
+### Advanced indexing: integer arrays
+
+Pass an array (or list) of integers as an index. Result is a **copy**, and the output shape follows the **index** shape — not the array's.
+
+```python
+>>> a = np.arange(10) * 10
+>>> a
+array([ 0, 10, 20, 30, 40, 50, 60, 70, 80, 90])
+>>> a[[1, 3, 5]]
+array([10, 30, 50])
+>>> a[np.array([[0, 1], [8, 9]])]        # 2D index -> 2D output
+array([[ 0, 10],
+       [80, 90]])
+```
+
+The last example is the key idea: if your index array has shape `(2, 2)`, the output has shape `(2, 2)` — each entry is looked up from `a`. This is how gather/scatter patterns vectorize: build an index array of the shape you want, index once.
+
+Multi-axis integer indexing broadcasts the index arrays against each other:
+
+```python
+>>> a = np.arange(12).reshape(3, 4)
+>>> rows = np.array([0, 2])
+>>> cols = np.array([1, 3])
+>>> a[rows, cols]                # paired: (0,1) and (2,3) -> not a submatrix!
+array([ 1, 11])
+>>> a[rows[:, None], cols]       # broadcast -> 2x2 submatrix
+array([[ 1,  3],
+       [ 9, 11]])
+```
+
+This trips people up. `a[rows, cols]` with both 1D picks **pairs**: element `(rows[0], cols[0])`, `(rows[1], cols[1])`, etc. If you wanted the 2x2 "cross product" submatrix, one index must be a column vector so broadcasting makes the intended grid. The rule is consistent with the broadcasting rules from the previous section.
+
+### Advanced indexing: boolean masks
+
+A boolean array of the same shape selects elements where the mask is `True`. Result is a 1D **copy**.
+
+```python
+>>> a = np.arange(10)
+>>> a[a > 5]
+array([6, 7, 8, 9])
+>>> a[(a > 2) & (a < 8)]
+array([3, 4, 5, 6, 7])
+```
+
+Use `&`, `|`, `~` for elementwise boolean ops on arrays — **not** `and`, `or`, `not`, which force Python truthiness on the whole array and raise. Watch out for precedence: `&` binds tighter than `<`, so you'll often need parentheses.
+
+```python
+>>> a[a > 2 & a < 8]           # WRONG: parses as a[(a > (2 & a)) < 8]
+```
+
+When the mask is lower-dimensional than the array, it selects along the leading axes:
+
+```python
+>>> rows = np.array([3, 1, 4, 1, 5, 9])
+>>> matrix = np.arange(18).reshape(6, 3)
+>>> matrix[rows > 2]            # picks rows 0, 2, 4 (where rows > 2 is True)
+```
+
+### `np.where`, `np.take`, `np.put`
+
+`np.where(cond, a, b)` is the vectorized ternary: "pick from `a` where `cond` is true, from `b` otherwise." It broadcasts cleanly.
+
+```python
+>>> a = np.arange(-3, 4)
+>>> np.where(a >= 0, a, -a)     # absolute value via ternary
+array([3, 2, 1, 0, 1, 2, 3])
+```
+
+With one argument, `np.where(cond)` returns the indices where `cond` is true — a tuple of integer arrays, one per axis. Handy for finding matches.
+
+`np.take(a, indices, axis=...)` is an explicit form of fancy-integer-indexing along one axis. It's equivalent to `a[indices]` along axis 0, but lets you specify a different axis without reshaping.
+
+`np.put(a, indices, values)` is the in-place scatter. Usually you'd just do `a[indices] = values`; `np.put` works on a flattened view of the array and is occasionally clearer.
+
+### Combining basic and advanced
+
+You can mix integer arrays with slices in one index. The shape rules get hairy, and the result is always a copy. A good rule: if you're reaching for `a[:, [1, 3], :, mask]`, break it into multiple lines, one index at a time — your future self will thank you.
+
+> **Note:** `a[i][j]` and `a[i, j]` are *not* the same performance profile. `a[i][j]` builds an intermediate array; `a[i, j]` indexes in one shot. For hot code, always use the comma form.

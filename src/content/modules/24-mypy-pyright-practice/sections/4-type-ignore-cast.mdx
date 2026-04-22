@@ -1,0 +1,80 @@
+---
+kind: section
+title: "Escape hatches: type: ignore, cast, assert"
+order: 4
+moduleSlug: "24-mypy-pyright-practice"
+---
+
+Three tools let you override the checker when you know something it can't infer. They look similar in effect but mean different things, and using the wrong one is a common source of rotting types.
+
+### `# type: ignore[error-code]` — silence this one error
+
+```python
+result = legacy_library.frob(x)  # type: ignore[no-any-return]
+```
+
+Reads as: "I know the checker will complain with error code `no-any-return` on this line, and I'm accepting that." Always include the error code in brackets. Bare `# type: ignore` silences *every* error on that line, including future ones unrelated to your original problem — meaning a real bug that should have fired gets swallowed silently.
+
+When to use it:
+
+- Third-party library returns `Any` and you can't annotate the seam.
+- Rare platform-specific branch (e.g. `sys.platform == "win32"`) where one path is unreachable on your CI but the checker explores both.
+- Genuine limitation of the type system you can't express otherwise (rare; usually there's a better answer).
+
+When *not* to use it:
+
+- The code is wrong and the checker is correct. Fix the code.
+- You're in a hurry. The ignore will outlive you.
+
+Turn on `warn_unused_ignores` so the checker tells you when the underlying issue is fixed and the ignore is stale. Then delete them.
+
+### `typing.cast(T, value)` — tell the checker the type
+
+```python
+from typing import cast
+
+raw = cache.get("user")              # raw: Any | None
+user = cast(User, raw)               # user: User — we're asserting this
+user.email                           # no error
+```
+
+`cast` is a compile-time hint with zero runtime effect — `cast(T, x)` is literally `def cast(typ, val): return val` at runtime. You're telling the type checker "this value's static type is `T`, trust me." It's the right tool when:
+
+- You've validated the value's shape upstream (via a library, a parser, an earlier `isinstance` check) and the checker lost track.
+- You're crossing an API boundary where the external side returns `Any` but you know the shape.
+- You're implementing a generic helper whose return type can't be inferred but you know it.
+
+It's the wrong tool when you're just guessing. `cast` is unchecked — if you lie to it, the lie propagates through the type system and breaks downstream inference in confusing ways. Worse, you get no runtime protection: the wrong type keeps flowing and the `AttributeError` happens three functions away.
+
+### `assert isinstance(x, T)` — narrow at runtime
+
+```python
+def handle(value: int | str) -> None:
+    assert isinstance(value, str)    # runtime check AND type narrowing
+    value.upper()                    # value is now known to be str
+```
+
+Unlike `cast`, `assert isinstance` actually *checks* the type at runtime — if the assertion fails, `AssertionError` is raised — and the type checker uses the assertion as a flow-typing signal to narrow the variable's type on the next line. Same thing happens with `isinstance` inside an `if`:
+
+```python
+def handle(value: int | str) -> None:
+    if isinstance(value, str):
+        value.upper()                # str here
+    else:
+        value + 1                    # int here
+```
+
+This is called **type narrowing** or **flow-sensitive typing**. Both mypy and pyright understand `isinstance`, `is None` / `is not None`, `issubclass`, and a handful of other checks as narrowing operations. The checker reasons along each branch separately.
+
+> **Important caveat:** `assert` statements are removed when Python runs with `-O` (optimized mode). If your production environment runs with `-O`, your assertions become no-ops — the runtime check disappears but the type narrowing happened at compile time so the code *looks* correct to the checker. This is one reason libraries don't use `assert` for input validation; they raise `TypeError` explicitly. For type narrowing inside your own code it's usually fine, but be aware.
+
+### Choosing between the three
+
+A quick decision tree:
+
+- Does the checker's complaint match a real bug? **Fix the code.**
+- Is the value's type known to the checker but through a path it can't see? **`cast`** — compile-time, no runtime cost, no runtime safety.
+- Is the value's type something you can check at runtime? **`assert isinstance`** — runtime check and compile-time narrowing together.
+- Is this a one-off integration-boundary issue with a legitimately untyped dependency? **`# type: ignore[code]`** — with a code, never bare.
+
+The reach-for order in clean code is: first try to fix the code, then `isinstance` narrowing, then `cast`, then `# type: ignore`. Each step is a further admission that the type system can't help you on this line.

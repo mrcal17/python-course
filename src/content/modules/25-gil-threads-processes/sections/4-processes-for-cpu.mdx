@@ -1,0 +1,57 @@
+---
+kind: section
+title: "Processes for CPU-bound work"
+order: 4
+moduleSlug: "25-gil-threads-processes"
+---
+
+If your workload is CPU-bound and written in pure Python — number crunching, parsing, compression in pure Python, simulation — threads will not help you. The GIL will serialize them. To get real parallelism you need separate processes, each with its own Python interpreter and therefore its own GIL.
+
+The `multiprocessing` module mirrors `threading`'s API intentionally:
+
+```python
+import multiprocessing as mp
+import time
+
+def heavy(n):
+    # pure Python CPU work
+    return sum(i * i for i in range(n))
+
+if __name__ == "__main__":
+    start = time.perf_counter()
+    with mp.Pool(processes=4) as pool:
+        results = pool.map(heavy, [10_000_000] * 4)
+    print(f"4 processes: {time.perf_counter() - start:.2f}s, sum={sum(results)}")
+
+    start = time.perf_counter()
+    results = [heavy(10_000_000) for _ in range(4)]
+    print(f"sequential:  {time.perf_counter() - start:.2f}s, sum={sum(results)}")
+```
+
+On a four-core machine you will see roughly a 3-4x speedup for the process-pool version versus the sequential one. Contrast with the threaded version from section 1, which showed no speedup on the same kind of workload. This is the payoff: each process runs its own interpreter, on its own core, and they do not contend for a single GIL.
+
+The modern way to spawn one or many processes is `concurrent.futures.ProcessPoolExecutor`, which has the same interface as `ThreadPoolExecutor` — you pay for parallelism with a different executor, not different user code:
+
+```python
+from concurrent.futures import ProcessPoolExecutor
+
+if __name__ == "__main__":
+    with ProcessPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(heavy, [10_000_000] * 4))
+```
+
+That swap — `ThreadPoolExecutor` to `ProcessPoolExecutor` — is often the entire code change to go from GIL-bound to truly parallel. The similarity of the APIs is a feature; the differences underneath are enormous.
+
+What are those differences? Three big ones.
+
+**Startup cost.** Spawning a process is much more expensive than spawning a thread. Each process gets a full Python interpreter and, on Windows and macOS, a fresh copy of your program's imports. If your task takes a millisecond, process startup dominates and the parallel version is slower than sequential. Processes are only worth it when each task takes long enough to amortize the launch.
+
+**Serialization.** Arguments to worker processes, and their return values, must be **pickled** — Python's standard serialization — to travel across the process boundary. That rules out a lot of things: lambdas and local functions can't be pickled (use module-level functions instead), open file handles can't, some C-extension objects can't. And even when serialization works, it has a cost: sending a 500MB NumPy array through a pickle round-trip can take longer than the computation you were trying to parallelize.
+
+**No shared memory by default.** Each process has its own heap. A global variable set in the parent is copied (on `fork`) or re-imported from scratch (on `spawn`) into the child, and thereafter the two processes' copies drift independently. If you want to share state, you have to go through an explicit channel (queue, pipe, shared memory). That's the subject of the next section.
+
+> **Note:** The three process start methods — `fork`, `spawn`, `forkserver` — behave differently. `fork` is fast (the OS copy-on-writes your memory) but can leave child processes in a weird state if the parent was multi-threaded or had open resources. `spawn` is slower (fresh interpreter, re-imports) but more robust and the default on Windows and (as of 3.14) on macOS. For serious multiprocessing code, set the method explicitly with `mp.set_start_method("spawn")` at program startup rather than relying on defaults.
+
+The `if __name__ == "__main__":` guard matters more than usual here. On `spawn`, child processes re-import your module; without the guard, they would re-execute your top-level `mp.Pool(...)` code and recursively spawn their own children. The guard prevents that. Treat it as non-negotiable boilerplate for any module that uses `multiprocessing` at the top level.
+
+The rule of thumb: use processes when pure-Python CPU work is the bottleneck, each task takes substantially longer than process-spawn time, and the data you hand each worker is small enough that pickling doesn't dominate. Those constraints knock out more workloads than you'd think — but the ones that survive them get a near-linear speedup per core.

@@ -1,0 +1,91 @@
+---
+kind: section
+title: "__set_name__ (PEP 487)"
+order: 3
+moduleSlug: "31-init-subclass-decorators"
+---
+
+Its sibling hook is smaller in scope but solves a problem that used to require a metaclass. `__set_name__` is a method Python calls on every *attribute* of a class body at class creation time, passing the owning class and the attribute's name.
+
+```python
+class Labeled:
+    def __set_name__(self, owner, name):
+        print(f"attached to {owner.__name__} as {name!r}")
+
+class Config:
+    host = Labeled()      # prints: attached to Config as 'host'
+    port = Labeled()      # prints: attached to Config as 'port'
+```
+
+The sequence is: Python finishes executing the class body, then walks every attribute that was assigned in it, and for each one that defines `__set_name__`, calls `attr.__set_name__(owner, name)`. After that (and a few other steps), it calls `__init_subclass__`. By the time both have run, the class exists, every descriptor knows where it lives, and every subclass hook has fired.
+
+**Why descriptors love it.** A descriptor is an object that manages access to an attribute — `property`, `classmethod`, and the slots machinery are all descriptors. Before PEP 487, a descriptor couldn't know what attribute name it was stored under without being told:
+
+```python
+# Before __set_name__ — the descriptor has to be told its name:
+class Field:
+    def __init__(self, storage_name):
+        self.storage_name = storage_name
+
+class User:
+    name = Field("name")          # have to repeat the name
+    email = Field("email")
+```
+
+The repetition (`name = Field("name")`) was noise. Some libraries hacked around it with a metaclass that walked the class dict after creation and assigned names back to each descriptor. `__set_name__` is that hack, standardized:
+
+```python
+class Field:
+    def __set_name__(self, owner, name):
+        self.storage_name = name
+        self.owner = owner
+
+class User:
+    name = Field()     # no repetition — Field learns its name automatically
+    email = Field()
+```
+
+Here's a full worked example — a `Positive` descriptor that validates the value set on the attribute it manages, using its own name in the error message:
+
+```python
+class Positive:
+    def __set_name__(self, owner, name):
+        self.private_name = f"_{name}"
+        self.public_name = name
+
+    def __get__(self, obj, objtype=None):
+        if obj is None:
+            return self
+        return getattr(obj, self.private_name)
+
+    def __set__(self, obj, value):
+        if value <= 0:
+            raise ValueError(f"{self.public_name} must be positive, got {value}")
+        setattr(obj, self.private_name, value)
+
+class Account:
+    balance = Positive()
+    credit_limit = Positive()
+
+>>> a = Account()
+>>> a.balance = 100
+>>> a.credit_limit = -10
+ValueError: credit_limit must be positive, got -10
+```
+
+The error message mentions `credit_limit` without the class body ever having said `credit_limit = Positive("credit_limit")`. `__set_name__` gave the descriptor its identity.
+
+> **Note:** `__set_name__` fires on *every* attribute whose type implements it — it's not limited to descriptors. But descriptors are where it's useful, because they're the things that want to know their own name. A plain `list` or `int` attribute won't trigger it because those types don't define `__set_name__`.
+
+**Simpler than a metaclass.** The pre-PEP-487 way to do this was a metaclass whose `__init__` walked `cls.__dict__` and looked for fields:
+
+```python
+class FieldMeta(type):
+    def __init__(cls, name, bases, ns):
+        super().__init__(name, bases, ns)
+        for attr_name, attr in ns.items():
+            if isinstance(attr, Field):
+                attr.name = attr_name
+```
+
+That works but it's heavier: metaclasses propagate to subclasses, conflict with other metaclasses, and are the canonical Python feature readers complain about. `__set_name__` reduces the whole pattern to one method on the descriptor itself.

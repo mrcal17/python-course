@@ -1,0 +1,74 @@
+---
+kind: section
+title: "Alternatives"
+order: 6
+moduleSlug: "20-heaps-priority-queues"
+---
+
+`heapq` is the right default, but it isn't the only priority-queue story in Python. Two alternatives come up often enough that you should know what they do, how they're different, and when to reach for them.
+
+**`queue.PriorityQueue` — the thread-safe wrapper.**
+
+The `queue` module in the stdlib gives you `Queue`, `LifoQueue`, and `PriorityQueue`. The first two are FIFO and LIFO; the third is a priority queue wrapping a `heapq`-managed list with a lock around every operation, plus blocking `put`/`get` semantics for producer-consumer patterns.
+
+```python
+from queue import PriorityQueue
+
+pq = PriorityQueue()
+pq.put((2, "medium"))
+pq.put((1, "urgent"))
+pq.put((3, "low"))
+
+pq.get()   # (1, "urgent")
+pq.get()   # (2, "medium")
+pq.get()   # (3, "low")
+```
+
+The API is similar (`put` instead of `heappush`, `get` instead of `heappop`), and you still push `(priority, payload)` tuples — the tie-breaking caveat from Section 3 applies identically.
+
+The real trade-off is *overhead and purpose*. Every `put` and `get` acquires and releases a lock; every `get` on an empty queue can block the calling thread until an item arrives (or a timeout fires). That overhead is unambiguously wasted if you're in a single-threaded program. Rule of thumb:
+
+- Single-threaded code (scripts, async event loops, algorithms): **use `heapq` directly.** Lighter, faster, no lock overhead.
+- Multiple threads producing and consuming priority items: **use `queue.PriorityQueue`.** The blocking semantics and lock are the point.
+
+Note also that `asyncio` has its own `asyncio.PriorityQueue` with the same shape but using async waits instead of thread locks. Same reasoning — use it only if you have asyncio coroutines producing and consuming.
+
+**`sortedcontainers.SortedList` — the third-party order-statistics structure.**
+
+`sortedcontainers` is a widely-used third-party library (pure Python, no C extension, just very cleverly implemented). Its `SortedList` keeps items in sorted order with O(log n) insert, O(log n) remove, and — this is the differentiator — O(log n) indexing at *any position*, not just the minimum.
+
+```python
+from sortedcontainers import SortedList
+
+sl = SortedList()
+sl.add(5); sl.add(1); sl.add(3); sl.add(7); sl.add(2)
+
+sl[0]         # 1   — smallest, like heap[0]
+sl[-1]        # 7   — largest, which heap doesn't give you
+sl[2]         # 3   — median, also not directly available on a heap
+sl.pop(0)     # 1   — remove smallest (like heappop)
+sl.remove(5)  # remove by value, O(log n) — impossible on a heap
+```
+
+When does a `SortedList` beat a heap?
+
+- **You need items other than the minimum.** The median problem in the last section could be solved with a single `SortedList` instead of two heaps.
+- **You need to remove items by value, not just pop the min.** This is the "decrease-key" problem, and it's where heaps struggle. Scheduling systems that support cancellation often use a `SortedList` instead of the lazy-invalidation trick we'll use in the capstone.
+- **You need arbitrary iteration in order.** `for item in sorted_list:` walks in sorted order in O(n). Iterating a heap gives no useful order.
+
+When does a heap still beat it?
+
+- **Pure priority-queue workload (push and pop-min only).** `heapq` is faster by a constant factor and has no dependency.
+- **You want `heapify`'s O(n) bulk construction.** `SortedList` initialization is O(n log n).
+- **Your deployment forbids third-party dependencies.** `heapq` ships with Python.
+
+> **A quick decision rule.** Start with `heapq`. If you find yourself wanting to delete arbitrary items, update priorities without the lazy trick, or access percentiles other than the min/max, consider `SortedList`. If you need thread-safe producer/consumer semantics, use `queue.PriorityQueue`.
+
+<details>
+<summary>Click to expand: what about `collections.deque` for priority queues?</summary>
+
+`deque` is a double-ended queue with O(1) append and popleft. It's *not* a priority queue — it gives you FIFO (`popleft`) or LIFO (`pop`) access, but not min-access. If your "priorities" are really just "order of arrival," `deque` is perfect and much lighter than a heap. If priorities differ from arrival order, `deque` won't help — you'd be scanning it linearly to find the min.
+
+The confusion arises because some task-queue libraries (Celery, RQ) expose priority queues that are actually multiple `deque`s, one per priority level, with workers draining higher-priority queues first. That works when priorities come from a small fixed set (low/medium/high); for arbitrary real-valued priorities, you're back to a heap.
+
+</details>

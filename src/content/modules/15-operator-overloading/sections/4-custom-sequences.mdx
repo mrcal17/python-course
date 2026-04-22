@@ -1,0 +1,100 @@
+---
+kind: section
+title: "Custom sequences (Sequence ABC)"
+order: 4
+moduleSlug: "15-operator-overloading"
+---
+
+Back in Module 1 you saw that `__len__` + `__getitem__` is enough to make a class feel like a sequence — Python's iteration fallback kicks in, `in` works by scanning, and so on. That's the informal protocol.
+
+The formal version lives in `collections.abc`. By subclassing `collections.abc.Sequence`, you commit to implementing exactly two methods, and in return you inherit a handful of mixin methods that would otherwise be tedious:
+
+```python
+from collections.abc import Sequence
+
+class Grades(Sequence):
+    def __init__(self, values):
+        self._values = list(values)
+
+    def __len__(self) -> int:
+        return len(self._values)
+
+    def __getitem__(self, index):
+        return self._values[index]
+```
+
+That's it. You now get, for free, correct implementations of:
+
+- `__contains__` — `x in grades` walks the sequence.
+- `__iter__` — `for g in grades:` works, and it's a *proper* iterator, not the legacy fallback.
+- `__reversed__` — `reversed(grades)` works.
+- `index(value)` — `grades.index(85)` returns the first index equal to 85 (or raises `ValueError`).
+- `count(value)` — `grades.count(100)` returns how many times 100 appears.
+
+```python
+>>> g = Grades([90, 85, 72, 85, 100])
+>>> 85 in g
+True
+>>> g.index(85)
+1
+>>> g.count(85)
+2
+>>> list(reversed(g))
+[100, 85, 72, 85, 90]
+```
+
+These mixin methods are written in terms of `__len__` and `__getitem__`. They'll work for any sequence you define, no matter what the underlying storage is. You could back `Grades` with a database query, a generator, a file — as long as the two methods behave, the mixins behave.
+
+> **Note:** What distinguishes a `Sequence` from an `Iterable`? Indexability and length. An iterable is something you can loop once over (a generator, a file). A sequence is an iterable with a length and positional access — you can ask for item 3, you can go backwards, you can count occurrences. Lists, tuples, strings, and ranges are all sequences; generators are not.
+
+### MutableSequence
+
+If you want `Grades` to support assignment, deletion, and the usual list-like mutation methods, subclass `MutableSequence` instead. You then implement five methods — `__len__`, `__getitem__`, `__setitem__`, `__delitem__`, and `insert` — and inherit `append`, `extend`, `pop`, `remove`, `__iadd__`, and so on:
+
+```python
+from collections.abc import MutableSequence
+
+class GradeBook(MutableSequence):
+    def __init__(self, values):
+        self._values = list(values)
+
+    def __len__(self):
+        return len(self._values)
+    def __getitem__(self, i):
+        return self._values[i]
+    def __setitem__(self, i, v):
+        self._values[i] = v
+    def __delitem__(self, i):
+        del self._values[i]
+    def insert(self, i, v):
+        self._values.insert(i, v)
+```
+
+`gb.append(95)`, `gb.pop()`, `gb.remove(72)` — all free, all correct, all derived from those five methods.
+
+### Why bother over just `__len__` + `__getitem__`?
+
+Two reasons.
+
+**First, the mixins are correct.** Writing `__contains__` by hand is easy; writing it correctly for a sparse sequence, an infinite one, or one with a custom equality is less easy. The ABC's implementation handles the edge cases. Same for `__reversed__`, which has to do the right thing whether your `__getitem__` supports slicing or just integer indices.
+
+**Second, `isinstance` checks.** Code downstream can write `isinstance(x, Sequence)` to detect sequence-like objects — not just lists. Subclassing the ABC plugs your class into that introspection. This matters when you pass your objects into libraries that specialize on "is this a sequence?" versus "is this an iterable?".
+
+> **Warning:** `Sequence` inherits from `Reversible` and `Collection`, which inherit from `Iterable`, `Container`, and `Sized`. You get the whole tower. Don't also define `__iter__`, `__contains__`, or `__reversed__` by hand unless you have a performance reason — the ABC's versions are the ones you want. Overriding them is a common source of subtle bugs (e.g., an `__iter__` that silently skips items the mixin would have visited).
+
+<details>
+<summary>Click to expand: slicing in __getitem__</summary>
+
+A proper `Sequence.__getitem__` should handle both `int` and `slice` arguments. If you delegate to an underlying list (as in the `Grades` example above), this works automatically: `list[slice]` returns a list. But if you build something more exotic — say a sequence backed by a database — you need to check the argument type:
+
+```python
+def __getitem__(self, index):
+    if isinstance(index, slice):
+        start, stop, step = index.indices(len(self))
+        return [self._fetch(i) for i in range(start, stop, step)]
+    return self._fetch(index)
+```
+
+`slice.indices(length)` normalizes negative indices and `None` stops — use it whenever you handle slicing manually.
+
+</details>

@@ -1,0 +1,58 @@
+---
+kind: section
+title: "Striding"
+order: 3
+moduleSlug: "02-sequences-deep"
+---
+
+The third slice argument is the *step*, or stride. It's the offset Python adds after each element to find the next one. Step defaults to 1 (hence you almost always see only two colons); set it to something else and slicing turns into a surprisingly flexible tool.
+
+```python
+>>> a = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+>>> a[::2]
+[0, 2, 4, 6, 8]
+>>> a[1::2]
+[1, 3, 5, 7, 9]
+>>> a[::3]
+[0, 3, 6, 9]
+```
+
+`a[::2]` reads as "start at the beginning, go to the end, take every second element." Paired with `start` and `stop`, striding lets you pick out arbitrary arithmetic subsequences without writing a loop.
+
+The most famous use is reversing:
+
+```python
+>>> "hello"[::-1]
+'olleh'
+>>> a[::-1]
+[9, 8, 7, 6, 5, 4, 3, 2, 1, 0]
+```
+
+A negative step walks backwards. It also flips the semantics of `start` and `stop`: with `step < 0`, Python starts from the right and stops on the left, so omitting them gives you "from the last element to the first." If you want a reversed slice of just part of the sequence, remember that the bounds follow traversal order:
+
+```python
+>>> a[7:2:-1]
+[7, 6, 5, 4, 3]
+>>> a[2:7:-1]
+[]
+```
+
+`a[7:2:-1]` is "start at 7, go backwards until you'd pass 2, step -1." `a[2:7:-1]` is "start at 2, go backwards until you'd pass 7" — which is immediately "already past," so the result is empty. Off-by-one confusion with reversed strides is normal; when in doubt, write it, print it, look.
+
+> **Aside:** A subtle detail: `reversed(a)` and `a[::-1]` both reverse, but `reversed` returns an iterator (no copy, O(1) memory) while `a[::-1]` builds a new list (O(n) memory). For a big list, prefer `reversed` if you're just going to iterate; use `[::-1]` when you actually want a reversed copy.
+
+Striding also gives you the two-pass patterns you'd otherwise write explicitly: grab the even-indexed items (`a[::2]`), grab the odd-indexed items (`a[1::2]`), take every Nth sample from a timeseries (`samples[::10]`), reverse a string, reverse an image row, and so on.
+
+**Thinking about strides on multi-dimensional data.** This is where the mental model pays off. Python's built-in sequences are one-dimensional, but the *stride idea* generalizes to arrays with multiple axes. NumPy, which you'll meet later if you haven't already, has a `strides` attribute on every array — a tuple of byte offsets, one per axis, telling the array how far to jump to reach the next element along each axis. A 2D array `arr[::2, ::-1]` does "every other row, reversed within each row" by changing those stride offsets, not by copying data. Most slicing in NumPy creates *views*, not copies, for exactly this reason.
+
+You don't need NumPy to practice the mental shift. Try to read `arr[::2, ::-1]` as "for each axis, choose a start/stop/step." The same grammar, one more axis. If you internalize that now on 1D Python lists, the 2D version is just more of the same.
+
+```python
+>>> row = [0, 1, 2, 3, 4, 5, 6, 7]
+>>> row[::-1][::2]    # reverse, then take every other: same as [::2] with a stride
+[7, 5, 3, 1]
+>>> row[::-2]
+[7, 5, 3, 1]
+```
+
+Two ways, same result. The second is the point of strides: one pass, one expression, no intermediate copy.

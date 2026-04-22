@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Strings, Bytes, and Unicode"
+order: 5
+---
+
+If you learned Python 2 and then switched to Python 3, the first thing that broke was string handling. Code that used to round-trip through files and sockets without a second thought started raising `UnicodeDecodeError`. This was not a regression. It was the whole point. Python 3 made a deliberate, hard split between `str` (a sequence of Unicode code points — *text*) and `bytes` (a sequence of octets — *binary data*). The two types do not mix. You cannot concatenate them, compare them for equality and get a meaningful answer, or slice one into the other. To cross the boundary you must say, explicitly, which encoding you want to use.
+
+The reward for this inconvenience is correctness at scale. Mix a UTF-8 file with a Latin-1 file under Python 2's permissive string model and you'd get garbled output weeks later, at a customer site, under a language you didn't test with. Python 3 refuses to let the bug compile: you are forced to call `.decode("utf-8")` (or whatever) at the boundary, which is *exactly* where the decision should happen. The cost is a steeper learning curve — suddenly "a string" is not just "a thing you can print." It's a Unicode string that, somewhere, had to come from bytes, and somewhere else, has to go back to bytes, and each of those steps has a named codec that can fail loudly.
+
+This module is about living comfortably on both sides of that boundary. We start with the split itself — what `str` and `bytes` each are, why they are incompatible by design, and how `.encode()` / `.decode()` bridge them. Then we go down a level to Unicode proper: code points, UTF-8 vs UTF-16, and the unsettling fact that "how many characters is `café`?" has at least three different correct answers depending on whether you mean bytes, code points, or grapheme clusters.
+
+From there we come back up to practical ground. The `str` methods you'll actually reach for (`split`, `partition`, `join`, `translate`, `casefold`), the f-string format mini-language (field widths, alignment, number precision, date formats, the `=` debugging form added in 3.8), regular expressions (raw strings, compiled patterns, named groups, lookarounds), the small zoo of `str.isXXX` predicates (and why `"²".isdigit()` is `True` but `int("²")` raises), and finally `unicodedata.normalize` — the piece most people skip until it bites them on user input dedup.
+
+The capstone is a CSV parser written from scratch, without the stdlib `csv` module, that handles quoted fields, embedded newlines, escaped quotes, byte input, and Unicode normalization. It's a small project that forces every concept in the module into contact with real data.
+
+Use the table of contents below to work through each section.

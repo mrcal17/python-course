@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Closures and Scope"
+order: 7
+---
+
+Python's scoping rules fit on a napkin: a name is resolved by looking in the Local scope, then any Enclosing function scopes, then the Global (module) scope, then the Built-in scope. That's LEGB, and every name lookup in the language dispatches through it. Four letters, one order. Stated like this it sounds too simple to cause trouble.
+
+And yet scope is the source of a small, famous set of Python bugs — the `UnboundLocalError` that appears only when you add an innocent-looking assignment, the loop that captures the wrong variable, the `global` keyword someone reached for when `nonlocal` was what they actually wanted. These bugs aren't random. They fall out of two specific rules: **assignment to a bare name inside a function creates a local binding for the entire function**, and **closures capture variables by reference, not by value**. Internalize those two facts and most scoping surprises dissolve.
+
+The other half of this module is the quiet, powerful side of the same mechanism: **closures**. A closure is just a function that remembers variables from the scope where it was defined, even after that scope has returned. It sounds like a curiosity, but closures are the plumbing behind decorators, event handlers, plugin callbacks, memoization caches, iterators, partial application, and most of the "functional" patterns you write every day in Python. They are lightweight objects — a function with a bit of private state — and there are times a closure is clearly the right tool where a class with a single method would be overkill.
+
+This module walks through the mechanics and the patterns in order. We start with the LEGB lookup itself, then look at the assignment-creates-local rule and the `UnboundLocalError` it produces. We cover `nonlocal` and `global` — why one is often correct and the other is almost always a smell. Then closures proper: how they capture, how to inspect the captured state via `__closure__` and `cell_contents`, and why "a closure" and "a function with instance state" are closer than they look. We hit the classic late-binding gotcha (`[lambda: i for i in range(3)]` — all return 2) and the default-argument workaround. Finally we use closures as state containers — counters, memoization, callback registration — and discuss when a closure is cleaner than a class and when it's not.
+
+By the end of this module you'll be able to read a nested function and predict exactly which binding each name refers to, fix `UnboundLocalError` on sight, and reach confidently for either a closure or a class depending on which is actually clearer.
+
+Use the table of contents below to work through each section.

@@ -1,0 +1,69 @@
+---
+kind: section
+title: "Test organization"
+order: 6
+moduleSlug: "38-testing"
+---
+
+Small projects sometimes put tests alongside source: `myapp/foo.py` and `myapp/test_foo.py`. That works until the tests accumulate imports, helpers, fixtures, and fixtures-of-fixtures — at which point the mixed directory gets unreadable and you can't ship the package without also shipping the test code. The standard layout for anything past a few modules is a top-level `tests/` directory that mirrors the package:
+
+```
+myproject/
+    pyproject.toml
+    src/
+        myapp/
+            __init__.py
+            parser.py
+            services.py
+    tests/
+        conftest.py
+        unit/
+            test_parser.py
+            test_services.py
+        integration/
+            test_services_live.py
+```
+
+Tests are under `tests/`, not in the package; they don't ship with your wheel; they mirror the package structure so `tests/unit/test_parser.py` obviously corresponds to `src/myapp/parser.py`. This is the layout pytest discovers cleanly, the layout `coverage.py` reports against cleanly, and the layout that makes "run just unit tests" (`pytest tests/unit`) a trivial command.
+
+**Naming conventions** are enforced by pytest's discovery rules but mostly guided by habit:
+
+- Files: `test_<thing>.py`. Mirror the source file name when possible (`test_parser.py` for `parser.py`).
+- Functions: `test_<behavior>_<condition>` reads well. `test_parse_empty_returns_none`, `test_fetch_retries_on_timeout`. Prefer full sentences over abbreviations — test names are documentation, and they appear in failure output where a good name saves you from reading the body.
+- Classes: `Test<Feature>` groups related tests, but as noted earlier, a module of functions is usually simpler than a class.
+
+**"One test, one assertion"** is a slogan worth knowing and then treating pragmatically. The pure form says each test should check one thing so a failure pinpoints one cause. The practical form is: each test should have *one reason to fail*. If you're checking that `parse(url)` produces a result with `.scheme == "https"`, `.host == "example.com"`, and `.path == "/foo"`, three assertions in one test is fine — they all fail together if parsing is broken, and splitting them would just triple your fixture setup. If on the other hand you're checking that `create_user` both persists to the database and sends a welcome email, those are two tests: persistence can work while email is broken, and the test name should tell you which one failed.
+
+**`conftest.py`** is where pytest looks for fixtures visible to tests in that directory and its subdirectories — without an explicit import. Put a fixture in `tests/conftest.py` and every test file in `tests/` can ask for it by name. Put one in `tests/integration/conftest.py` and only integration tests see it. This is the mechanism by which fixtures stay DRY across many test files: you don't import them, you place them.
+
+```python
+# tests/conftest.py
+import pytest
+
+@pytest.fixture
+def sample_user():
+    return {"name": "Ada", "email": "ada@example.com"}
+
+# tests/unit/test_services.py  --  no import needed
+def test_greets_user(sample_user):
+    assert greet(sample_user) == "Hello, Ada"
+```
+
+The magic is convenient right up until someone goes "where does `sample_user` come from?" and has to hunt upward through `conftest.py` files. Document prolific fixtures with a docstring; resist the urge to make every fixture shared when it's only used in one file.
+
+**Unit / integration / e2e** is the canonical test-pyramid split:
+
+- **Unit** tests exercise one function or class in isolation. They mock external collaborators, run in milliseconds, and are the bulk of a healthy suite. You run them on every save.
+- **Integration** tests wire up several real components — your code against a real SQLite database, your HTTP client against a local test server, two services talking through an in-memory queue. Slower, but they catch interface mismatches mocks hide. Run on every push.
+- **End-to-end (e2e)** tests drive the whole system as a user would — spin up the real server, fire real requests, assert on real responses. Slowest and flakiest; you want a few of them, not hundreds. Run on CI before a release.
+
+Keeping these in separate directories (or marking with `@pytest.mark.integration` / `@pytest.mark.slow`) lets you run the fast ones during development (`pytest tests/unit`) and the full suite in CI (`pytest tests/`). The alternative — a flat tree with everything mixed — forces you to wait for the slow tests on every iteration, and eventually you'll stop running the suite at all.
+
+> **Note:** `pyproject.toml` under `[tool.pytest.ini_options]` is where you configure pytest itself — test paths, default markers, warning filters. A one-line `testpaths = ["tests"]` tells pytest where to look without you typing it every invocation. `markers = ["slow: marks tests as slow", "integration: ..."]` declares your custom markers so pytest doesn't complain about unknown ones.
+
+<details>
+<summary>Click to expand: the `src/` layout and why it matters for tests</summary>
+
+The `src/myapp/` layout (source under a `src/` directory, tests outside) is a deliberate choice for one reason: it prevents accidental imports of the in-tree package during testing. Without `src/`, running pytest from the project root puts the project root on `sys.path`, so `import myapp` picks up the in-tree directory — *even if you forgot to install the package*. With `src/`, the project root has no importable `myapp` in it; your tests can only import it by installing the package (`pip install -e .`). That one extra step guarantees you're testing what you ship, not what you typed.
+
+</details>

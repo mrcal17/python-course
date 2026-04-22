@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Tree Traversals"
+order: 18
+---
+
+A tree has no single "correct" reading order. You can descend left before right, or right before left. You can visit a node before its children, between them, or after. You can walk one full branch to the leaves before touching the next, or sweep across every node at one depth before moving on to the depth below. Each of these orders is a *traversal*, and the order you pick is not a stylistic choice — it decides which algorithms are even possible.
+
+The classical four show up everywhere. **Preorder** (root, left, right) sees each node on the way *down* and is the shape of traversal you want when you're building something — serializing a tree to a string, copying a tree, rendering an outline top-to-bottom. **Inorder** (left, root, right) has the magical property that on a binary search tree it emits values in sorted order, which is why BSTs are the data structure you reach for when you need sorted iteration without re-sorting on every insertion. **Postorder** (left, right, root) sees each node on the way *up*, after both children have been processed — the order you need when children's results feed into the parent's work: evaluating an expression tree where sub-expressions must resolve before the operator that combines them, freeing a tree where you can't free a parent until its children are gone, computing subtree sums. **Breadth-first** (level order) visits every node at depth 0, then every node at depth 1, and so on — the order that finds the shortest path in an unweighted tree, serializes a tree by level, and answers "which level is the widest?"
+
+For each of these there's a recursive form — typically five lines, mostly just `yield` statements in the right order — and an iterative form using an explicit stack or queue, typically ten lines. Both are worth knowing. The recursive form is the one you'll write most of the time because it makes the traversal order legible: you can read left-root-right off the code directly. The iterative form is the one you'll reach for when the tree is deep enough that Python's recursion limit becomes a real constraint, or when you want to pause, serialize, or lazily consume the traversal without blowing the stack.
+
+This module covers all four traversals in both forms, then two orthogonal concerns: when to choose iteration over recursion (and how to convert mechanically), and how to express traversals as Python generators so consumers can take just the first few nodes, or search-with-early-stop, without paying to walk the rest of the tree. The capstone is a compact tree-traversal library — every traversal, a serialize/deserialize round-trip, and a grab bag of common tree metrics (depth, count, balance) — written from the primitives this module introduces.
+
+Use the table of contents below to work through each section.

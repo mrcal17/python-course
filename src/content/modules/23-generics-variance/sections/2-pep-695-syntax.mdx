@@ -1,0 +1,64 @@
+---
+kind: section
+title: "PEP 695 syntax (3.12+)"
+order: 2
+moduleSlug: "23-generics-variance"
+---
+
+The old way of declaring a generic function had a cosmetic problem. You had to name the type variable twice — once at module level, once in the signature:
+
+```python
+from typing import TypeVar
+
+T = TypeVar("T")
+
+def first(xs: list[T]) -> T:
+    return xs[0]
+```
+
+The `T = TypeVar("T")` line is pure bookkeeping. It doesn't belong to any particular function; if you had ten generic functions in a file, they all shared the same module-level `T`, which meant renaming or scoping one of them required thinking about the others. PEP 695 (Python 3.12) fixes this by letting you declare the type parameter inline, right in the function header, using square brackets:
+
+```python
+def first[T](xs: list[T]) -> T:
+    return xs[0]
+```
+
+No import, no module-level declaration. `T` is scoped to this one function — just like a local variable, but for types. Two different functions can each have their own `T` and the names won't clash.
+
+The same form works on classes:
+
+```python
+class Container[T]:
+    def __init__(self, value: T) -> None:
+        self._value = value
+
+    def get(self) -> T:
+        return self._value
+```
+
+And on type aliases — which is where the old syntax was especially awkward:
+
+```python
+# Old way (3.11 and earlier):
+from typing import TypeAlias, TypeVar
+T = TypeVar("T")
+MaybeList: TypeAlias = list[T] | None   # and even then, generics on aliases were shaky
+
+# New way (3.12+):
+type MaybeList[T] = list[T] | None
+```
+
+The `type` statement is its own thing — it creates a lazy alias (the right-hand side isn't evaluated until needed), which means you can reference names defined later in the file without forward-string-quoting them. And the `[T]` parameter list makes the alias itself generic: `MaybeList[int]` means `list[int] | None`.
+
+Bounds and constraints ride along in the new syntax:
+
+```python
+def smallest[N: Number](xs: list[N]) -> N: ...          # bound
+def concat[S: (bytes, str)](a: S, b: S) -> S: ...        # constraint tuple
+```
+
+Read `[N: Number]` as "type parameter `N` bounded by `Number`"; read `[S: (bytes, str)]` as "type parameter `S` constrained to exactly `bytes` or `str`."
+
+> **Aside:** PEP 695 syntax is an addition, not a replacement. The old `TypeVar`/`Generic` spelling still works and will for a long time — lots of existing code uses it, and libraries supporting Python < 3.12 are stuck with it. But for new 3.12+ code, prefer the new form. It's less noisy, scopes correctly, and lines up with how the rest of Python's syntax handles parameters.
+
+Everything in the rest of this module uses PEP 695 syntax. If you see `class Stack[T]:` or `def merge[K, V](...)`, that's what's going on — inline type parameters, scoped to the definition that declares them.

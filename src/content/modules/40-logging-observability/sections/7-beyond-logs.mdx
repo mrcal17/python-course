@@ -1,0 +1,78 @@
+---
+kind: section
+title: "Beyond logs: metrics and traces"
+order: 7
+moduleSlug: "40-logging-observability"
+---
+
+Logs are the oldest and most general form of diagnostic output: a stream of timestamped messages, each about a specific event. They're great at "what happened and when", acceptable at "why", and genuinely bad at two questions you'll eventually want to answer:
+
+- **"How is the system behaving *right now*, in aggregate?"** If you want to know the p99 request latency over the last five minutes, logs will answer — but only by shipping every request's log line to a central aggregator, running a query over millions of records, and paying for the storage and compute.
+- **"This one request was slow — which of the 40 services it touched caused it?"** Logs from each service are independent streams. Stitching them into the story of a single request means correlating timestamps and IDs across systems by hand.
+
+The modern observability stack answers these with two additional pillars, neither of which is a replacement for logs — they're complements.
+
+### The three pillars
+
+| Pillar      | What it is                                           | Strength                                                   | Weakness                                            |
+|-------------|------------------------------------------------------|------------------------------------------------------------|------------------------------------------------------|
+| **Logs**    | Timestamped event stream. Free-form or structured.   | Captures rich per-event context. Easy to write.            | Expensive to aggregate. Hard to correlate.          |
+| **Metrics** | Aggregated numeric measurements over time.           | Cheap. Queryable in real time. Great for dashboards/alerts.| Low cardinality. Can't answer "which request?"      |
+| **Traces**  | Distributed per-request timelines across services.   | Shows where time went for a single request end-to-end.     | More infrastructure. Usually sampled.               |
+
+### Metrics in Python: `prometheus_client`
+
+Metrics are counters, gauges, histograms, and summaries — numeric values that get aggregated over time. You don't emit a metric "per request"; you emit a metric that counts requests, or measures their latency distribution.
+
+```python
+from prometheus_client import Counter, Histogram, start_http_server
+
+requests_total = Counter("http_requests_total", "Total HTTP requests", ["method", "status"])
+request_latency = Histogram("http_request_latency_seconds", "Request latency")
+
+start_http_server(8000)  # exposes /metrics on :8000
+
+with request_latency.time():
+    handle_request()
+requests_total.labels(method="GET", status="200").inc()
+```
+
+Prometheus (or any metrics system speaking the Prometheus format) scrapes `/metrics` every N seconds and stores the numbers. You then write queries like `rate(http_requests_total[5m])` in Grafana. No per-request storage, no log-parsing, just aggregated numbers.
+
+Use metrics for: request rates, error rates, latency distributions, queue depths, cache hit rates, memory and CPU. Any scalar you care about over time.
+
+### Traces in Python: OpenTelemetry
+
+A trace is a tree of *spans*, each span representing a unit of work (a function call, a database query, an HTTP request to a downstream service). Spans carry a shared trace ID, so when a request flows through five services, all five services' spans join into one tree and you can see a flame-graph of where the time went.
+
+```python
+from opentelemetry import trace
+
+tracer = trace.get_tracer(__name__)
+
+with tracer.start_as_current_span("handle_request"):
+    with tracer.start_as_current_span("query_database"):
+        rows = db.execute(...)
+    with tracer.start_as_current_span("call_downstream"):
+        response = http.get(...)
+```
+
+OpenTelemetry (OTel) is the vendor-neutral standard; a `opentelemetry-sdk` exporter ships spans to Jaeger, Tempo, Honeycomb, Datadog, or whatever you're running. The big-ticket feature is *automatic instrumentation* for common libraries — install `opentelemetry-instrumentation-requests` and every `requests.get` becomes a span without changing your code.
+
+Use traces for: debugging latency in a request that touches multiple services, understanding why one specific slow request was slow, finding the N+1 query pattern in an ORM.
+
+### Which one when
+
+A decision sketch you'll end up internalizing:
+
+- **"Something is wrong and I need to see what the code is doing."** Logs.
+- **"How many of these are happening per second? What's the p99?"** Metrics.
+- **"Why was *this specific request* slow?"** Traces.
+- **"I'm setting up alerts for when things go off the rails."** Metrics.
+- **"I need an audit trail of who did what."** Structured logs.
+
+You don't need to pick one. Production systems run all three in parallel — logs for post-hoc forensics, metrics for real-time health, traces for single-request deep-dives. The three pillars overlap by design; each one is cheapest and clearest for a different question.
+
+### What's next
+
+You've reached the end of the observability module. The capstone puts the library/application split into practice: you'll build a small library that emits records the right way and an application that configures `dictConfig` with both a plain-text console handler and a JSON file handler, with per-handler level filtering. The tests verify that records propagate where they should, the JSON output is well-formed, and — most importantly — the library does not touch the root logger. That last one is the detail that separates libraries other people want to depend on from libraries they patch around.

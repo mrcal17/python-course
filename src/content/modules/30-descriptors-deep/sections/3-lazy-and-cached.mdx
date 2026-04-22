@@ -1,0 +1,82 @@
+---
+kind: section
+title: "Lazy and cached descriptors"
+order: 3
+moduleSlug: "30-descriptors-deep"
+---
+
+Some attributes are cheap to derive and you just compute them in `__init__`. Some are expensive, and you'd rather defer the work until someone actually asks for it — and once asked, never recompute. That's what *lazy* or *cached* descriptors do: compute on first access, store the result, and serve it from storage on every subsequent access, for the life of the instance.
+
+### Hand-rolled `lazy_property`
+
+Here's the whole thing in a few lines:
+
+```python
+class lazy_property:
+    def __init__(self, func):
+        self.func = func
+        self.attrname = func.__name__     # default; overridden by __set_name__
+        self.__doc__ = func.__doc__
+
+    def __set_name__(self, owner, name):
+        self.attrname = name
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        value = self.func(instance)
+        instance.__dict__[self.attrname] = value
+        return value
+```
+
+It's a descriptor with only `__get__`, which makes it a **non-data descriptor**. The instance dict is therefore free to shadow it — and that's the whole trick. On first access `__get__` computes the value and writes it into `instance.__dict__[self.attrname]`. On every subsequent access, step 2 of the lookup order finds the cached value in the instance dict before the class is even consulted, and `__get__` is never called again.
+
+Use it like:
+
+```python
+class Dataset:
+    def __init__(self, path):
+        self.path = path
+
+    @lazy_property
+    def loaded(self):
+        # expensive: read and parse a giant file
+        with open(self.path) as f:
+            return parse(f)
+
+>>> d = Dataset("big.json")
+>>> d.loaded       # first access: runs parse, stores result
+>>> d.loaded       # subsequent access: served from instance dict
+```
+
+Three details to notice. First, the decorator-as-class pattern: `@lazy_property` over a method is the same as `loaded = lazy_property(loaded)`, so the descriptor wraps the function and becomes the class attribute. Second, we hoist `__doc__` so help and auto-generated docs still work. Third, `__set_name__` gives us the attribute name under which we're bound, which we need because the user might write `thing = lazy_property(some_func)` where `some_func.__name__` wouldn't match.
+
+### Comparison with `functools.cached_property`
+
+The standard library has exactly this, and you should use it by default:
+
+```python
+from functools import cached_property
+
+class Dataset:
+    @cached_property
+    def loaded(self):
+        return parse(open(self.path))
+```
+
+`cached_property` is also a non-data descriptor using the same "first call writes to instance dict, then shadowed" trick. It adds one thing your hand-rolled version doesn't: a per-instance lock so that concurrent first accesses from multiple threads don't recompute. For most code, the lock is irrelevant; the cache-once behavior is what you're after.
+
+So when would you write your own instead of using the stdlib?
+
+- **You want different invalidation.** `cached_property` has no invalidation. If your "cached" value might need to bust at some point, you need custom behavior — typically adding a `__delete__` method that removes the cached entry from `instance.__dict__` so the next access recomputes. That makes your descriptor a *data* descriptor (it now has `__delete__`), which changes the lookup order and means you need to handle the instance-dict read-path yourself. This is subtle enough that it's worth writing from scratch.
+- **You want set semantics too.** If users should be able to `obj.loaded = something` to preseed or override the cached value, you need `__set__`. Same story: once you have `__set__` or `__delete__`, you're writing a full data descriptor with explicit instance-dict management, and it no longer looks like `cached_property`.
+- **You need different storage.** `cached_property` writes to `instance.__dict__`, so it doesn't work with `__slots__`. A custom version using a `WeakKeyDictionary` would.
+- **You need the descriptor to hold configuration.** `cached_property` takes only a function. If you want `@lazy_property(refresh_after=60)` with expiry semantics, or `@lazy_property(thread_safe=False)` to opt out of locking, you're writing a descriptor factory — which is the next section.
+
+### When a descriptor beats `@cached_property`
+
+The rule of thumb: reach for `cached_property` first. Swap it out for a custom descriptor only when you need invalidation, override semantics, different storage, or configuration. Most code never crosses that line and shouldn't pretend to.
+
+The inverse mistake is worth naming too. Writing a custom `lazy_property` for simple "compute once, store forever" is a minor waste of time — `cached_property` already does it, handles threading, and is immediately recognizable to every Python programmer. If a reviewer asks "why didn't you use `functools.cached_property`?" and your answer is "I didn't know about it," rewrite the code.
+
+> **Aside:** A subtle gotcha with `cached_property` and `__slots__`: because `cached_property` stores into `instance.__dict__`, a class that uses `__slots__` has no place for the cache to go and you get `AttributeError` on first access. One fix is to declare `__dict__` explicitly in `__slots__` (defeating much of the point of slots); another is the custom-descriptor-with-`WeakKeyDictionary` pattern. The stdlib's choice to store on `__dict__` is the same choice we made in section 2 — and it carries the same slot caveat.

@@ -1,0 +1,78 @@
+---
+kind: section
+title: "heapq API"
+order: 2
+moduleSlug: "20-heaps-priority-queues"
+---
+
+`heapq` is a module of functions, not a class. Every function takes a `list` as its first argument and mutates it in place (or, in the case of `nlargest` / `nsmallest`, reads it without mutation). The idiom is:
+
+```python
+import heapq
+
+h: list[int] = []              # any list is a valid empty heap
+heapq.heappush(h, 5)
+heapq.heappush(h, 1)
+heapq.heappush(h, 3)
+print(h)                        # [1, 5, 3] — "shuffled", not sorted!
+heapq.heappop(h)                # 1
+heapq.heappop(h)                # 3
+heapq.heappop(h)                # 5
+```
+
+Printing a heap often looks wrong the first time. `[1, 5, 3]` is a valid heap — `1 <= 5` and `1 <= 3`, so the invariant holds — it's just not sorted. Pops come out in order; the underlying array does not.
+
+**Core mutation functions:**
+
+- `heappush(h, item)` — append and sift up. O(log n).
+- `heappop(h)` — remove and return the smallest. O(log n).
+- `heappushpop(h, item)` — push then pop, but fused: if the new `item` is smaller than `h[0]`, return `item` directly without touching the heap. Otherwise swap it with `h[0]` and sift down once. Strictly faster than `heappush` + `heappop`.
+- `heapreplace(h, item)` — pop then push, fused. Returns the old smallest; places `item` at the root and sifts down. Requires the heap to be non-empty. Useful when you know you'll always replace what you pop, as in top-K streaming.
+
+**Bulk construction:**
+
+- `heapify(h)` — reorder an existing list in place so it satisfies the heap invariant. **O(n), not O(n log n).**
+
+This last one is a surprise worth internalizing. You might expect that turning `n` items into a heap costs `n` calls to `heappush`, which would be O(n log n). `heapify` is faster because it works bottom-up: it sifts down from every internal node, starting at the deepest. Most nodes are near the leaves and their subtrees are shallow, so the total work sums to O(n), not O(n log n). Practically:
+
+```python
+data = [7, 2, 9, 1, 5, 3, 8, 4, 6]
+heapq.heapify(data)             # O(n), in place
+while data:
+    print(heapq.heappop(data))  # 1, 2, 3, 4, 5, 6, 7, 8, 9
+```
+
+If you already have your items in a list, always prefer `heapify(data)` to a loop of `heappush` calls.
+
+**Top-K utilities:**
+
+```python
+heapq.nlargest(3, data)              # [9, 8, 7]
+heapq.nsmallest(3, data)             # [1, 2, 3]
+heapq.nlargest(3, people, key=lambda p: p.score)
+```
+
+`nlargest` and `nsmallest` take a `key` function just like `sorted`. They're optimized for small `k` relative to the data size — internally they maintain a heap of size `k` while streaming through the input, so memory is O(k) and time is O(n log k). If `k` is close to `n`, a full `sorted` call is faster; if `k` is small (top 10 of a million), these functions are what you want.
+
+**Merging sorted streams:**
+
+```python
+list(heapq.merge([1, 4, 7], [2, 3, 8], [0, 5]))
+# [0, 1, 2, 3, 4, 5, 7, 8]
+```
+
+`heapq.merge` takes any number of already-sorted iterables and returns an iterator that yields their merged-sorted items, using a k-way merge under the hood. It's memory-bounded to the number of input streams, so it can merge sorted files far larger than RAM.
+
+> **Aside:** `heapq`'s functions compare items using the normal `<` operator. That means your items must be orderable — `int`, `float`, `str`, tuples of orderable things, or any class with `__lt__` defined. If you try to push arbitrary objects that aren't comparable, you won't get an error on push (the first one goes in fine) but the second push may crash with `TypeError: '<' not supported between instances of ...`. This is why the priority-queue pattern in the next section uses tuples with a numeric priority first.
+
+<details>
+<summary>Click to expand: when `heappushpop` vs. `heapreplace`?</summary>
+
+Both combine a push and a pop into one `O(log n)` operation, but the order matters:
+
+- `heappushpop(h, item)`: *push first, then pop.* If `item` is smaller than the current minimum, it would just be pushed and immediately popped — so `heapq` short-circuits and returns `item` directly. Use this when you don't know whether the new item should enter the heap.
+- `heapreplace(h, item)`: *pop first, then push.* Always returns the old minimum; always places `item` into the heap. Use this when you know the heap must stay the same size and the new item always belongs (e.g., streaming top-K where you've already decided `item` beats the current minimum).
+
+Functionally similar, but `heapreplace` commits to inserting, while `heappushpop` may reject the newcomer.
+
+</details>

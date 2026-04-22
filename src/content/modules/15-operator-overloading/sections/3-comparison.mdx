@@ -1,0 +1,118 @@
+---
+kind: section
+title: "Comparison operators"
+order: 3
+moduleSlug: "15-operator-overloading"
+---
+
+There are six comparison operators, each with a dunder:
+
+```python
+a == b   # a.__eq__(b)
+a != b   # a.__ne__(b)
+a <  b   # a.__lt__(b)
+a <= b   # a.__le__(b)
+a >  b   # a.__gt__(b)
+a >= b   # a.__ge__(b)
+```
+
+They follow the same cooperative protocol as arithmetic: return `NotImplemented` for unknown operand types and Python tries the reflected op (`b.__gt__(a)` for `a < b`, and so on). Unlike arithmetic, Python fills in some of these for you:
+
+- `__ne__` defaults to the negation of `__eq__` — you almost never need to write it yourself.
+- `__eq__` defaults to identity comparison (`is`) — you override it when you want value equality.
+- The ordering operators (`__lt__`, `__le__`, `__gt__`, `__ge__`) have no defaults; if you don't define them, `<` raises `TypeError`.
+
+A typical equality implementation:
+
+```python
+class Interval:
+    def __init__(self, lo: float, hi: float) -> None:
+        self.lo = lo
+        self.hi = hi
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Interval):
+            return NotImplemented
+        return (self.lo, self.hi) == (other.lo, other.hi)
+
+    def __hash__(self) -> int:
+        return hash((self.lo, self.hi))
+```
+
+Note the `return NotImplemented` for unknown types — this is especially important for `__eq__`. If `Interval.__eq__("foo")` returned `False`, that would be *wrong*: it would silently forbid a string from ever equal-comparing to an `Interval`, even if someone later added an `Interval.__eq__` on a subclass. Returning the sentinel keeps the protocol open.
+
+### Ordering and total_ordering
+
+Say you want `sorted([i1, i2, i3])` on `Interval`. You could write all four ordering dunders by hand — but they're all derivable from `__lt__` and `__eq__`. The `functools.total_ordering` decorator does the derivation:
+
+```python
+from functools import total_ordering
+
+@total_ordering
+class Interval:
+    def __init__(self, lo: float, hi: float) -> None:
+        self.lo = lo
+        self.hi = hi
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Interval):
+            return NotImplemented
+        return (self.lo, self.hi) == (other.lo, other.hi)
+
+    def __lt__(self, other: "Interval") -> bool:
+        if not isinstance(other, Interval):
+            return NotImplemented
+        return (self.lo, self.hi) < (other.lo, other.hi)
+
+    def __hash__(self) -> int:
+        return hash((self.lo, self.hi))
+```
+
+With `__eq__` + `__lt__`, `@total_ordering` fills in `__le__`, `__gt__`, `__ge__` automatically. Handy when writing a value type that should be fully orderable.
+
+### sorted only needs __lt__
+
+A useful fact: `sorted`, `list.sort`, `min`, `max`, and `heapq` all work with just `__lt__`. They never call `__gt__` or the `<=` variants — the sort algorithm is implemented in terms of "is a less than b?" and that's it. So if all you want is `sorted(my_list)`, you only need `__lt__` (and ideally `__eq__` for stability, but even that isn't strictly required).
+
+```python
+class Task:
+    def __init__(self, priority: int, name: str) -> None:
+        self.priority = priority
+        self.name = name
+
+    def __lt__(self, other: "Task") -> bool:
+        if not isinstance(other, Task):
+            return NotImplemented
+        return self.priority < other.priority
+
+>>> tasks = [Task(3, "write"), Task(1, "plan"), Task(2, "review")]
+>>> sorted(tasks)[0].name
+'plan'
+```
+
+No `__eq__`, no `__le__`, no `total_ordering` — just `__lt__`, and sorting works.
+
+> **Note:** If you *also* want to put `Task` in a set or use it as a dict key, you need `__eq__` and `__hash__`. Sortability and hashability are independent. Sortability needs `__lt__`; hashability needs `__eq__` + `__hash__`. Most value types want both, which is why `@total_ordering` pairs naturally with a value-equal `__eq__`/`__hash__`.
+
+### Comparing across types
+
+What should `Interval(1, 2) == 1.5` return? Generally: `NotImplemented`. You are not obligated to compare across types — and in almost every case, pretending that a scalar `1.5` equals an `Interval(1, 2)` would be misleading. Return the sentinel; Python turns two `NotImplemented` results into `False` for `==` (and `True` for `!=`), which is the right default.
+
+The exception is when cross-type comparison is *meaningful* — for example, a `Fraction` compares equal to an `int` when the fraction is whole. In that case, check for the compatible type and implement the comparison. But the default answer is: return `NotImplemented`, don't raise, don't return `False`.
+
+<details>
+<summary>Click to expand: why does __ne__ default to "not __eq__"?</summary>
+
+Python's default `__ne__` is, effectively:
+
+```python
+def __ne__(self, other):
+    result = self.__eq__(other)
+    if result is NotImplemented:
+        return NotImplemented
+    return not result
+```
+
+Which is why overriding `__eq__` alone gives you `!=` automatically. You'd only override `__ne__` in exotic cases — for example, if your class has a notion of "maybe-equal" where `!=` needs different logic than `not ==` (rare, and often a sign the class is wrong). If you find yourself writing `__ne__` by hand, double-check you actually need it.
+
+</details>

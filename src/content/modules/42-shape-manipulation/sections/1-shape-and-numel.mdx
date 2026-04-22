@@ -1,0 +1,41 @@
+---
+kind: section
+title: "Shape, ndim, numel"
+order: 1
+moduleSlug: "42-shape-manipulation"
+---
+
+Three attributes on every tensor tell you everything you need to know about its geometry:
+
+```python
+>>> import torch
+>>> x = torch.zeros(2, 3, 4)
+>>> x.shape
+torch.Size([2, 3, 4])
+>>> x.ndim
+3
+>>> x.numel()
+24
+```
+
+`shape` is a tuple-like `torch.Size` of the sizes along each axis. `ndim` is the number of axes (the length of `shape`). `numel()` is the total element count — the product of `shape`. Those three are the first questions you ask any time you are confused about a tensor, and most shape-bug investigations start with printing all three.
+
+Two things worth knowing about `shape`. First, it is a `torch.Size` object, which subclasses `tuple` — so you can index it (`x.shape[0]`), unpack it (`B, C, H, W = x.shape`), compare it (`x.shape == (2, 3, 4)`), and pass it to other shape-taking functions. Second, a single integer axis size is accessed more cleanly with `x.size(dim)`: `x.size(0)` is the same as `x.shape[0]`, and it is what you will see in most PyTorch source.
+
+### Reading shapes left-to-right
+
+PyTorch has no built-in meaning for "dim 0" or "dim 3." The meaning comes from a convention the ecosystem broadly agrees on, which you should internalize because every layer and every tutorial assumes it:
+
+- **1D tensors:** `(length,)` — just a vector.
+- **2D tensors:** `(batch, features)` for tabular data; `(rows, cols)` for matrices.
+- **3D tensors:** `(batch, seq_len, features)` is the Transformer convention. `(batch, channels, length)` is the 1D-conv convention. The first dim is almost always the batch.
+- **4D tensors:** `(batch, channels, height, width)` — called **NCHW** — is PyTorch's default for images. TensorFlow and many accelerators prefer **NHWC** `(batch, height, width, channels)`. You will convert between them constantly.
+- **5D tensors:** `(batch, time, channels, height, width)` for video, or `(batch, groups, channels_per_group, height, width)` for grouped convolutions.
+
+When you read a shape, read it **left-to-right** and ask what each axis means in the current context. A shape of `(32, 128, 768)` has to be interpreted: is it 32 sequences of length 128 with 768 features? Or 32 images with 128 channels and 768 positions along some axis? The tensor itself does not know — you do.
+
+> **Note:** "Batch first" is a PyTorch convention, not a universal one. Older RNN APIs default to `(seq_len, batch, features)` — sequence first — and you will still see `batch_first=True` as a keyword argument on `nn.LSTM` and `nn.Transformer` layers. If your loss explodes in a way that looks like shape confusion, check this first.
+
+### `numel` as a sanity check
+
+A quick gotcha: if you reshape a tensor, `numel` must stay the same. `torch.zeros(2, 3, 4).numel()` is 24. You can reshape to `(6, 4)`, `(24,)`, `(2, 12)`, `(4, 2, 3)`, any shape whose product is 24. You cannot reshape to `(2, 3, 5)` — you will get `RuntimeError: shape '[2, 3, 5]' is invalid for input of size 24`. When you are debugging a crashed reshape, compute `numel()` on the input and the product of the target shape by hand; the mismatch will tell you which dim you miscounted.

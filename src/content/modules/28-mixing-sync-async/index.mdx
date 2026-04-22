@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Mixing Sync and Async"
+order: 28
+---
+
+The previous module was a tour of asyncio in its pure form: one event loop, coroutines all the way down, nothing blocks. That picture is clean, and it is also a lie. Real codebases are mixed. You have an async web handler that needs to call a database driver with no async version. You have a sync CLI tool whose author wants to reach into a library that was written async-first. You have a legacy module you inherited that is going to stay synchronous for the foreseeable future, because rewriting it is a quarter of engineering time you do not have. The question is not "async or sync?" — it is "how do I move data across the boundary without blocking the event loop, deadlocking a thread, or accidentally starting a second event loop inside the first one?"
+
+Async Python has a reputation for being "all-or-nothing." That reputation is wrong, but it has a kernel of truth. What is true is that async and sync functions have different *colors* — you cannot freely call one from the other without thinking about it. What is false is that you must rewrite everything. Python's standard library ships a small, well-defined set of *bridges*: `asyncio.to_thread`, `loop.run_in_executor`, `asyncio.run`, `asyncio.run_coroutine_threadsafe`, `loop.call_soon_threadsafe`. Each bridge has a direction, a cost, and a set of footguns. This module is about learning which bridge goes which way and when to use it.
+
+The payoff is practical. Once you know the bridges, you can adopt asyncio *gradually*. Wrap a blocking client in `asyncio.to_thread` and it becomes await-compatible — not fast, but non-blocking. Put an `AsyncBridge` thread under a sync library's public surface and you can implement its internals with async HTTP calls without any caller knowing. Keep a sync facade on top of an async library so users who don't want to learn asyncio don't have to. You do not need a big rewrite. You need to know which tool does which job.
+
+This module covers function color (why the split exists), the two ways to run blocking code from async (`to_thread` and `run_in_executor`), the two ways to call async from sync (`asyncio.run` for one-shot, `run_coroutine_threadsafe` for a running loop in another thread), streaming bridges via queues with `call_soon_threadsafe` and `run_coroutine_threadsafe`, and adoption patterns you can drop into an existing codebase this week. The capstone builds an `AsyncBridge` — a background-thread event loop with a sync `.run(coro)` interface — which is the pattern you reach for when sync callers need async internals.
+
+Use the table of contents below to work through each section.

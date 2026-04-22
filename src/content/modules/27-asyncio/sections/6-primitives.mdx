@@ -1,0 +1,108 @@
+---
+kind: section
+title: "Async primitives"
+order: 6
+moduleSlug: "27-asyncio"
+---
+
+`asyncio` ships async versions of the familiar synchronization primitives: `Lock`, `Event`, `Semaphore`, `Queue`. They mirror the threading versions — same names, same rough semantics — but their blocking operations are `async def` methods you `await`, and they integrate with the event loop rather than the OS scheduler.
+
+The rule of thumb: **shape-for-shape, `asyncio` matches `threading`**. The translation table:
+
+| threading / queue | asyncio |
+| --- | --- |
+| `threading.Lock` | `asyncio.Lock` |
+| `threading.Event` | `asyncio.Event` |
+| `threading.Semaphore` | `asyncio.Semaphore` |
+| `threading.Condition` | `asyncio.Condition` |
+| `queue.Queue` | `asyncio.Queue` |
+
+The APIs look almost identical. Where `threading.Lock.acquire()` would block the thread, `asyncio.Lock.acquire()` is `async def` and you `await` it — suspending the coroutine without blocking the thread.
+
+### `asyncio.Lock`
+
+Use when multiple coroutines touch some shared state *across an await point* and you need mutual exclusion. Between await points you're already atomic (cooperative scheduling), so a lock is only needed when a critical section itself contains `await`s.
+
+```python
+lock = asyncio.Lock()
+
+async def withdraw(account, amount):
+    async with lock:
+        balance = await account.read_balance()
+        await account.write_balance(balance - amount)
+```
+
+Without the lock, two concurrent `withdraw` calls could both read the old balance before either writes the new one, losing a withdrawal. The `async with` block acquires and releases around the `await`-ful critical region.
+
+### `asyncio.Event`
+
+A flag one coroutine sets and others wait for. `event.wait()` is async and suspends until another coroutine calls `event.set()`:
+
+```python
+ready = asyncio.Event()
+
+async def waiter():
+    await ready.wait()
+    print("go!")
+
+async def starter():
+    await asyncio.sleep(1.0)
+    ready.set()  # wakes everyone waiting
+```
+
+Once set, `Event` stays set until someone calls `.clear()`. Every coroutine that was waiting — plus any that call `wait()` after — returns immediately.
+
+### `asyncio.Semaphore`
+
+Bounds how many coroutines can be inside a section at once. The canonical use: limit concurrent outgoing requests.
+
+```python
+sem = asyncio.Semaphore(10)  # at most 10 in flight
+
+async def fetch(url):
+    async with sem:
+        return await http_get(url)
+```
+
+If 50 coroutines all call `fetch` at once, 10 proceed, 40 suspend on the `sem` acquire, and each waiting coroutine resumes as an earlier one exits the `async with`. This is the usual building block for bounded-concurrency crawlers and worker pools. (Your capstone uses one.)
+
+### `asyncio.Queue`
+
+A thread-safe (loop-safe) FIFO for passing items between producer and consumer coroutines.
+
+```python
+queue: asyncio.Queue[int] = asyncio.Queue(maxsize=100)
+
+async def producer():
+    for i in range(1000):
+        await queue.put(i)     # suspends if queue is full
+
+async def consumer():
+    while True:
+        item = await queue.get()
+        process(item)
+        queue.task_done()      # required if using queue.join()
+```
+
+`put` suspends when the queue is full; `get` suspends when it's empty. `queue.join()` blocks until every item `put` has been matched by a `task_done()` — useful for "wait until all queued work is processed" patterns. `Queue` also has `put_nowait`/`get_nowait` variants that raise `asyncio.QueueFull` / `asyncio.QueueEmpty` instead of suspending.
+
+> **Warning:** These primitives are **not** thread-safe. They assume every call happens on the same event-loop thread. If you have threads and coroutines mixing, use `threading.Lock` for thread-side code and `asyncio.Lock` for coroutine-side code — and use `asyncio.to_thread` or `loop.run_in_executor` to cross the boundary. For a genuinely thread-safe queue shared across both worlds, `queue.Queue` with `asyncio.to_thread` on the async side is the usual pattern.
+
+### When you don't need a lock
+
+Every `await`-free stretch of a coroutine is atomic with respect to other coroutines on the same loop. So:
+
+```python
+async def increment():
+    # no await between read and write — no other coroutine can interleave
+    counter.value = counter.value + 1
+```
+
+...doesn't need a lock, because the loop won't switch tasks between those two operations. Save locks for critical sections that genuinely `await` something in the middle.
+
+<details>
+<summary>Click to expand: rendezvous with `asyncio.Queue`</summary>
+
+A zero-sized `Queue(maxsize=0)` is *not* zero-buffered in the Go channel sense — `maxsize=0` means "unlimited" in asyncio's API. For true hand-off semantics (producer blocks until consumer takes it), use `maxsize=1` and rely on back-pressure from the single slot, or build a rendezvous pattern with two `Event`s. The naming mismatch surprises people coming from Go.
+
+</details>

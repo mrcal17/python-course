@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Type Hints Fundamentals"
+order: 22
+---
+
+Python is a dynamically typed language, and it stays that way. Type hints — the `x: int` annotations you see on parameters, return values, and variables — do not change that. The interpreter reads them, stores them on a `__annotations__` dict, and otherwise ignores them. `def f(x: int) -> str: return x` runs fine; it's a lie, but Python won't catch the lie for you at runtime. If that sounds pointless, it is not: the lie gets caught by a *static checker* you run as a separate step, exactly the way you'd run a linter or a test suite. That's the whole mental model. Annotations are for a tool that reads your source; the interpreter is a bystander.
+
+The reason to care is threefold. First, bugs — a static checker like `mypy` or `pyright` will catch a whole category of "I passed the wrong thing" errors before you ship, the kind of errors that in untyped code only surface when the bad branch runs in production. Second, documentation that cannot rot — a function signature with `def fetch(url: str) -> Response` tells the reader what goes in and what comes out in a way a docstring cannot, because the checker enforces it. Third, tooling — your editor's autocomplete, "go to definition," and rename-symbol become dramatically more accurate once it knows what types flow where. These benefits compound in larger codebases, which is why basically every major Python project (Django, FastAPI, the standard library itself) is typed now.
+
+The thing that makes Python's type system unusually pleasant to adopt is that it is **gradual**. You don't have to annotate everything, or even most things. You can annotate one function, leave the rest bare, and the checker will type-check what it can and quietly mark the rest as `Any` (meaning: "I don't know, trust the caller"). There is no all-or-nothing switch. You can add hints to the specific functions whose interfaces you care about — the public API of a module, the tricky internal function that keeps breaking — and skip the obvious throwaways. As coverage grows, the checker catches more. That progressive-adoption property is why "start typing your code" is not a rewrite; it's a continuous improvement you can do in five-minute increments.
+
+This module gives you the vocabulary — basic types, `Optional`/union, `Callable`, `Any`, generics, `TypedDict`, `Literal` — and shows you how to run a checker over your code and read its output. Module 23 goes deeper on generics and variance; this one is the working subset you'll reach for on ninety percent of code.
+
+Use the table of contents below to work through each section.

@@ -1,0 +1,111 @@
+---
+kind: section
+title: "Entry points and CLIs"
+order: 6
+moduleSlug: "39-packaging"
+---
+
+When you `pip install pytest`, a `pytest` command appears on your `PATH`. When you `pip install black`, a `black` command appears. Your package is just Python code — how does the shell end up with an executable?
+
+The mechanism is **entry points**, declared in `pyproject.toml` under `[project.scripts]`:
+
+```toml
+[project.scripts]
+mytool = "mytool.cli:main"
+```
+
+The syntax is `command_name = "import.path:callable_name"`. This says: "when the user types `mytool`, import the module `mytool.cli` and call its `main` function." At install time, the installer reads this declaration and writes a small shim script into the environment's `bin/` (on Unix) or `Scripts/` (on Windows) directory. The shim is roughly:
+
+```python
+#!/path/to/.venv/bin/python
+import sys
+from mytool.cli import main
+sys.exit(main())
+```
+
+That's the whole trick. No magic, no special registration, no shell integration. The installer writes a Python script with a shebang, marks it executable, and the shell finds it on `PATH` because the environment's `bin/` is on `PATH` after activation. The script imports your module and calls your function.
+
+Your `main` function should look like this:
+
+```python
+# mytool/cli.py
+def main() -> int:
+    print("hello from mytool")
+    return 0
+```
+
+Return an integer exit code — `0` for success, non-zero for failure. `sys.exit()` in the shim forwards that to the shell, so users' shell scripts (`if mytool; then ...`) work correctly. A function that returns `None` is treated as `0`, so you can often leave the return implicit, but explicit is better.
+
+**Using argparse, click, or typer.** The body of `main()` is where you parse arguments and dispatch. The standard library's `argparse` handles this fine and is the zero-dependency choice:
+
+```python
+import argparse
+
+def main() -> int:
+    parser = argparse.ArgumentParser(prog="mytool")
+    parser.add_argument("name")
+    parser.add_argument("--count", type=int, default=1)
+    args = parser.parse_args()
+    for _ in range(args.count):
+        print(f"hello, {args.name}")
+    return 0
+```
+
+Third-party alternatives are popular because they offer nicer ergonomics:
+
+- **`click`** — decorator-based CLI construction, with nested subcommands, help generation, colored output, and prompts. Widely used in production tools (Flask's CLI, Black, `pip` itself internally).
+- **`typer`** — built on top of `click`, infers argument types from Python type hints, feels very native to modern Python.
+- **`argparse`** — stdlib, always available, more verbose than the others.
+
+All three produce a `main()` function (or equivalent) that you point `[project.scripts]` at. Entry points don't care what you use internally — only that the function exists and returns an int.
+
+```python
+# click example
+import click
+
+@click.command()
+@click.argument("name")
+@click.option("--count", default=1)
+def main(name: str, count: int) -> None:
+    for _ in range(count):
+        click.echo(f"hello, {name}")
+```
+
+Note that `click`'s `@click.command` decorator produces something callable that returns `None` but calls `sys.exit(0)` itself on success, so you can still wire it up under `[project.scripts] mytool = "mytool.cli:main"` and it Just Works.
+
+> **Note:** You can declare multiple scripts in the same package. `git`-style tools often ship a single top-level command with subcommands (handled internally by click/typer), but nothing stops you from:
+>
+> ```toml
+> [project.scripts]
+> mytool = "mytool.cli:main"
+> mytool-admin = "mytool.admin:main"
+> mytool-debug = "mytool.debug:main"
+> ```
+>
+> Three separate binary-looking commands, three separate entry points. Each becomes its own shim in `bin/`.
+
+**Beyond `[project.scripts]`.** There are two other entry-point tables you'll occasionally see:
+
+- **`[project.gui-scripts]`** — same as `[project.scripts]` but marks the command as a GUI program. On Windows, this affects whether a console window appears when the user runs it from Explorer. On Unix it's equivalent to `[project.scripts]`.
+- **`[project.entry-points."group.name"]`** — generalized entry points used for plugin discovery. Your package can declare `[project.entry-points."pytest11"] myplugin = "myplugin.plugin"`, and `pytest` will discover and load it at runtime via `importlib.metadata.entry_points(group="pytest11")`. This is how `pytest`, `flake8`, `keyring`, etc. build their plugin ecosystems.
+
+The third table is how you *consume* other packages' plugin APIs; the first two are how you declare your own commands. For a CLI package, `[project.scripts]` is almost certainly all you need.
+
+<details>
+<summary>Click to expand: reading your own version at runtime</summary>
+
+Your installed CLI often wants to print its own version — `mytool --version`. Don't duplicate the version in Python source; read it from the installed metadata:
+
+```python
+from importlib.metadata import version
+
+__version__ = version("mytool")
+```
+
+`importlib.metadata` is the stdlib interface (since 3.8) to the `.dist-info/` metadata that installers leave in `site-packages`. It reads the `version` field from the package's `METADATA` file — the same value that was in `pyproject.toml` when the wheel was built.
+
+Two benefits: (1) one source of truth — the version lives in `pyproject.toml` only — and (2) it works even when the package is installed from a wheel with no source tree available.
+
+This is what the capstone does.
+
+</details>

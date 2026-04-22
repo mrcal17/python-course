@@ -1,0 +1,92 @@
+---
+kind: section
+title: "Unicode code points and UTF-8"
+order: 2
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+Unicode is a catalog. It assigns every character — `A`, `é`, `漢`, `🙂`, the Klingon letter `pIqaD` (well, almost) — a number called a **code point**, written in the form `U+XXXX` where `XXXX` is hexadecimal. `A` is U+0041. `é` is U+00E9. The face-with-smile emoji is U+1F642.
+
+Python `str` is, conceptually, a sequence of code points. You can see them directly:
+
+```python
+>>> ord("é")
+233
+>>> hex(233)
+'0x00e9'          # U+00E9
+>>> chr(0x1F642)
+'🙂'
+>>> "\N{GREEK SMALL LETTER ALPHA}"
+'α'
+```
+
+`ord` gives you the code point of a single character, `chr` goes the other way, and `\N{NAME}` in a string literal embeds by the official Unicode name. There are 1,114,112 possible code points; about 150,000 are currently assigned.
+
+### Encodings: turning code points into bytes
+
+A code point is an abstract number. To write it to a file or send it over a socket, you have to **encode** it into bytes. There are several encoding schemes:
+
+- **UTF-8** — variable width, 1 to 4 bytes per code point. ASCII characters take 1 byte (backward compatible). European accented letters take 2. Most CJK characters take 3. Emoji take 4. This is what you should use, always, unless something specific forces otherwise. It is the dominant encoding of the web, Linux, macOS, and (finally) Windows.
+- **UTF-16** — variable width, 2 or 4 bytes. Used internally by Windows, Java, and JavaScript. Produces BOMs, endianness issues, and surrogate pairs for code points above U+FFFF. Avoid in new code.
+- **UTF-32** — fixed width, 4 bytes per code point. Simple but space-hungry; rarely used outside of in-memory representations.
+- **Latin-1** (a.k.a. ISO-8859-1) — a single-byte legacy encoding covering only the first 256 code points. Never fails to decode (every byte is valid), which is its main danger: it will happily turn random bytes into nonsense without error.
+
+```python
+>>> "é".encode("utf-8")
+b'\xc3\xa9'              # 2 bytes
+>>> "é".encode("utf-16-le")
+b'\xe9\x00'              # 2 bytes (but a different 2)
+>>> "漢".encode("utf-8")
+b'\xe6\xbc\xa2'          # 3 bytes
+>>> "🙂".encode("utf-8")
+b'\xf0\x9f\x99\x82'       # 4 bytes
+```
+
+### "How many characters?" is three different questions
+
+Here is the subtlety that catches most people. When you ask "how long is this string?", you might mean any of:
+
+1. **Bytes** — what `len(s.encode("utf-8"))` gives you. Relevant for file sizes, network payloads, database `VARCHAR` limits.
+2. **Code points** — what `len(s)` gives you in Python. Relevant for most programmatic work.
+3. **Grapheme clusters** — what a human would count as "one character." Relevant for cursor positioning, column truncation, and what to display to users.
+
+These three numbers often disagree:
+
+```python
+>>> s = "café"
+>>> len(s)                       # code points
+4
+>>> len(s.encode("utf-8"))        # bytes
+5
+>>> s = "🏳️‍🌈"                    # rainbow flag emoji
+>>> len(s)
+4                                 # four code points!
+>>> len(s.encode("utf-8"))
+14                                # fourteen bytes
+```
+
+The rainbow flag is a single visible glyph but is encoded as four code points (a white flag, a variation selector, a zero-width joiner, and a rainbow), and takes 14 UTF-8 bytes. Python counts code points, not glyphs. Counting grapheme clusters properly requires the Unicode segmentation algorithm, which lives outside the stdlib (third-party `regex` or `grapheme` packages do it).
+
+### The `café` / `café` trap: NFC vs NFD
+
+This one is sneaky. The character `é` can be represented two ways:
+
+1. As a single code point, `é` = U+00E9 (**NFC** — "canonical composed" form).
+2. As two code points: `e` = U+0065 followed by a combining acute accent U+0301 (**NFD** — "canonical decomposed" form).
+
+Both render identically on screen. Both are correct Unicode. But to Python's `==`, they are different strings, with different lengths:
+
+```python
+>>> a = "café"           # typed directly as one code point
+>>> b = "cafe\u0301"     # e + combining acute
+>>> a == b
+False
+>>> len(a), len(b)
+(4, 5)
+>>> a.encode("utf-8"), b.encode("utf-8")
+(b'caf\xc3\xa9', b'cafe\xcc\x81')
+```
+
+macOS's filesystem stores filenames in NFD. Most other systems use NFC. User input from keyboards, paste buffers, and web forms is a mix. If you compare strings that came from different sources, you have to normalize first (see section 7). This is the kind of bug that appears only in user-facing code, only with non-ASCII input, and never on the developer's test data.
+
+> **Note:** Python's `len(s)` counts code points, not bytes and not grapheme clusters. For most in-language operations this is the right thing. When your answer needs to match something external (byte-count budgets, what a human sees), reach for the appropriate other measure deliberately.

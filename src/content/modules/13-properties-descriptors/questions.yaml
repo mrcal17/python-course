@@ -1,0 +1,615 @@
+- id: q01
+  type: mcq
+  question: "What is the idiomatic Python advice about exposing an attribute on a class?"
+  choices:
+    - "Always write `get_x` and `set_x` methods from the start; attribute access is considered bad style."
+    - "Start with a public attribute (`self.x = x`); replace with `@property` later if you need validation or computation — callers won't have to change."
+    - "Always use `@property` for every attribute, even simple ones, so the class is future-proof."
+    - "Prefix every attribute with a single underscore (`self._x`) and require callers to use a getter."
+  answer: 1
+  explanation: "Python's convention is to expose a plain attribute and add `@property` only when you need to hook into reads, writes, or deletes. Because property access uses the same `obj.x` syntax as attribute access, swapping in a property later is a backwards-compatible change. Java-style pre-emptive getters and setters are considered un-Pythonic."
+  section: "1-property-basics"
+  sectionTitle: "@property basics"
+
+- id: q02
+  type: mcq
+  question: "You define a `@property` for `value` with a getter, a `@value.setter`, and no deleter. What does `del obj.value` do?"
+  choices:
+    - "It removes `value` from the instance's `__dict__`."
+    - "It silently does nothing — properties without deleters are no-ops for `del`."
+    - "It raises `AttributeError` because the property has no deleter defined."
+    - "It calls the setter with `None`."
+  answer: 2
+  explanation: "A property without a deleter raises `AttributeError` on `del obj.value`. Same story for properties without a setter — assignment raises `AttributeError`. Each of the three operations (get, set, del) needs its own decorator before it is allowed."
+  section: "1-property-basics"
+  sectionTitle: "@property basics"
+
+- id: q03
+  type: mcq
+  question: "Which statement about data vs non-data descriptors is correct?"
+  choices:
+    - "Data descriptors define only `__get__`; non-data descriptors define `__set__` and/or `__delete__`."
+    - "Data descriptors define `__set__` or `__delete__` (usually both with `__get__`); non-data descriptors define only `__get__`. Data descriptors outrank the instance `__dict__`; non-data descriptors are outranked by it."
+    - "The distinction is stylistic and does not affect attribute lookup."
+    - "Both types are outranked by the instance `__dict__`."
+  answer: 1
+  explanation: "The presence of `__set__` or `__delete__` is what makes a descriptor a data descriptor, and the attribute-lookup order places data descriptors ABOVE the instance `__dict__` but non-data descriptors BELOW it. This is why `@property` (data descriptor) always intercepts access, but functions and `cached_property` (non-data descriptors) can be shadowed by entries in the instance dict — which is exactly how `cached_property` caches its result."
+  section: "3-descriptor-protocol"
+  sectionTitle: "The descriptor protocol"
+
+- id: q04
+  type: mcq
+  question: "What is the correct attribute-lookup order Python uses for `obj.x`?"
+  choices:
+    - "Instance `__dict__` first, then class attributes, then descriptors."
+    - "Class attributes first (regardless of descriptor type), then instance `__dict__`."
+    - "Data descriptor on the class → instance `__dict__` → non-data descriptor on the class → fail with `AttributeError`."
+    - "Instance `__dict__` → class `__dict__` → `__getattr__` fallback."
+  answer: 2
+  explanation: "The real order is data-descriptor-first (so `@property` setters always run), then the instance `__dict__` (which is how cached_property's stashed value shadows the descriptor), then non-data descriptors and plain class attributes, and finally `AttributeError` (optionally routed through `__getattr__`). Memorizing this sequence is the single most valuable thing you can learn about Python's attribute model."
+  section: "3-descriptor-protocol"
+  sectionTitle: "The descriptor protocol"
+
+- id: q05
+  type: mcq
+  question: "What does `__set_name__` do on a descriptor, and when is it called?"
+  choices:
+    - "It is called every time the descriptor is accessed, with the attribute name as a string."
+    - "It is called once, at the moment the owning class is being created, receiving the owning class and the attribute name under which the descriptor is being bound."
+    - "It must be called manually by the user before the descriptor can be used."
+    - "It is called on each instance, giving the descriptor access to the instance's attributes."
+  answer: 1
+  explanation: "Added in Python 3.6, `__set_name__(self, owner, name)` is invoked exactly once, during class creation, for every descriptor present on the class body. It lets the descriptor learn its own attribute name without the user having to pass it in redundantly (e.g. `x = Typed(int, 'x')`). Most modern descriptors use it to pick a storage key for per-instance state."
+  section: "4-writing-descriptors"
+  sectionTitle: "Writing descriptors"
+
+- id: q06
+  type: mcq
+  question: "Why is `d.bark` a bound method rather than a plain function, given `bark` is defined as `def bark(self): ...` inside `class Dog`?"
+  choices:
+    - "Bound methods are a special type that Python creates for every method at class-creation time."
+    - "`d.bark` is a plain function; the binding only happens if you use `@classmethod`."
+    - "Functions are non-data descriptors. `d.bark` calls `bark.__get__(d, Dog)` which returns a bound-method object that remembers the instance — method binding is just the descriptor protocol in action."
+    - "Python inserts `self` automatically via a compiler transform unrelated to the descriptor protocol."
+  answer: 2
+  explanation: "Functions define `__get__`, which makes them non-data descriptors. When you access `func` through an instance, Python invokes `func.__get__(instance, owner)` and the function's `__get__` returns a bound-method object. That is the whole mechanism — 'method' is not a separate type with special language support."
+  section: "5-descriptors-behind-methods"
+  sectionTitle: "Descriptors behind methods, @classmethod, @staticmethod"
+
+- id: q07
+  type: mcq
+  question: "What does `@staticmethod` actually do, at the descriptor level?"
+  choices:
+    - "It marks the method as private to the class."
+    - "It is a descriptor whose `__get__` returns the raw function without any binding — effectively 'turn off' the default function-as-descriptor behavior."
+    - "It stores the method in a separate namespace on the class."
+    - "It is a runtime type check that prohibits calls with `self`."
+  answer: 1
+  explanation: "`@staticmethod` wraps a function in a descriptor whose `__get__` returns the unwrapped function. Because the default function-descriptor `__get__` returns a bound method, `@staticmethod`'s only real job is to opt out of that binding. `@classmethod` is similar but binds the class (the `owner` argument) instead of the instance."
+  section: "5-descriptors-behind-methods"
+  sectionTitle: "Descriptors behind methods, @classmethod, @staticmethod"
+
+- id: q08
+  type: mcq
+  question: "A descriptor stores its value in `self.value` (on the descriptor object) rather than per-instance. What is the consequence?"
+  choices:
+    - "The value is correctly isolated per instance, because Python automatically creates one descriptor per instance."
+    - "Every instance of the owning class shares the same value — writing to one changes it for all of them, because there is exactly one descriptor per field shared across all instances."
+    - "The value is stored in the instance's `__dict__` regardless of where the descriptor stores it."
+    - "This is the recommended pattern; it is how properties work."
+  answer: 1
+  explanation: "A descriptor is a class attribute — there is exactly one descriptor object per declared field, shared by every instance of the owning class. Storing per-instance state on the descriptor itself is the single most common descriptor bug: assigning to one instance visibly changes every other instance. Always store on the instance (commonly in `instance.__dict__[self._name]`)."
+  section: "6-pitfalls"
+  sectionTitle: "Pitfalls"
+
+- id: q09
+  type: mcq
+  question: "Which is the most appropriate use case for `functools.cached_property`?"
+  choices:
+    - "Validating an attribute on every assignment."
+    - "An expensive derivation that doesn't change for the life of the instance and should run lazily on first access, then be reused."
+    - "A read-only attribute that should always recompute its value."
+    - "A write-only attribute that is never read directly."
+  answer: 1
+  explanation: "`cached_property` is a non-data descriptor that runs its function on first access, stores the result in the instance's `__dict__` under the same name, and is then shadowed by the stored value on all subsequent accesses. It's ideal for expensive, stable derivations. It is NOT suitable for values that can change (there's no invalidation) or for slotted classes without special care."
+  section: "2-property-use-cases"
+  sectionTitle: "When to reach for @property"
+
+- id: q10
+  type: mcq
+  question: "Why does `instance.__dict__[self._name] = value` inside a descriptor's `__set__` NOT cause infinite recursion, even though the descriptor is a data descriptor for that attribute name?"
+  choices:
+    - "Because `__set__` is exempt from descriptor lookup; Python special-cases dunder methods."
+    - "Because `instance.__dict__` is accessed directly as a dict, bypassing the descriptor protocol — raw dict writes don't go through `__set__`. Only normal attribute access (`instance.attr = value`) would re-trigger the descriptor."
+    - "Because data descriptors don't apply to assignments from inside their own `__set__`."
+    - "It does cause recursion; the descriptor needs a separate storage strategy to avoid it."
+  answer: 1
+  explanation: "Writing to `instance.__dict__[key]` is a dict `__setitem__`, not an attribute assignment, so it does not consult the descriptor protocol. Only the normal attribute-access syntax (`instance.key = value`) goes through the data-descriptor path. This is exactly why the `instance.__dict__[self._name] = value` idiom works as storage without recursion."
+  section: "4-writing-descriptors"
+  sectionTitle: "Writing descriptors"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Temp:
+        def __init__(self, c):
+            self.c = c
+        @property
+        def c(self):
+            return self._c
+        @c.setter
+        def c(self, value):
+            if value < -273.15:
+                raise ValueError("below absolute zero")
+            self._c = value
+
+    t = Temp(20)
+    print(t.c)
+    t.c = -10
+    print(t.c)
+    try:
+        t.c = -300
+    except ValueError as e:
+        print("err:", e)
+  accepted:
+    - "20\n-10\nerr: below absolute zero"
+    - "20\n-10\nerr: below absolute zero\n"
+  explanation: "`self.c = c` in `__init__` dispatches to the setter (because `c` is a property), which validates and stores `20` in `self._c`. Reading `t.c` goes through the getter and returns `20`. Reassigning `t.c = -10` validates, passes, and stores. The final assignment of `-300` fails validation and raises the `ValueError`."
+  section: "1-property-basics"
+  sectionTitle: "@property basics"
+
+- id: q12
+  type: predict-output
+  code: |
+    from functools import cached_property
+
+    class Data:
+        def __init__(self):
+            self.calls = 0
+        @cached_property
+        def expensive(self):
+            self.calls += 1
+            return 42
+
+    d = Data()
+    print(d.expensive)
+    print(d.expensive)
+    print(d.expensive)
+    print(d.calls)
+  accepted:
+    - "42\n42\n42\n1"
+    - "42\n42\n42\n1\n"
+  explanation: "`cached_property` is a non-data descriptor. On the first access, `__get__` runs the function (incrementing `calls` to 1) and stores `42` in `d.__dict__['expensive']`. Subsequent accesses find the value in the instance dict before the class is consulted (instance dict beats non-data descriptor), so the function is never called again. `calls` stays at 1."
+  section: "2-property-use-cases"
+  sectionTitle: "When to reach for @property"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Logged:
+        def __set_name__(self, owner, name):
+            self.name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            print(f"GET {self.name}")
+            return instance.__dict__[self.name]
+        def __set__(self, instance, value):
+            print(f"SET {self.name} = {value}")
+            instance.__dict__[self.name] = value
+
+    class Thing:
+        x = Logged()
+
+    t = Thing()
+    t.x = 5
+    t.x
+    t.__dict__["x"] = 99  # direct dict write
+    print(t.x)
+  accepted:
+    - "SET x = 5\nGET x\nGET x\n99"
+    - "SET x = 5\nGET x\nGET x\n99\n"
+  explanation: "`t.x = 5` routes through the data descriptor's `__set__`, which logs and stores 5 in `t.__dict__['x']`. `t.x` routes through `__get__` (data descriptor beats instance dict on reads too), prints GET, returns 5. `t.__dict__['x'] = 99` is a raw dict write — no descriptor involvement — so no log line. The final `t.x` still goes through `__get__` (data descriptor wins), which reads the current value from the dict and prints 99."
+  section: "3-descriptor-protocol"
+  sectionTitle: "The descriptor protocol"
+
+- id: q14
+  type: predict-output
+  code: |
+    class Dog:
+        def bark(self):
+            return "woof"
+
+    d = Dog()
+    print(type(d.bark).__name__)
+    print(type(Dog.bark).__name__)
+    print(Dog.bark.__get__(d, Dog) is d.bark)
+    print(Dog.bark.__get__(d, Dog) == d.bark)
+  accepted:
+    - "method\nfunction\nFalse\nTrue"
+    - "method\nfunction\nFalse\nTrue\n"
+  explanation: "`d.bark` is a bound method (type name 'method'); `Dog.bark` is a plain function (type name 'function'). Each `d.bark` access calls the function's `__get__(d, Dog)` descriptor hook, which allocates a *fresh* bound-method object — so `is` returns False (distinct objects). But bound-method `__eq__` compares by the underlying `__func__` and `__self__`, so `==` returns True. Takeaway: method binding is lazy and allocates each time; for hot paths or identity-keyed registrations, cache a bound method once (e.g., `self.callback = self.method` in `__init__`)."
+  section: "5-descriptors-behind-methods"
+  sectionTitle: "Descriptors behind methods, @classmethod, @staticmethod"
+
+- id: q15
+  type: predict-output
+  code: |
+    class Counter:
+        count = 0
+        @classmethod
+        def bump(cls):
+            cls.count += 1
+            return cls.count
+        @staticmethod
+        def describe():
+            return "just a counter"
+
+    c = Counter()
+    print(c.bump())
+    print(Counter.bump())
+    print(c.describe())
+    print(Counter.describe())
+  accepted:
+    - "1\n2\njust a counter\njust a counter"
+    - "1\n2\njust a counter\njust a counter\n"
+  explanation: "`@classmethod` binds `cls` to the class regardless of whether called via instance or class, so both `c.bump()` and `Counter.bump()` mutate the same `Counter.count`, yielding 1 then 2. `@staticmethod` is a descriptor whose `__get__` returns the raw function, so `c.describe()` and `Counter.describe()` both just call the function with no binding — both print the same string."
+  section: "5-descriptors-behind-methods"
+  sectionTitle: "Descriptors behind methods, @classmethod, @staticmethod"
+
+- id: q16
+  type: predict-output
+  code: |
+    class Shared:
+        def __init__(self):
+            self.value = None
+        def __get__(self, instance, owner):
+            return self.value
+        def __set__(self, instance, value):
+            self.value = value
+
+    class Thing:
+        x = Shared()
+
+    a = Thing()
+    b = Thing()
+    a.x = "from a"
+    print(b.x)
+    b.x = "from b"
+    print(a.x)
+  accepted:
+    - "from a\nfrom b"
+    - "from a\nfrom b\n"
+  explanation: "This is the classic shared-state bug. `Thing.x` is a single descriptor instance, shared across all `Thing` instances. The descriptor stores the value on itself (`self.value`), so assigning through one instance overwrites it for every other instance. `a.x = 'from a'` sets the descriptor's `self.value`; `b.x` then reads that same value. The fix is to store per-instance state on the instance (e.g. in `instance.__dict__[self._name]`)."
+  section: "6-pitfalls"
+  sectionTitle: "Pitfalls"
+
+- id: q17
+  type: predict-output
+  code: |
+    class Rect:
+        def __init__(self, w, h):
+            self.w = w
+            self.h = h
+        @property
+        def area(self):
+            return self.w * self.h
+
+    r = Rect(3, 4)
+    print(r.area)
+    try:
+        r.area = 999
+    except AttributeError:
+        print("read-only")
+    print(r.area)
+  accepted:
+    - "12\nread-only\n12"
+    - "12\nread-only\n12\n"
+  explanation: "A `@property` with only a getter is read-only: assignment raises `AttributeError` in Python 3.11+ (the exact message varies by version). `r.area` reads 12 on both sides of the failed assignment, since nothing has changed. This is the standard way to expose a computed or guarded value publicly while forbidding writes."
+  section: "2-property-use-cases"
+  sectionTitle: "When to reach for @property"
+
+- id: q18
+  type: predict-output
+  code: |
+    class OnlyGet:
+        def __get__(self, instance, owner):
+            return "descriptor"
+
+    class UsesIt:
+        x = OnlyGet()
+
+    u = UsesIt()
+    print(u.x)
+    u.__dict__["x"] = "shadow"
+    print(u.x)
+  accepted:
+    - "descriptor\nshadow"
+    - "descriptor\nshadow\n"
+  explanation: "`OnlyGet` has `__get__` but no `__set__` or `__delete__` — it is a non-data descriptor. The first read has nothing in `u.__dict__`, so Python falls through to the class and the descriptor runs. After we stuff 'shadow' into `u.__dict__` directly, the instance dict wins (instance `__dict__` beats non-data descriptor in the lookup order), so the second read returns 'shadow'. If `OnlyGet` had a `__set__`, the instance dict could not have shadowed it."
+  section: "3-descriptor-protocol"
+  sectionTitle: "The descriptor protocol"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Percentage` should validate that the value is between 0 and 100 on every assignment, including in `__init__`. Right now the `__init__` bypasses validation by writing directly to `_value`, so bad inputs can be stored. Fix it."
+  starter: |
+    class Percentage:
+        def __init__(self, value):
+            self._value = value   # bypasses validation
+
+        @property
+        def value(self):
+            return self._value
+
+        @value.setter
+        def value(self, v):
+            if not 0 <= v <= 100:
+                raise ValueError("out of range")
+            self._value = v
+  tests: |
+    def test_valid_init():
+        p = Percentage(50)
+        assert p.value == 50
+    def test_valid_assignment():
+        p = Percentage(0)
+        p.value = 99
+        assert p.value == 99
+    def test_init_rejects_too_high():
+        try:
+            Percentage(150)
+        except ValueError:
+            return
+        assert False, "should have raised"
+    def test_init_rejects_negative():
+        try:
+            Percentage(-1)
+        except ValueError:
+            return
+        assert False, "should have raised"
+  explanation: "Replace `self._value = value` with `self.value = value` in `__init__`. Because `value` is now a property, assigning to `self.value` dispatches to the setter, which runs the 0–100 check and then stores into `self._value`. The whole point of `@property` is that you validate in one place — do not bypass it by writing to the underlying `_value` directly."
+  section: "1-property-basics"
+  sectionTitle: "@property basics"
+
+- id: q20
+  type: fix-bug
+  prompt: "`NonNeg` is a descriptor that should reject negative assignments. It has a shared-state bug — two instances interfere with each other. Fix it. You may use `__set_name__` and store values on the instance."
+  starter: |
+    class NonNeg:
+        def __init__(self):
+            self.value = 0  # shared across all owning instances!
+
+        def __get__(self, instance, owner):
+            return self.value
+
+        def __set__(self, instance, value):
+            if value < 0:
+                raise ValueError("negative")
+            self.value = value
+
+    class Item:
+        count = NonNeg()
+  tests: |
+    def test_per_instance_isolation():
+        a = Item()
+        b = Item()
+        a.count = 3
+        b.count = 7
+        assert a.count == 3
+        assert b.count == 7
+    def test_rejects_negative():
+        a = Item()
+        try:
+            a.count = -1
+        except ValueError:
+            return
+        assert False, "should have raised"
+    def test_multiple_assignments():
+        a = Item()
+        a.count = 1
+        a.count = 2
+        a.count = 3
+        assert a.count == 3
+  explanation: "The bug is storing on the descriptor (`self.value`). Because `Item.count` is one descriptor shared by every `Item`, both `a` and `b` overwrite the same field. The fix: add `__set_name__(self, owner, name)` to record `self._name = name`, then store on the instance via `instance.__dict__[self._name] = value` in `__set__` and read it back with `instance.__dict__[self._name]` in `__get__`. Also handle `instance is None` in `__get__` by returning `self` (for class-level access), and optionally handle the 'not yet set' case cleanly."
+  section: "6-pitfalls"
+  sectionTitle: "Pitfalls"
+
+- id: q21
+  type: fix-bug
+  prompt: "`lazy` is supposed to be a lazy-computed, cached value. Currently it recomputes on every access. Replace the hand-rolled `@property` with the correct stdlib tool so the function runs only once per instance."
+  starter: |
+    class Report:
+        def __init__(self, data):
+            self.data = data
+            self.calls = 0
+
+        @property
+        def lazy(self):
+            self.calls += 1
+            return sum(self.data)
+  tests: |
+    def test_value_is_correct():
+        r = Report([1, 2, 3])
+        assert r.lazy == 6
+    def test_cached_once():
+        r = Report([1, 2, 3])
+        _ = r.lazy
+        _ = r.lazy
+        _ = r.lazy
+        assert r.calls == 1
+    def test_per_instance_independent():
+        a = Report([1, 2])
+        b = Report([10, 20])
+        assert a.lazy == 3
+        assert b.lazy == 30
+  explanation: "Import `from functools import cached_property` and replace `@property` with `@cached_property`. On first access, `cached_property` runs the function and stores the result in `self.__dict__` under the name `lazy`. Subsequent accesses are found in the instance dict before the (non-data) descriptor is consulted, so the function is not re-run. Each instance caches independently because each has its own `__dict__`."
+  section: "2-property-use-cases"
+  sectionTitle: "When to reach for @property"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Wrapper` calls `__get__` directly on a raw function to bind it, but the code is broken: `unbound` is the string 'woof', not a bound method. Fix the call so `bound()` correctly invokes the function with the instance as `self`."
+  starter: |
+    class Dog:
+        def bark(self):
+            return "woof"
+
+    d = Dog()
+    # We want to bind Dog.bark to d MANUALLY via the descriptor protocol.
+    # This is wrong — it just calls the function with no self.
+    unbound = Dog.bark(d)         # returns "woof" but not via __get__
+    bound = Dog.bark               # still a plain function, not bound
+  tests: |
+    def test_bound_is_a_method():
+        import types
+        assert isinstance(bound, types.MethodType)
+    def test_bound_call_returns_woof():
+        assert bound() == "woof"
+    def test_bound_remembers_instance():
+        assert bound.__self__ is d
+  explanation: "The idiomatic way is `bound = Dog.bark.__get__(d, Dog)`. Functions are non-data descriptors, so their `__get__` method produces a bound-method object wrapping the function and the instance. After the fix: `bound` is a `types.MethodType`, `bound()` returns 'woof' without you having to pass `d`, and `bound.__self__` is `d`. This is *exactly* what `d.bark` does automatically — the fix just spells it out."
+  section: "5-descriptors-behind-methods"
+  sectionTitle: "Descriptors behind methods, @classmethod, @staticmethod"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `Account` to use descriptors for field validation instead of hand-rolled `@property` pairs. Build a reusable `Validated(check, message)` descriptor that takes a predicate and an error message, and apply it to both `balance` (must be non-negative) and `name` (must be a non-empty string). Remove all `@property` decorators from `Account`."
+  starter: |
+    class Account:
+        def __init__(self, name, balance):
+            self.name = name
+            self.balance = balance
+
+        @property
+        def balance(self):
+            return self._balance
+        @balance.setter
+        def balance(self, v):
+            if v < 0:
+                raise ValueError("balance must be non-negative")
+            self._balance = v
+
+        @property
+        def name(self):
+            return self._name
+        @name.setter
+        def name(self, v):
+            if not isinstance(v, str) or not v:
+                raise ValueError("name must be a non-empty string")
+            self._name = v
+  tests: |
+    def test_valid_construction():
+        a = Account("Ada", 100)
+        assert a.name == "Ada"
+        assert a.balance == 100
+    def test_rejects_negative_balance():
+        try:
+            Account("Ada", -1)
+        except ValueError:
+            return
+        assert False
+    def test_rejects_empty_name():
+        try:
+            Account("", 0)
+        except ValueError:
+            return
+        assert False
+    def test_assignment_validates():
+        a = Account("Ada", 100)
+        try:
+            a.balance = -5
+        except ValueError:
+            return
+        assert False
+    def test_independent_instances():
+        a = Account("Ada", 10)
+        b = Account("Grace", 20)
+        assert a.balance == 10 and b.balance == 20
+  explanation: |
+    A reusable descriptor lets you eliminate the per-field property boilerplate:
+    ```
+    class Validated:
+        def __init__(self, check, message):
+            self.check = check
+            self.message = message
+        def __set_name__(self, owner, name):
+            self._name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+        def __set__(self, instance, value):
+            if not self.check(value):
+                raise ValueError(self.message)
+            instance.__dict__[self._name] = value
+
+    class Account:
+        name = Validated(lambda v: isinstance(v, str) and bool(v), "name must be a non-empty string")
+        balance = Validated(lambda v: v >= 0, "balance must be non-negative")
+        def __init__(self, name, balance):
+            self.name = name
+            self.balance = balance
+    ```
+    The descriptor uses `__set_name__` to learn its field name, stores per-instance state in `instance.__dict__[self._name]` (so each `Account` is independent), and centralises the validation pattern. Adding new validated fields is now one line instead of nine.
+  section: "4-writing-descriptors"
+  sectionTitle: "Writing descriptors"
+
+- id: q24
+  type: refactor
+  prompt: "`Point` uses `@staticmethod` for `origin` and `@classmethod` for `zero_like`, but the bodies are hand-rolling the descriptor binding semantics with ugly `self is None` checks. Refactor to use the decorators correctly and simplify."
+  starter: |
+    class Point:
+        def __init__(self, x, y):
+            self.x = x
+            self.y = y
+
+        def origin(self_or_cls):
+            # want: a static helper, no self/cls needed
+            if isinstance(self_or_cls, Point):
+                return Point(0, 0)
+            return Point(0, 0)
+
+        def zero_like(self_or_cls):
+            # want: pass the class, return a new zero instance of it
+            if isinstance(self_or_cls, type):
+                cls = self_or_cls
+            else:
+                cls = type(self_or_cls)
+            return cls(0, 0)
+  tests: |
+    def test_origin_called_on_class():
+        p = Point.origin()
+        assert (p.x, p.y) == (0, 0)
+    def test_origin_called_on_instance_also_works():
+        p = Point(1, 2).origin()
+        assert (p.x, p.y) == (0, 0)
+    def test_zero_like_returns_point():
+        p = Point.zero_like()
+        assert isinstance(p, Point) and (p.x, p.y) == (0, 0)
+    def test_zero_like_on_instance_also_works():
+        p = Point(1, 2).zero_like()
+        assert isinstance(p, Point) and (p.x, p.y) == (0, 0)
+  explanation: |
+    `@staticmethod` is a descriptor whose `__get__` returns the raw function, so no `self` or `cls` argument is needed. `@classmethod` is a descriptor whose `__get__` produces a bound method with the class bound as the first argument, regardless of access through class or instance. With the decorators, the ugly dispatch disappears:
+    ```
+    class Point:
+        def __init__(self, x, y):
+            self.x, self.y = x, y
+        @staticmethod
+        def origin():
+            return Point(0, 0)
+        @classmethod
+        def zero_like(cls):
+            return cls(0, 0)
+    ```
+    `Point.origin()` and `Point(1, 2).origin()` both call the bare function. `Point.zero_like()` and `Point(1, 2).zero_like()` both receive `Point` as `cls`. The decorators do exactly what the `isinstance` checks were doing by hand — that's why the decorators exist.
+  section: "5-descriptors-behind-methods"
+  sectionTitle: "Descriptors behind methods, @classmethod, @staticmethod"
+
+- id: q25
+  type: short-answer
+  question: "Explain why `functools.cached_property` works — specifically, why the first access runs the function but subsequent accesses skip it entirely, even though the descriptor is still on the class. Your answer should reference the data/non-data descriptor distinction and the attribute lookup order."
+  reference: "`cached_property` is a non-data descriptor — it defines `__get__` but not `__set__` or `__delete__`. On the first access, Python looks up the attribute using the standard lookup order: (1) data descriptor on the class, (2) instance `__dict__`, (3) non-data descriptor on the class. There is nothing at step 1, nothing at step 2 (the instance `__dict__` hasn't been touched for this name yet), so Python reaches step 3 and invokes the descriptor's `__get__`. That `__get__` runs the wrapped function and — crucially — stores the result in `instance.__dict__` under the same attribute name. On every subsequent access, step 2 finds the cached value in the instance dict before step 3 is reached, and the cached value is returned without the descriptor being invoked. The mechanism is entirely 'instance dict beats non-data descriptor'; if `cached_property` were a data descriptor (had a `__set__`), step 1 would always fire and the stored value in the instance dict could never shadow it."
+  explanation: "A strong answer needs to say: (1) cached_property is a *non-data* descriptor (no __set__), (2) on first access step 3 of the lookup fires because the instance __dict__ is empty, (3) the descriptor stores the result in instance.__dict__ under the same name, (4) subsequent accesses hit step 2 of the lookup and return the cached value, (5) this only works because non-data descriptors are outranked by the instance __dict__. Weaker answers that just say 'it stores the result somewhere' miss the fact that the stored location isn't arbitrary — it has to be the instance __dict__ specifically, and it only shadows the descriptor because cached_property deliberately chose not to define __set__."
+  section: "3-descriptor-protocol"
+  sectionTitle: "The descriptor protocol"

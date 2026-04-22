@@ -1,0 +1,537 @@
+- id: q01
+  type: mcq
+  question: "Which statement about the GIL is correct?"
+  choices:
+    - "It prevents two Python threads from executing bytecode at the same time, but is released during blocking I/O."
+    - "It prevents two Python threads from running at all; only one thread exists per process."
+    - "It serializes every operation in Python, including NumPy matrix multiplications and file reads."
+    - "It only applies on Windows; Linux and macOS Python builds are GIL-free."
+  answer: 0
+  explanation: "The GIL is a mutex around the CPython interpreter state: it ensures only one thread executes Python bytecode at a time. It is released during blocking syscalls (I/O) and by well-written C extensions (like NumPy) during their compute, which is why threads help with I/O-bound and native-compute workloads despite the GIL."
+  section: "1-gil"
+  sectionTitle: "The Global Interpreter Lock"
+
+- id: q02
+  type: mcq
+  question: "Why does CPython have a GIL in the first place?"
+  choices:
+    - "Because Guido van Rossum didn't understand threads."
+    - "To simplify thread-safe reference counting (Python's memory manager) and keep C extensions simple to write."
+    - "To force programmers to use `multiprocessing` instead of threads, for performance reasons."
+    - "Because Python source files cannot be parsed by multiple threads simultaneously."
+  answer: 1
+  explanation: "CPython's memory manager uses reference counting, and naive refcount updates aren't thread-safe. The GIL makes every bytecode effectively atomic with respect to refcounts without per-object locks. It also means C extensions can assume the GIL is held, which keeps the vast ecosystem of C extensions simple. Removing the GIL is possible (3.13's free-threaded build) but costs single-threaded performance."
+  section: "1-gil"
+  sectionTitle: "The Global Interpreter Lock"
+
+- id: q03
+  type: mcq
+  question: "You have a pure-Python function that spends 100% of its time in a tight arithmetic loop. You run it on 4 threads. Compared to running it once sequentially 4 times, what do you expect?"
+  choices:
+    - "Roughly 4x speedup — threads parallelize the work."
+    - "Roughly the same wall-clock time (or slower) — the GIL serializes Python bytecode."
+    - "It will raise a `RuntimeError` because pure-Python code can't be threaded."
+    - "A 2x speedup, because the GIL allows two Python threads at a time."
+  answer: 1
+  explanation: "Pure-Python CPU work is bytecode execution, which the GIL serializes across threads. You get no speedup from threading it — sometimes it's slower due to lock contention overhead. The fix for CPU-bound pure-Python code is `multiprocessing` (or a `ProcessPoolExecutor`), which gives each worker its own interpreter and its own GIL."
+  section: "1-gil"
+  sectionTitle: "The Global Interpreter Lock"
+
+- id: q04
+  type: mcq
+  question: "Why do threads help with I/O-bound workloads (downloading URLs, etc.) despite the GIL?"
+  choices:
+    - "Python has a special I/O scheduler that runs independently of the GIL."
+    - "Threads release the GIL when they make a blocking syscall, letting other threads run Python while the kernel waits on the I/O."
+    - "The GIL is disabled during network operations by default."
+    - "Threads don't help; the GIL serializes I/O too. You need asyncio for any concurrency."
+  answer: 1
+  explanation: "When a Python thread enters a blocking syscall (`read`, `recv`, `connect`, etc.), the C code that wraps it releases the GIL before blocking. Another thread grabs the GIL and runs Python bytecode while the kernel waits on the I/O in the first thread. This is why threads give real concurrency for I/O-bound work — the waiting happens below the GIL."
+  section: "2-threads-for-io"
+  sectionTitle: "Threads for I/O-bound work"
+
+- id: q05
+  type: mcq
+  question: "Which synchronization primitive is most appropriate for capping the number of concurrent outbound HTTP requests to 8?"
+  choices:
+    - "`threading.Lock`"
+    - "`threading.Event`"
+    - "`threading.Semaphore(8)`"
+    - "`threading.RLock`"
+  answer: 2
+  explanation: "A `Semaphore(N)` is a counting lock: up to N threads can hold it simultaneously, additional threads block on `acquire` until someone releases. It is exactly the right primitive for 'allow at most N threads past this point.' A `Lock` caps at one. An `Event` is a broadcast flag. An `RLock` allows re-entry by the same thread."
+  section: "3-thread-sync"
+  sectionTitle: "Thread synchronization"
+
+- id: q06
+  type: mcq
+  question: "Which statement about `multiprocessing` is correct?"
+  choices:
+    - "Each process has its own Python interpreter and its own GIL, enabling true parallel execution of Python bytecode."
+    - "All processes share one GIL, so CPU-bound work is serialized across processes too."
+    - "Processes can share Python objects directly via global variables, just like threads."
+    - "`multiprocessing` is a wrapper around threading that disables the GIL temporarily."
+  answer: 0
+  explanation: "Each `multiprocessing.Process` runs a separate Python interpreter in its own OS process. Each interpreter has its own GIL, so running Python bytecode in process A does not block process B. This is how you get real parallel speedup for pure-Python CPU work. The trade-off is startup cost and the need to serialize (pickle) anything that crosses the process boundary."
+  section: "4-processes-for-cpu"
+  sectionTitle: "Processes for CPU-bound work"
+
+- id: q07
+  type: mcq
+  question: "Which `multiprocessing` sharing mechanism is the cheapest per-operation for a large numerical buffer?"
+  choices:
+    - "`multiprocessing.Manager().list()` — a proxied list held in a manager process."
+    - "`multiprocessing.Queue` — items are pickled through a pipe."
+    - "`multiprocessing.shared_memory.SharedMemory` — processes mmap the same block of bytes, no pickling."
+    - "Passing the buffer as an argument to `Pool.map`, which copies it to each worker."
+  answer: 2
+  explanation: "`shared_memory` (new in 3.8) gives you zero-copy: multiple processes map the same block of memory into their address spaces and read/write the same bytes directly. `Queue` pickles every item, `Manager` pickles *and* does a round-trip to a separate process per operation, and passing through `Pool.map` pickle-copies the buffer once per worker. For large buffers the difference is orders of magnitude."
+  section: "5-shared-state"
+  sectionTitle: "Sharing state between processes"
+
+- id: q08
+  type: mcq
+  question: "Your CPU-bound workload uses NumPy heavily. Should you use threads or processes?"
+  choices:
+    - "Processes — threads can never parallelize CPU work in Python."
+    - "Threads — NumPy releases the GIL during its C-level computation, so threads get real parallelism without paying pickle/spawn costs."
+    - "Neither — NumPy is already multi-threaded internally, so additional concurrency is useless."
+    - "Async — asyncio is the only way to parallelize NumPy."
+  answer: 1
+  explanation: "NumPy (like most mature scientific libraries) releases the GIL while its C code crunches numbers. Two threads calling `np.dot` in parallel genuinely run in parallel. Using processes would still work but adds pickle overhead for the arrays and process-startup cost. The rule: if your CPU-bound hot path is in a native library that releases the GIL, threads are the cheaper and simpler choice."
+  section: "6-when-each"
+  sectionTitle: "When to pick threads, processes, or async"
+
+- id: q09
+  type: mcq
+  question: "You need to serve 50,000 simultaneous WebSocket connections, mostly idle, in Python. Which model fits best?"
+  choices:
+    - "Threads — spawn one per connection, let the OS schedule them."
+    - "Processes — one process per connection, each with its own GIL."
+    - "Asyncio — a single event loop handles tens of thousands of coroutines cheaply."
+    - "A `ThreadPoolExecutor` with 50,000 workers."
+  answer: 2
+  explanation: "Threads (and processes) have non-trivial per-worker cost — stack memory, OS scheduling state — so 50k of either will stress the system. Asyncio keeps each connection's state in a tiny coroutine frame on one event loop, which is exactly the shape of this workload: massive I/O concurrency with little CPU per connection. Threads are great for tens to low hundreds of connections; asyncio shines beyond that."
+  section: "6-when-each"
+  sectionTitle: "When to pick threads, processes, or async"
+
+- id: q10
+  type: mcq
+  question: "What does `threading.Event` do?"
+  choices:
+    - "A counting semaphore allowing up to N concurrent holders."
+    - "A one-shot broadcast flag: one thread calls `set()`, others blocked on `wait()` wake up. Good for start/stop signalling."
+    - "A mutex that can be re-acquired by the same thread multiple times."
+    - "A thread-safe queue that blocks on empty."
+  answer: 1
+  explanation: "`Event` is a boolean flag with a wait primitive. `wait()` blocks until another thread calls `set()`; `clear()` resets it. It's commonly used for 'start when ready' coordination, or for a cancellation flag that multiple workers poll. It carries no payload — if you need to pass data, use a `Queue`."
+  section: "3-thread-sync"
+  sectionTitle: "Thread synchronization"
+
+- id: q11
+  type: predict-output
+  code: |
+    import threading
+
+    counter = 0
+    lock = threading.Lock()
+
+    def bump():
+        global counter
+        for _ in range(10000):
+            with lock:
+                counter += 1
+
+    threads = [threading.Thread(target=bump) for _ in range(4)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    print(counter)
+  accepted:
+    - "40000"
+    - "40000\n"
+  explanation: "Four threads each increment the counter 10,000 times under a lock — 40,000 total. Without the lock, the read-modify-write of `counter += 1` (which compiles to several bytecodes) would race and lose updates, typically producing a number substantially below 40,000. The `with lock:` block is the fix: it serializes the update so each increment is atomic across threads."
+  section: "3-thread-sync"
+  sectionTitle: "Thread synchronization"
+
+- id: q12
+  type: predict-output
+  code: |
+    import queue
+
+    q = queue.Queue()
+    for x in [10, 20, 30]:
+        q.put(x)
+    q.put(None)
+
+    total = 0
+    while True:
+        item = q.get()
+        if item is None:
+            break
+        total += item
+    print(total)
+  accepted:
+    - "60"
+    - "60\n"
+  explanation: "`queue.Queue` is a FIFO. The loop `get`s each value and stops on the `None` sentinel. 10 + 20 + 30 = 60. This sentinel-value pattern is the standard way to signal 'no more work' to consumer threads that block on `q.get()`."
+  section: "3-thread-sync"
+  sectionTitle: "Thread synchronization"
+
+- id: q13
+  type: predict-output
+  code: |
+    import threading
+
+    results = []
+    lock = threading.Lock()
+
+    def worker(n):
+        with lock:
+            results.append(n * n)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in [1, 2, 3]]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    print(sorted(results))
+  accepted:
+    - "[1, 4, 9]"
+    - "[1, 4, 9]\n"
+  explanation: "Three threads append 1, 4, and 9 to `results` under a lock. The order the threads run in is not guaranteed — which is why the test `sort`s before printing — but the *contents* are deterministic. This is the typical shape of 'run a bunch of things in parallel and collect their outputs into a list': a shared list guarded by a lock, plus a sort or some other canonicalization if you don't care about order."
+  section: "2-threads-for-io"
+  sectionTitle: "Threads for I/O-bound work"
+
+- id: q14
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor
+
+    def square(x):
+        return x * x
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        results = list(pool.map(square, [1, 2, 3, 4, 5]))
+
+    print(results)
+  accepted:
+    - "[1, 4, 9, 16, 25]"
+    - "[1, 4, 9, 16, 25]\n"
+  explanation: "`ThreadPoolExecutor.map` guarantees the results come out in the *same order as the inputs*, regardless of which worker finishes first. That's a critical property: if you want ordered results, use `map`; if you want them in completion order, use `submit` + `as_completed`. Both are part of the `concurrent.futures` pool API."
+  section: "2-threads-for-io"
+  sectionTitle: "Threads for I/O-bound work"
+
+- id: q15
+  type: predict-output
+  code: |
+    import multiprocessing as mp
+
+    def worker(q, n):
+        q.put(n * 10)
+
+    if __name__ == "__main__":
+        q = mp.Queue()
+        procs = [mp.Process(target=worker, args=(q, i)) for i in [1, 2, 3]]
+        for p in procs: p.start()
+        for p in procs: p.join()
+        out = []
+        while not q.empty():
+            out.append(q.get())
+        print(sorted(out))
+  accepted:
+    - "[10, 20, 30]"
+    - "[10, 20, 30]\n"
+  explanation: "Three processes each put one item (1*10, 2*10, 3*10) onto a shared `mp.Queue`. The main process joins them and drains the queue. The order items come off is not guaranteed — whichever process finishes first puts first — so we sort to get a deterministic value. The key idea: `mp.Queue` pickles each item across the process boundary, giving you a thread-safe-and-process-safe FIFO."
+  section: "5-shared-state"
+  sectionTitle: "Sharing state between processes"
+
+- id: q16
+  type: predict-output
+  code: |
+    import threading
+    import time
+
+    event = threading.Event()
+    order = []
+
+    def waiter():
+        event.wait()
+        order.append("woken")
+
+    t = threading.Thread(target=waiter)
+    t.start()
+    time.sleep(0.1)
+    order.append("setting")
+    event.set()
+    t.join()
+    print(order)
+  accepted:
+    - "['setting', 'woken']"
+    - "['setting', 'woken']\n"
+  explanation: "The waiter thread blocks in `event.wait()`. The main thread sleeps, appends 'setting', then calls `event.set()`, which unblocks the waiter, which appends 'woken'. Because `event.set()` is called only after 'setting' is appended, the final order is deterministic: 'setting' first, 'woken' second."
+  section: "3-thread-sync"
+  sectionTitle: "Thread synchronization"
+
+- id: q17
+  type: predict-output
+  code: |
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    def square(x):
+        return x * x
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures = [pool.submit(square, i) for i in [2, 3, 4]]
+        total = sum(f.result() for f in as_completed(futures))
+
+    print(total)
+  accepted:
+    - "29"
+    - "29\n"
+  explanation: "`submit` returns a `Future` immediately; `as_completed` yields futures in completion order. Summing `f.result()` across all three gives 4 + 9 + 16 = 29. The order `as_completed` yields in is non-deterministic, but the sum doesn't care — this is the idiomatic pattern for 'kick off N tasks and combine their results as they come in.'"
+  section: "2-threads-for-io"
+  sectionTitle: "Threads for I/O-bound work"
+
+- id: q18
+  type: predict-output
+  code: |
+    import multiprocessing as mp
+
+    def bump(v):
+        for _ in range(1000):
+            with v.get_lock():
+                v.value += 1
+
+    if __name__ == "__main__":
+        v = mp.Value("i", 0)
+        procs = [mp.Process(target=bump, args=(v,)) for _ in range(3)]
+        for p in procs: p.start()
+        for p in procs: p.join()
+        print(v.value)
+  accepted:
+    - "3000"
+    - "3000\n"
+  explanation: "Three processes each bump a shared integer 1,000 times, under `v.get_lock()` to make the read-modify-write atomic across processes. Total: 3,000. Without the lock you'd race and lose updates, exactly like the thread case — `mp.Value` has its own lock precisely because the problem is identical."
+  section: "5-shared-state"
+  sectionTitle: "Sharing state between processes"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Counter` must support thread-safe increment and read. The test fails intermittently because the increment is not atomic. Fix it."
+  starter: |
+    import threading
+
+    class Counter:
+        def __init__(self):
+            self.value = 0
+
+        def incr(self):
+            self.value += 1
+
+        def get(self):
+            return self.value
+  tests: |
+    import threading
+
+    def test_concurrent_increments():
+        c = Counter()
+        def worker():
+            for _ in range(10000):
+                c.incr()
+        threads = [threading.Thread(target=worker) for _ in range(4)]
+        for t in threads: t.start()
+        for t in threads: t.join()
+        assert c.get() == 40000
+
+    def test_single_threaded_still_works():
+        c = Counter()
+        for _ in range(5):
+            c.incr()
+        assert c.get() == 5
+  explanation: "`self.value += 1` compiles to multiple bytecodes (load, add, store), and the GIL can be released between them — so two threads can interleave and lose updates. The fix: add a `threading.Lock` and wrap `incr` (and `get`, to be safe) in `with self._lock:`. Example: `self._lock = threading.Lock()` in `__init__`, then `with self._lock: self.value += 1` in `incr`."
+  section: "3-thread-sync"
+  sectionTitle: "Thread synchronization"
+
+- id: q20
+  type: fix-bug
+  prompt: "`run_tasks` should execute `fn` on each item in parallel using threads and return the results in input order. It currently loses exceptions and returns results out of order. Fix it."
+  starter: |
+    import threading
+
+    def run_tasks(fn, items):
+        results = []
+        threads = []
+        def worker(x):
+            results.append(fn(x))
+        for x in items:
+            t = threading.Thread(target=worker, args=(x,))
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+        return results
+  tests: |
+    def test_results_in_input_order():
+        import time
+        def slow(x):
+            time.sleep(0.01 * (5 - x))
+            return x * x
+        assert run_tasks(slow, [0, 1, 2, 3, 4]) == [0, 1, 4, 9, 16]
+
+    def test_exception_propagates():
+        def boom(x):
+            if x == 2:
+                raise ValueError("nope")
+            return x
+        try:
+            run_tasks(boom, [1, 2, 3])
+        except ValueError:
+            return
+        assert False, "expected ValueError"
+  explanation: "Two bugs. First, `results.append` runs in whichever order the threads happen to finish — not input order. Fix by pre-allocating `results = [None] * len(items)` and writing `results[i] = fn(x)` with the index passed in. Second, exceptions raised inside worker threads don't propagate to the main thread — they just kill the worker silently. The clean fix is to use `concurrent.futures.ThreadPoolExecutor` and `pool.map(fn, items)`, which returns results in input order and re-raises exceptions in the caller when you iterate the result. The hand-rolled version works too if you record exceptions per-index and re-raise after join."
+  section: "2-threads-for-io"
+  sectionTitle: "Threads for I/O-bound work"
+
+- id: q21
+  type: fix-bug
+  prompt: "`parallel_squares` is supposed to use a process pool to square each input in parallel. It fails with a pickling error when called. Fix it."
+  starter: |
+    from concurrent.futures import ProcessPoolExecutor
+
+    def parallel_squares(nums):
+        square = lambda x: x * x  # local lambda
+        with ProcessPoolExecutor(max_workers=2) as pool:
+            return list(pool.map(square, nums))
+  tests: |
+    def test_squares_small():
+        assert parallel_squares([1, 2, 3]) == [1, 4, 9]
+
+    def test_squares_with_zero():
+        assert parallel_squares([0, 4, 5]) == [0, 16, 25]
+  explanation: "The problem is that `multiprocessing` pickles the function to send it to the worker processes, and *lambdas and other local functions cannot be pickled*. The fix is to define `square` at module level (a plain `def square(x): return x * x` outside `parallel_squares`), or pass a function that is already module-level. This is one of the classic sharp edges of `ProcessPoolExecutor` — threads don't have this restriction because they share memory, but processes do."
+  section: "4-processes-for-cpu"
+  sectionTitle: "Processes for CPU-bound work"
+
+- id: q22
+  type: fix-bug
+  prompt: "This program is supposed to run two CPU-bound jobs in parallel and print the sum of their results. The results are wrong or garbled. The author chose the wrong concurrency tool. Fix it."
+  starter: |
+    import threading
+
+    def heavy(n):
+        # pure-Python CPU work
+        total = 0
+        for i in range(n):
+            total += i * i
+        return total
+
+    def run():
+        results = []
+        def worker(n):
+            results.append(heavy(n))
+        t1 = threading.Thread(target=worker, args=(1_000_000,))
+        t2 = threading.Thread(target=worker, args=(1_000_000,))
+        t1.start(); t2.start()
+        t1.join(); t2.join()
+        return sum(results)
+  tests: |
+    def test_run_returns_correct_sum():
+        expected = 2 * sum(i * i for i in range(1_000_000))
+        assert run() == expected
+  explanation: "The *correctness* issue is that `results.append` is not what's wrong — threads will still compute correct sums inside `heavy`, and `list.append` happens to be atomic under the GIL. The real author's complaint is that this code gives no speedup because `heavy` is pure-Python CPU work and the GIL serializes it. The fix — and the intended pedagogical point — is to switch from threads to processes: `from concurrent.futures import ProcessPoolExecutor` and use `pool.map(heavy, [1_000_000, 1_000_000])`. The test still passes with threads (because the math is right, just slow), but a good answer notes that threads are the wrong tool here and swaps in a process pool."
+  section: "6-when-each"
+  sectionTitle: "When to pick threads, processes, or async"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `download_all` to use `ThreadPoolExecutor` instead of hand-rolled threads. It should still return results in the input order of `urls`, propagate exceptions, and cap concurrency at `max_workers=8`. Remove the manual list indexing and explicit `Thread`/`join` logic."
+  starter: |
+    import threading
+    import urllib.request
+
+    def fetch(url):
+        with urllib.request.urlopen(url) as resp:
+            return resp.read()
+
+    def download_all(urls):
+        results = [None] * len(urls)
+        threads = []
+        def worker(i, url):
+            results[i] = fetch(url)
+        for i, url in enumerate(urls):
+            t = threading.Thread(target=worker, args=(i, url))
+            t.start()
+            threads.append(t)
+        for t in threads:
+            t.join()
+        return results
+  tests: |
+    def test_download_all_uses_fetch_in_order(monkeypatch=None):
+        # We don't actually want to hit the network; stub fetch.
+        import sys
+        mod = sys.modules[__name__]
+        original = mod.fetch
+        mod.fetch = lambda u: f"BODY:{u}".encode()
+        try:
+            urls = ["a", "b", "c", "d"]
+            out = download_all(urls)
+            assert out == [b"BODY:a", b"BODY:b", b"BODY:c", b"BODY:d"]
+        finally:
+            mod.fetch = original
+
+    def test_download_all_propagates_exceptions():
+        import sys
+        mod = sys.modules[__name__]
+        original = mod.fetch
+        def boom(u):
+            if u == "bad":
+                raise RuntimeError("x")
+            return b"ok"
+        mod.fetch = boom
+        try:
+            try:
+                download_all(["ok", "bad", "ok"])
+            except RuntimeError:
+                return
+            assert False, "expected RuntimeError"
+        finally:
+            mod.fetch = original
+  explanation: "The refactor is about two lines of real code. Replace the hand-rolled thread dispatch with `ThreadPoolExecutor`, and use `pool.map(fetch, urls)` which returns results in input order and re-raises exceptions when you iterate the result. Example: `from concurrent.futures import ThreadPoolExecutor; def download_all(urls): with ThreadPoolExecutor(max_workers=8) as pool: return list(pool.map(fetch, urls))`. The hand-rolled version was correct but verbose; the pool version is both shorter and gets exception propagation for free. Manual `Thread`/`join` is a code smell in any code newer than Python 3.2."
+  section: "2-threads-for-io"
+  sectionTitle: "Threads for I/O-bound work"
+
+- id: q24
+  type: short-answer
+  question: "You profile a data-processing script and find it spends 80% of its wall-clock time in pure-Python loops computing features, 15% reading files from disk, and 5% everything else. You want to speed it up with concurrency. Which concurrency model do you reach for, and why? What would go wrong if you picked one of the other two?"
+  reference: "Processes (e.g. `ProcessPoolExecutor`) are the right tool: the bottleneck is pure-Python CPU work, and the GIL prevents threads from parallelizing that. Each process has its own interpreter and its own GIL, so the feature-computation actually runs in parallel across cores. Threads would appear to parallelize the work but produce little or no speedup on CPython because the GIL serializes Python bytecode — the 80% stays 80%. Asyncio would be even worse: async is a single-threaded cooperative scheduler, so running CPU work on it not only gives zero parallelism, it *blocks the event loop* while the CPU work runs. The trade-off with processes is startup cost and the need to pickle inputs and outputs across the process boundary — so you want each task to be large enough (~100ms of CPU or more) to amortize the overhead, and you want the per-task data to be small enough that pickling doesn't dominate."
+  explanation: "Key points: (1) pure-Python CPU = GIL-bound, so threads won't help; (2) processes sidestep the GIL with separate interpreters; (3) asyncio is cooperative and single-threaded, so it does nothing useful for CPU work and will block the event loop on any CPU chunk; (4) processes have a cost profile (pickle + spawn) that must be amortized by doing enough work per task. A partial answer that just says 'use multiprocessing' without explaining the GIL is missing the mechanism."
+  section: "6-when-each"
+  sectionTitle: "When to pick threads, processes, or async"
+
+- id: q25
+  type: refactor
+  prompt: "Refactor `sum_all_squares` to use a `ProcessPoolExecutor` for the CPU-bound work. It currently runs sequentially. The function takes a list of `n` values and returns the sum of `compute(n)` for each. Use `max_workers=4`. Each call must remain correct; results-order is unimportant because we're summing. Remove the sequential loop."
+  starter: |
+    def compute(n):
+        # pure-Python CPU work — simulate feature extraction
+        total = 0
+        for i in range(n):
+            total += i * i
+        return total
+
+    def sum_all_squares(ns):
+        results = []
+        for n in ns:
+            results.append(compute(n))
+        return sum(results)
+  tests: |
+    def test_sum_matches_sequential():
+        ns = [1000, 2000, 3000, 4000]
+        expected = sum(
+            sum(i * i for i in range(n)) for n in ns
+        )
+        assert sum_all_squares(ns) == expected
+
+    def test_sum_small():
+        assert sum_all_squares([0, 1, 2]) == 0 + 0 + 1
+  explanation: "Since `compute` is pure-Python CPU work, threads would be useless (the GIL). The clean refactor uses `ProcessPoolExecutor`: `from concurrent.futures import ProcessPoolExecutor; def sum_all_squares(ns): with ProcessPoolExecutor(max_workers=4) as pool: return sum(pool.map(compute, ns))`. Two things worth noting: `compute` is already module-level so it's picklable (lambdas or local functions wouldn't be); and `pool.map` yields results in input order, which doesn't matter here because `sum` is commutative. This refactor is the canonical 'switch the executor, keep the user code' change that goes from GIL-bound to truly parallel."
+  section: "4-processes-for-cpu"
+  sectionTitle: "Processes for CPU-bound work"

@@ -1,0 +1,63 @@
+---
+kind: section
+title: "Modern alternatives"
+order: 5
+moduleSlug: "32-metaclasses"
+---
+
+Most of what metaclasses were historically used for now has lighter replacements. If you're writing new Python, you should try these first.
+
+**`__init_subclass__`** — covered in detail in Module 31, but worth recapping. Any class can define `__init_subclass__` as a classmethod (implicitly — Python decorates it for you), and Python calls it every time a subclass is created. It sees the new subclass as `cls` and any class-level keyword arguments passed in the subclass header.
+
+```python
+class Registry:
+    _handlers: dict[str, type] = {}
+
+    def __init_subclass__(cls, name: str, **kwargs):
+        super().__init_subclass__(**kwargs)
+        Registry._handlers[name] = cls
+
+class JSONHandler(Registry, name="json"):
+    pass
+
+>>> Registry._handlers
+{'json': <class '__main__.JSONHandler'>}
+```
+
+Before PEP 487, you'd have written this with a metaclass whose `__init__` walked the new class's bases and registered it. `__init_subclass__` is a few lines shorter, has no metaclass conflict risk, and reads like ordinary class code.
+
+**`__set_name__`** — also Module 31 territory. A descriptor can define `__set_name__(self, owner, name)` and Python calls it when the descriptor is attached to a class body, passing the owning class and the attribute name. This replaces the old trick of iterating through the namespace in a metaclass `__new__` to tell each descriptor what name it was stored under.
+
+**Class decorators.** A class decorator is a function that takes a class and returns a class (often the same one, mutated).
+
+```python
+def add_repr(cls):
+    def __repr__(self):
+        fields = ", ".join(f"{k}={v!r}" for k, v in self.__dict__.items())
+        return f"{cls.__name__}({fields})"
+    cls.__repr__ = __repr__
+    return cls
+
+@add_repr
+class Point:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+>>> Point(3, 4)
+Point(x=3, y=4)
+```
+
+`@dataclass` is the famous example: it reads annotations off the class, generates `__init__`, `__repr__`, `__eq__`, and optionally others, and returns the modified class. No metaclass is involved. The key difference from a metaclass is scope: `@add_repr` only affects the class it decorates, not subclasses — if you decorate `Base` and then define `class Child(Base): ...`, `Child` is not decorated. For transforms that should stop at the decorated class, that's actually the behavior you want. For transforms that should propagate, `__init_subclass__` or a metaclass is still the answer.
+
+**`typing.NewType`, `typing.Annotated`, etc.** These aren't metaclass replacements exactly, but they cover the old "I want a class-like thing that's actually just a tag" use case without creating real classes at all.
+
+**When metaclasses still beat the alternatives.** The one big, real-world case is `enum.Enum`. Its metaclass — `enum.EnumType` (called `EnumMeta` before Python 3.11) — does two things no lighter tool can do:
+
+1. It walks the class body during `__new__` and *replaces* integer-valued assignments like `RED = 1` with singleton `Color` instances. The finished `Color.RED` is a `Color`, not an `int` — the original `1` is gone from the class surface.
+2. It overrides `__call__` on the metaclass so that `Color(1)` returns the existing `Color.RED` singleton, not a freshly constructed instance. That is metaclass-level control over instance creation — a class decorator can't reach it, and `__init_subclass__` runs too late.
+
+`enum.Enum` is load-bearing proof that metaclasses aren't just legacy. When you need to reshape the class itself during creation, or control what calling the class does, you need a metaclass.
+
+> **Note:** You'll sometimes see metaclasses used for things that `__init_subclass__` could do just as well, written before 3.6 or copied from older tutorials. Those aren't *wrong*, but they are more expensive than necessary and should usually be migrated. A metaclass makes your class incompatible with anyone else's metaclass in multiple inheritance (see the next section); `__init_subclass__` doesn't.
+
+The rule of thumb: reach for the lightest tool that works. Class decorator first. If subclasses need it too, `__init_subclass__` and `__set_name__`. Only if those genuinely cannot do the job does metaclass join the conversation.

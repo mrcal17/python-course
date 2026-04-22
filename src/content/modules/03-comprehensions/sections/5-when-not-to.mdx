@@ -1,0 +1,67 @@
+---
+kind: section
+title: "When NOT to use a comprehension"
+order: 5
+moduleSlug: "03-comprehensions"
+---
+
+Comprehensions are compact, but compactness is not clarity. A comprehension that packs four levels of logic into one line is harder to read, debug, and modify than a five-line loop that separates each step. The question is never "can I write this as a comprehension" (you almost always can); it's "does the comprehension form communicate the intent better than the alternative." Often, yes. Sometimes, emphatically no.
+
+A useful rule of thumb: **two control subexpressions max**. A control subexpression is a `for` clause or an `if` clause. One `for` plus one `if`, or two `for`s with no filter, is usually fine. Once you hit three — two `for`s and one `if`, or any nested comprehension with a filter — break it apart into a loop or extract a helper function.
+
+```python
+# Fine. Two controls (one for, one if).
+positives = [x for x in xs if x > 0]
+
+# Fine. Two controls (two fors), no filter — a flatten.
+flat = [c for row in grid for c in row]
+
+# Getting cramped. Three controls.
+[(x, y) for x in range(10) for y in range(10) if x * y > 50]
+
+# Do not. Nested comprehension with filters in both levels.
+[[f(c) for c in row if cond(c)] for row in matrix if any(cond(c) for c in row)]
+```
+
+The last one is a readability cliff. A reader has to mentally evaluate `any(cond(c) for c in row)` as a filter over rows, then descend into a per-row comprehension that itself applies `cond` again. It fits on a line; it does not fit in your head. Two nested for-loops with a helper function would be vastly clearer.
+
+**Side effects are a hard no.** A comprehension's shape promises "I build a collection from an iterable." If the body of the comprehension is secretly mutating external state, every reader will miss it:
+
+```python
+# Bad. Looks like it builds a list; actually its purpose is the print.
+[print(x) for x in items]
+
+# Good. A loop is the right shape for "do this for each thing."
+for x in items:
+    print(x)
+```
+
+The `[print(x) for x in items]` form also allocates a list of `None`s and immediately throws it away. It's both misleading and wasteful. If the operation produces no meaningful output, use a loop.
+
+The same goes for appending to an external list, mutating a dict, or incrementing a counter from inside a comprehension body. These are for-loop jobs. Comprehensions are expressions; expressions should evaluate to the thing they produce.
+
+**Nested comprehensions lose their legibility fast.** A list of lists can be built with `[[f(c) for c in row] for row in matrix]`, and that's readable because each level is a single comprehension. But once either level gets a filter, a walrus, or a second `for`, the whole structure becomes a puzzle. At that point, nothing beats:
+
+```python
+result = []
+for row in matrix:
+    new_row = []
+    for c in row:
+        if cond(c):
+            new_row.append(f(c))
+    result.append(new_row)
+```
+
+Four lines longer, infinitely easier to read, and easy to modify if the logic grows. The goal is not line count; the goal is that the reader understands what the code does on first pass.
+
+**When the body has conditional output, a loop is often clearer.** Comprehensions support `if` as a filter (discard items that don't match), but not `if/else` as a filter — you can't write `[x for x in xs if x > 0 else -x]` (that's a syntax error). You *can* write a conditional *expression* in the output position:
+
+```python
+[x if x > 0 else -x for x in xs]
+```
+
+This is "absolute value" and it's fine in isolation. But the moment the branches diverge — one branch transforms, the other skips, the third raises — you should give up and write the loop. Comprehensions do not have flow control; forcing flow control into them through nested conditional expressions is a signal you've picked the wrong form.
+
+**Exception handling can't live in a comprehension.** There's no `try/except` syntax inside a comprehension expression. If any iteration might raise and you want to skip or handle it, you have two choices: a helper function that swallows the exception (returning a sentinel you then filter on), or a plain for-loop. The for-loop is almost always cleaner.
+
+> **Note:** The honest version of "when not to use a comprehension" is: whenever the loop form is clearer. Compactness is a means to clarity, not an end. A three-line comprehension that takes ninety seconds to parse is strictly worse than a six-line loop that takes five. Optimizing for line count at the expense of reading time is a false economy.

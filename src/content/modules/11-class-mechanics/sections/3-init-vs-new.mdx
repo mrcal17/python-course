@@ -1,0 +1,65 @@
+---
+kind: section
+title: "__init__ vs __new__"
+order: 3
+moduleSlug: "11-class-mechanics"
+---
+
+Almost everyone learns `__init__` first and assumes it's "the constructor." It isn't, quite. Creating an instance of `Foo` takes two steps:
+
+1. `Foo.__new__(Foo, *args, **kwargs)` — **allocates** a new instance. Returns that instance.
+2. `Foo.__init__(instance, *args, **kwargs)` — **initializes** the instance. Returns `None`.
+
+When you write `Foo(1, 2)`, what actually happens is (roughly):
+
+```python
+obj = Foo.__new__(Foo, 1, 2)
+if isinstance(obj, Foo):
+    Foo.__init__(obj, 1, 2)
+return obj
+```
+
+The `isinstance` check matters. `__init__` only runs if `__new__` returned an instance of the class (or a subclass). If `__new__` returns something else — say, a cached singleton of a different type, or `None` — `__init__` is skipped. That's the hook that makes tricks like singletons and instance interning possible.
+
+Most of the time you don't care about this. `object.__new__` allocates the instance, your `__init__` fills in the fields, done. You override `__init__` constantly and never touch `__new__`. There are exactly three situations where you'd override `__new__`:
+
+**1. Subclassing an immutable type.** Tuples, strings, frozensets — these can't be mutated after creation, so `__init__` is too late to set their value. You have to do it in `__new__`.
+
+```python
+class UpperStr(str):
+    def __new__(cls, value):
+        return super().__new__(cls, value.upper())
+```
+
+```python
+>>> UpperStr("hello")
+'HELLO'
+```
+
+`str.__init__` is essentially a no-op; the content of a string is baked in by `str.__new__`. Same for `tuple`, `frozenset`, `int`, `float`, `bytes`.
+
+**2. Singletons and instance caching.** Return the same object for the same arguments:
+
+```python
+class Config:
+    _instance = None
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+        return cls._instance
+```
+
+```python
+>>> Config() is Config()
+True
+```
+
+The capstone for this module is a more careful version of this pattern. Watch out: because `__init__` *does* run on the returned instance every time, a naive `__init__` that sets `self.foo = ...` will overwrite itself on every `Config()` call. You either guard `__init__` with a "have I already initialized?" flag, or move all setup into `__new__`, or use the subclass-based pattern the capstone builds.
+
+**3. Metaclass-level tricks.** If you're writing a metaclass or a framework that needs to intercept instance creation (ORMs, serialization frameworks, mocking libraries), `__new__` is where you hook in. You won't do this often, but when you do, `__init__` isn't the right tool — it runs too late, and it can't change the type of the returned object.
+
+For everything else, stick to `__init__`. The split exists so that the special cases above are possible without breaking the 99% path.
+
+> **Note:** `__init__` must return `None` (or implicitly by falling off the end). Returning anything else raises `TypeError: __init__() should return None`. `__new__` must return an instance (usually of `cls`). Getting these backwards is a common bug when first reaching for `__new__`.
+
+> **Warning:** If you override `__new__` in a class that also has a custom `__init__`, be aware that `__init__` runs *every time* `Foo()` is called — even if `__new__` returned an existing cached instance. That's why the naive singleton pattern above is buggy: calling `Config()` twice runs `__init__` twice on the same object. Section 7 and the capstone show the idiomatic way to handle this.

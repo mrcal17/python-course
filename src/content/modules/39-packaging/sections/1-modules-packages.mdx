@@ -1,0 +1,47 @@
+---
+kind: section
+title: "Modules and packages"
+order: 1
+moduleSlug: "39-packaging"
+---
+
+Before we talk about how to distribute code, we need to be precise about what gets distributed. Python's packaging tooling sits on top of the language's import system, and if the import terms are fuzzy, the packaging stack will feel arbitrary. It isn't — but it does assume you know what "module" and "package" mean.
+
+A **module** is a single `.py` file. When you write `import foo`, Python finds a file called `foo.py` somewhere, executes it top-to-bottom once, and binds the resulting namespace object to the name `foo`. That namespace object is the module. Every function, class, and variable defined at the top level of the file becomes an attribute of it. The same file imported a second time does not re-execute — Python caches it in `sys.modules` and hands you back the same object.
+
+A **package** is a directory that Python treats as a namespace with submodules. There are two flavors:
+
+```
+mypkg/                   # a regular package (has __init__.py)
+    __init__.py
+    core.py
+    utils.py
+```
+
+```
+mypkg/                   # a namespace package (no __init__.py)
+    core.py
+    utils.py
+```
+
+A regular package has `__init__.py` at its root. When you `import mypkg`, Python executes that file, and its top-level names become attributes of `mypkg`. `__init__.py` is also where you'd re-export things (`from .core import Thing`) or set `__all__`. It's an ordinary module that happens to represent the package itself.
+
+A namespace package — introduced in PEP 420, Python 3.3+ — has **no** `__init__.py`. Python recognizes the directory as a package anyway, and crucially, the same package can be split across multiple directories on `sys.path`. This is useful for plugin systems where multiple installed distributions contribute subpackages under the same top-level name (e.g. `zope.interface`, `zope.component` — different distributions, same `zope` parent). For your own code you almost always want regular packages with `__init__.py`, even if the file is empty, because the behavior is less surprising.
+
+> **Note:** Historically the directory-as-package rule was *strict*: no `__init__.py`, no package. Pre-3.3 you had to create the file even if it was empty. Namespace packages relaxed the rule but did not replace it — both kinds still work. If you see `__init__.py` in a codebase, that's a regular package; if you see a bare directory being imported from, that's a namespace package. Mixing them under the same top-level name is a subtle bug and best avoided.
+
+When you `import foo.bar.baz`, Python walks this structure. It finds `foo` as a package (a directory), then inside it finds `bar` (another directory, a subpackage), then inside that finds `baz.py` (a module). Each step executes the relevant `__init__.py` if present. The final bound name is the whole chain: `foo.bar.baz` is the module, and `foo` and `foo.bar` are intermediate packages in `sys.modules`.
+
+How does Python find `foo` in the first place? It walks `sys.path` — a list of directories — and takes the first match. `sys.path` is populated from a few places at interpreter startup: the directory of the script you ran (or the current directory for the REPL), any directories named in `PYTHONPATH`, the standard-library location, and the `site-packages` directory of the current environment. Inside a virtual environment, `site-packages` points to the venv's own, not the system Python's — that's the mechanism by which per-project dependency isolation actually works. (More on that in a moment.)
+
+```python
+>>> import sys
+>>> sys.path
+['', '/usr/lib/python312.zip', '/usr/lib/python3.12',
+ '/usr/lib/python3.12/lib-dynload',
+ '/home/me/proj/.venv/lib/python3.12/site-packages']
+```
+
+That last entry is where `pip install requests` drops the `requests` package. When you `import requests`, Python walks `sys.path`, finds `requests/` inside `.venv/.../site-packages/`, and imports it. No magic — it's a directory lookup. The whole job of an installer is to put files in the right place; the whole job of a virtual environment is to point `sys.path` at a per-project directory.
+
+Keep this mental model. "A package is a directory. An installer puts the directory where `sys.path` can see it. A virtual environment controls which `site-packages` `sys.path` sees." Every other concept in this module — `pyproject.toml`, wheels, `pip install -e`, entry points — is about producing, placing, or configuring those directories.

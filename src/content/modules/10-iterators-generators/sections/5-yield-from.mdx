@@ -1,0 +1,80 @@
+---
+kind: section
+title: "yield from"
+order: 5
+moduleSlug: "10-iterators-generators"
+---
+
+Sooner or later you'll write a generator that wants to produce everything from another iterable. The obvious version is a loop:
+
+```python
+def chain_two(a, b):
+    for x in a:
+        yield x
+    for x in b:
+        yield x
+```
+
+It works, but Python gives you a one-liner for this exact pattern:
+
+```python
+def chain_two(a, b):
+    yield from a
+    yield from b
+```
+
+`yield from sub` iterates `sub` and yields each of its values out of the enclosing generator. Semantically, in the simple case, it's identical to `for x in sub: yield x`. The word "subgenerator" is the usual shorthand for the iterable being delegated to.
+
+This was formalized in [PEP 380](https://peps.python.org/pep-0380/). The motivation was composing generators: breaking a long pipeline into small named pieces and stitching them together cleanly.
+
+```python
+def flatten(nested):
+    for item in nested:
+        if isinstance(item, list):
+            yield from flatten(item)    # recurse
+        else:
+            yield item
+```
+
+```python
+>>> list(flatten([1, [2, [3, 4], 5], [[6]], 7]))
+[1, 2, 3, 4, 5, 6, 7]
+```
+
+Without `yield from`, that recursive case would be `for x in flatten(item): yield x`. Readable, but more machinery than the idea warrants.
+
+**The difference from the plain `for` loop is not just cosmetic.** `yield from` also sets up a full delegation channel between the caller and the subgenerator. When you do `for x in sub: yield x`, only *values* flow. When you do `yield from sub`, Python also:
+
+- forwards `.send(value)` calls from the caller through to the subgenerator,
+- forwards `.throw(exception)` the same way,
+- forwards `.close()` requests,
+- captures the subgenerator's return value (the argument to its `return`) as the *result* of the `yield from` expression.
+
+For plain iteration you rarely notice the difference. But if the subgenerator is a coroutine that expects values sent to it, or if you want its `return` value, `yield from` is the only form that works correctly.
+
+The return-capturing side is useful even in simple cases:
+
+```python
+def sum_and_count(nums):
+    total = 0
+    count = 0
+    for n in nums:
+        yield n                      # stream values out
+        total += n
+        count += 1
+    return (total, count)            # attach a final result
+
+def wrapper(nums):
+    stats = yield from sum_and_count(nums)   # captures the return value
+    print(f"total={stats[0]}, count={stats[1]}")
+```
+
+```python
+>>> list(wrapper([1, 2, 3, 4]))
+total=10, count=4
+[1, 2, 3, 4]
+```
+
+The `yield from` expression's value is whatever the subgenerator returned (via `return`). A plain `for` loop can't get at that — the `StopIteration.value` is swallowed by the loop machinery.
+
+For 95% of uses you'll just treat `yield from` as "paste the values of this iterable into my stream." That's enough. The channel forwarding is there for the cases where you need it — most notably old-style coroutine code written before `async`/`await`, which we'll touch on in section 8.

@@ -1,0 +1,87 @@
+---
+kind: section
+title: "__slots__"
+order: 5
+moduleSlug: "11-class-mechanics"
+---
+
+By default, every Python instance has a `__dict__` — a real dictionary holding its attributes. That's why you can tack new attributes onto an instance at runtime:
+
+```python
+class Point:
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+
+>>> p = Point(1, 2)
+>>> p.z = 99
+>>> p.__dict__
+{'x': 1, 'y': 2, 'z': 99}
+```
+
+This is flexible, and occasionally useful, and it costs a lot. A `dict` carries hash-table overhead — on CPython 3.12, an empty instance `__dict__` is roughly 100 bytes; a populated one is several hundred. If you're creating millions of small objects (points in a simulation, nodes in a graph, rows in a parser), that overhead dominates.
+
+`__slots__` opts out. You declare the attribute names the class is allowed to have, and Python replaces the per-instance `__dict__` with a compact array of fixed slots:
+
+```python
+class Point:
+    __slots__ = ("x", "y")
+
+    def __init__(self, x, y):
+        self.x = x
+        self.y = y
+```
+
+```python
+>>> p = Point(1, 2)
+>>> p.x, p.y
+(1, 2)
+>>> p.__dict__
+Traceback (most recent call last):
+  ...
+AttributeError: 'Point' object has no attribute '__dict__'
+>>> p.z = 99
+Traceback (most recent call last):
+  ...
+AttributeError: 'Point' object has no attribute 'z'
+```
+
+No `__dict__`, no arbitrary attribute assignment. Instance memory drops — often 40-60% for small classes — and attribute access speeds up slightly because slot lookup is a fixed-offset array read instead of a hash-table probe.
+
+The tradeoffs:
+
+**No dynamic attributes.** This is usually the point. If you genuinely need to add attributes at runtime, `__slots__` is wrong for you. If you're just being defensive against typos (`p.lenght = 5` silently creating garbage), `__slots__` actually *helps* — it turns that typo into an `AttributeError` at assignment time.
+
+**Subclassing caveats.** If a `__slots__` class is subclassed by a class that does *not* declare `__slots__`, the subclass gets a `__dict__` back and the memory savings are gone:
+
+```python
+class PointA:
+    __slots__ = ("x", "y")
+
+class PointB(PointA):  # no __slots__
+    pass
+
+>>> pb = PointB()
+>>> pb.z = 99  # works — PointB has a __dict__
+```
+
+To keep the savings, subclasses must also declare `__slots__` (an empty tuple is fine: `__slots__ = ()`). And never put the same slot name in both parent and child — it creates a shadow slot and breaks descriptor lookup.
+
+**Multiple inheritance is usually incompatible.** If you inherit from two classes that both define non-empty `__slots__`, Python raises `TypeError: multiple bases have instance lay-out conflict`. There are workarounds (empty slots in one parent, careful layout) but most of the time this means "pick one base class to hold the data."
+
+**Pickling works in 3.12**, but with a caveat: without `__dict__`, the default `pickle` protocol falls back to `__getstate__`/`__setstate__` or to iterating slot names. For most classes it just works; for exotic ones you may need to define `__getstate__` yourself.
+
+**`@dataclass(slots=True)`** (Python 3.10+) generates `__slots__` for you from the annotated fields:
+
+```python
+from dataclasses import dataclass
+
+@dataclass(slots=True)
+class Point:
+    x: float
+    y: float
+```
+
+This is usually the right tool when you reach for slots. You get `__init__`, `__repr__`, `__eq__`, and `__slots__` in one decorator call.
+
+> **Rule of thumb:** don't reach for `__slots__` on every class. It's a memory/speed optimization, and most classes never hit the scale where it matters. Use it when you have millions of small instances and you've *measured* the allocation cost. Use it on the capstone's `Singleton` base, because the whole point is a tightly controlled class that has exactly one instance per subclass and deserves to be lean.

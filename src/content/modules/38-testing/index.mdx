@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Testing"
+order: 38
+---
+
+Python's testing story used to be a polite argument. The stdlib shipped `unittest` — xUnit-shaped, class-based, full of `assertEqual` and `setUp`. Then `nose` tried to soften it, `py.test` grew out of a different philosophy, and for a few years the advice was "pick one and hope your team agrees." That argument is over. The community has converged on **pytest**: one framework, `def test_*` functions, plain `assert`, rich failure introspection, a fixture system that outclasses `setUp`, and a plugin ecosystem deep enough that almost every domain you touch has a `pytest-something` already written. If you're writing Python tests in 2026, you're writing pytest tests.
+
+But pytest is just the runner. The interesting craft is what you layer on top. `unittest.mock` (which lives in the stdlib despite the name) lets you **isolate** — replace a slow database, a flaky HTTP call, or a non-deterministic clock with a stand-in you control. `Hypothesis` lets you **generalize** — instead of picking three example inputs and hoping they cover the space, you declare the *property* your function should satisfy ("the result is always sorted," "encoding then decoding is the identity") and Hypothesis hunts for counterexamples, shrinking whatever it finds to a minimal failing case. Coverage tools (`coverage.py`, `pytest --cov`) tell you which lines and branches your suite actually exercises. A CI pipeline ties it all together: every push runs the suite, gates on pass/fail, and refuses to merge red.
+
+The surprising thing is how far a modest stack gets you. A codebase with good example-based tests (catching known cases), a handful of Hypothesis properties (catching the cases you didn't think of), mock-based isolation for I/O (keeping the suite fast and deterministic), and 80%+ branch coverage on the domain logic is genuinely hard to break. Most bugs that ship do so because the test was never written — not because the testing tools couldn't have caught them.
+
+This module covers pytest's core (discovery, `assert`, `raises`), fixtures and their scopes, parametrization for table-driven tests, `unittest.mock` for isolation, Hypothesis for property-based testing, test organization (where tests live, what `conftest.py` is for), and coverage/CI as the outer loop. The goal is not comprehensive tool reference — it's enough fluency that when you sit down to write tests for a real module, you reach for the right tool without friction. The capstone gives you an untested module and asks you to build a suite using every technique in the module: parametrize, fixtures, mocks, Hypothesis, and a property worth stating out loud.
+
+Use the table of contents below to work through each section.

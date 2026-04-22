@@ -1,0 +1,71 @@
+---
+kind: section
+title: "Arithmetic: __add__, __sub__, __mul__, __truediv__"
+order: 1
+moduleSlug: "15-operator-overloading"
+---
+
+The four binary arithmetic operators dispatch through four dunders:
+
+```python
+a + b   # a.__add__(b)
+a - b   # a.__sub__(b)
+a * b   # a.__mul__(b)
+a / b   # a.__truediv__(b)
+```
+
+(There's also `//` for `__floordiv__`, `%` for `__mod__`, `**` for `__pow__`, and a handful for bitwise ops. They all follow the same pattern.)
+
+A minimal vector that supports addition:
+
+```python
+class Vector:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __add__(self, other: "Vector") -> "Vector":
+        if not isinstance(other, Vector):
+            return NotImplemented
+        return Vector(self.x + other.x, self.y + other.y)
+
+    def __repr__(self) -> str:
+        return f"Vector({self.x}, {self.y})"
+```
+
+Three things to notice.
+
+**First, the return type.** `__add__` returns a *new* `Vector`. It does not mutate `self`. Binary arithmetic is, by convention, non-mutating: `a + b` should leave both operands untouched and produce a fresh result. The in-place form `a += b` is a separate operator with its own dunder (`__iadd__`) — we'll cover it in the next section.
+
+**Second, the `isinstance` check.** Before we touch `other.x`, we verify `other` is a `Vector`. If someone writes `Vector(1, 2) + "hello"`, our `__add__` should not crash with `AttributeError: 'str' object has no attribute 'x'`. It should politely bow out.
+
+**Third, the sentinel.** When the operand is the wrong type, we `return NotImplemented` — not `NotImplementedError`, and not `False` or `None`. `NotImplemented` is a specific built-in singleton (like `None` or `True`), and the arithmetic protocol is wired to recognize it:
+
+```python
+>>> from math import nan
+>>> NotImplemented
+NotImplemented
+>>> type(NotImplemented)
+<class 'NotImplementedType'>
+```
+
+When `a.__add__(b)` returns `NotImplemented`, Python doesn't give up — it tries the **reflected** operation, `b.__radd__(a)`, giving the other operand a chance to handle it. If both return `NotImplemented`, *then* Python raises `TypeError: unsupported operand type(s)`. That's the message you want; it tells the caller neither side could figure out the operation.
+
+> **Warning:** Don't confuse `NotImplemented` with `NotImplementedError`. `NotImplementedError` is an exception you'd raise inside an abstract method to signal "a subclass must override this." `NotImplemented` is a value you return from a binary operator to signal "I don't handle this type, let Python try the other operand." Returning `NotImplementedError` (the class) from `__add__` will not trigger the reflected-op protocol — Python treats it as a regular value and your expression ends up equal to the exception class. Returning `False` or raising `TypeError` directly both break the cooperative protocol in different ways.
+
+Here's the rule of thumb for every binary dunder:
+
+1. Check the type of `other` first.
+2. If you handle it, compute and return the result.
+3. If you don't, `return NotImplemented`.
+
+The second section covers what Python does with that sentinel.
+
+<details>
+<summary>Click to expand: why isn't raising TypeError enough?</summary>
+
+You might think: "if the operand is the wrong type, let's just raise `TypeError` ourselves with a clear message." The problem is timing. When Python evaluates `a + b`, it calls `a.__add__(b)` first. If your `__add__` raises, Python propagates the exception immediately — it never gets to try `b.__radd__(a)`. That means `3 + my_vector` would fail even if `Vector.__radd__` knows how to handle it, because `int.__add__(my_vector)` raised instead of returning `NotImplemented`.
+
+Returning the sentinel is how Python was designed to let two unrelated types negotiate. The `int` type returns `NotImplemented` when asked to add a `Vector`, which is exactly why your `Vector.__radd__` gets a chance. You owe the same courtesy to types you don't recognize.
+
+</details>

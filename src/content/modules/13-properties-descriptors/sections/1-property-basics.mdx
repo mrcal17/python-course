@@ -1,0 +1,74 @@
+---
+kind: section
+title: "@property basics"
+order: 1
+moduleSlug: "13-properties-descriptors"
+---
+
+Here is the Python advice that tends to surprise people coming from Java or C#: **start with public attributes**. Don't preemptively write `get_x()` and `set_x()`. Write `self.x = x` in `__init__`, let callers do `obj.x = 3`, and leave it alone. If later you need to validate assignments or compute the value from something else, you replace the attribute with a `@property` — and because callers still write `obj.x`, *none of them change*. The interface is preserved; only the internals move.
+
+```python
+class Person:
+    def __init__(self, name: str) -> None:
+        self.name = name   # just a public attribute
+
+>>> p = Person("Ada")
+>>> p.name
+'Ada'
+>>> p.name = "Grace"
+>>> p.name
+'Grace'
+```
+
+Suppose we decide names can't be empty. Without `@property` we'd have to either break callers (switch to `get_name`/`set_name`) or scatter validation everywhere. With `@property` we just swap the implementation in place:
+
+```python
+class Person:
+    def __init__(self, name: str) -> None:
+        self.name = name   # triggers the setter below
+
+    @property
+    def name(self) -> str:
+        return self._name
+
+    @name.setter
+    def name(self, value: str) -> None:
+        if not value:
+            raise ValueError("name cannot be empty")
+        self._name = value
+```
+
+Callers still write `p.name = "Grace"`. Nothing changed for them. But now the assignment runs through the setter, which validates and stores the real value in `self._name` (by convention, the underscore signals "internal"). The read side runs through the getter. To the outside world it still looks like attribute access — because from the outside, *it is*.
+
+The three decorators you'll see are `@property` (getter), `@name.setter` (setter), and `@name.deleter` (delete via `del obj.name`). You almost always write the getter. You write the setter only when you need to intercept assignment. You write the deleter almost never — it's there for completeness, for the rare case where `del` on an attribute should mean something.
+
+```python
+class Temperature:
+    def __init__(self, celsius: float) -> None:
+        self.celsius = celsius
+
+    @property
+    def celsius(self) -> float:
+        return self._c
+
+    @celsius.setter
+    def celsius(self, value: float) -> None:
+        if value < -273.15:
+            raise ValueError("below absolute zero")
+        self._c = value
+
+    @celsius.deleter
+    def celsius(self) -> None:
+        del self._c
+```
+
+> **Note:** A read-only property is just a `@property` with no setter. Writing `obj.x = 5` then raises `AttributeError: property 'x' of 'Foo' object has no setter`. This is how you expose a value publicly while forbidding assignment — no need for name-mangling tricks or leading underscores.
+
+The philosophy to internalize: **you don't start with a property; you end with one.** An attribute is the default. A property is what you write the first time you need to hook into reads, writes, or deletes. Going the other direction — from a property back to a plain attribute — is also usually backwards-compatible, since the attribute access syntax is the same. The invariant `obj.x` preserves is that `obj.x` *means something sensible to read* and `obj.x = v` *means something sensible to write*. How you implement it is yours to change.
+
+<details>
+<summary>Click to expand: the order of the setter matters</summary>
+
+The setter must be defined *after* the getter, and it must be decorated with `@<name>.setter`, not a second `@property`. If you write two `@property` lines with the same name, the second replaces the first and you end up with a property that has only a getter (the last one wins). The `@name.setter` form works because `@property` returns a `property` object whose `.setter` method produces a *new* property object with the same getter plus a setter attached — it is immutable in that sense, and each decoration builds up the final property piece by piece. Same story for `.deleter`.
+
+</details>

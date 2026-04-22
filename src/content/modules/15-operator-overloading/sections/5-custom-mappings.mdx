@@ -1,0 +1,121 @@
+---
+kind: section
+title: "Custom mappings (Mapping / MutableMapping ABC)"
+order: 5
+moduleSlug: "15-operator-overloading"
+---
+
+The mapping ABCs follow the same pattern as the sequence ones: implement a small set of methods, get everything else for free.
+
+For a read-only mapping, subclass `collections.abc.Mapping` and implement three things:
+
+- `__getitem__(self, key)` — return the value for `key`, or raise `KeyError`.
+- `__len__(self)` — return the number of keys.
+- `__iter__(self)` — yield the keys.
+
+```python
+from collections.abc import Mapping
+
+class ImmutableDict(Mapping):
+    def __init__(self, data):
+        self._data = dict(data)
+
+    def __getitem__(self, key):
+        return self._data[key]
+
+    def __len__(self):
+        return len(self._data)
+
+    def __iter__(self):
+        return iter(self._data)
+```
+
+Those three methods are all you have to write. From them, `Mapping` derives:
+
+- `get(key, default=None)` — returns the value or default, no `KeyError`.
+- `__contains__(key)` — `key in m` uses the fast `__getitem__` path with a `KeyError` catch.
+- `keys()` — returns a keys view.
+- `values()` — returns a values view.
+- `items()` — returns an items view (key-value pairs).
+- `__eq__(other)` — two mappings are equal if they have the same key-value pairs.
+- `__ne__(other)` — the negation.
+
+```python
+>>> m = ImmutableDict({"a": 1, "b": 2})
+>>> m["a"]
+1
+>>> m.get("c", 0)
+0
+>>> "b" in m
+True
+>>> list(m.items())
+[('a', 1), ('b', 2)]
+>>> m == {"a": 1, "b": 2}      # equal to a built-in dict with same contents
+True
+```
+
+That last one is notable: `Mapping.__eq__` compares item-by-item, and it treats your mapping as equal to *any other* mapping (including `dict`) with the same key-value pairs. That's a lot to get for three methods.
+
+### MutableMapping
+
+For a read-write mapping, subclass `MutableMapping` and add two more:
+
+- `__setitem__(self, key, value)` — set the value.
+- `__delitem__(self, key)` — remove the entry, or raise `KeyError`.
+
+In return, you inherit `pop`, `popitem`, `clear`, `update`, and `setdefault`:
+
+```python
+from collections.abc import MutableMapping
+
+class MyDict(MutableMapping):
+    def __init__(self, data=None):
+        self._data = dict(data or {})
+
+    def __getitem__(self, key):
+        return self._data[key]
+    def __setitem__(self, key, value):
+        self._data[key] = value
+    def __delitem__(self, key):
+        del self._data[key]
+    def __iter__(self):
+        return iter(self._data)
+    def __len__(self):
+        return len(self._data)
+
+>>> d = MyDict()
+>>> d["x"] = 1
+>>> d.update({"y": 2, "z": 3})
+>>> d.pop("x")
+1
+>>> len(d)
+2
+```
+
+Five methods, full dict-like API. Try writing `update` by hand to handle all its overloads (mapping argument, iterable of pairs, keyword arguments, and the combinations) — it's twenty-plus lines, and the ABC has done it for you.
+
+### When to use which
+
+- Wrapping a `dict` because you want to add behavior or validation: subclass `MutableMapping`.
+- Exposing a read-only view over some data source (a config, a cached query): subclass `Mapping`.
+- Just want a dict with a few methods added? Often simpler to subclass `dict` directly. But note: subclassing `dict` has traps — `dict.__init__` and `dict.update` don't call `__setitem__`, so if you override `__setitem__` to validate, bulk construction skips your validation. `MutableMapping` doesn't have this problem because its default `update` *does* go through `__setitem__`.
+
+> **Note:** `Mapping.__eq__` compares only by `items()`, not by type. So `ImmutableDict({"a": 1}) == {"a": 1}` is `True`, which is usually what you want — mappings are compared structurally. If you need type-strict equality (two custom mappings equal only if they're the same class), override `__eq__` yourself. For most cases the default is the right call.
+
+<details>
+<summary>Click to expand: the view objects (keys, values, items)</summary>
+
+`dict.keys()` doesn't return a list — it returns a `dict_keys` view object. Views are live: they reflect changes to the underlying dict. They're also set-like (for keys and items), so you can do `m1.keys() & m2.keys()` to get the intersection.
+
+`Mapping.keys()`, `values()`, `items()` return `KeysView`, `ValuesView`, `ItemsView` respectively — the ABC versions of those views, built on top of your `__iter__` and `__getitem__`. They support the same operations. This means your custom mapping's `keys()` is set-like automatically, which is great for free.
+
+```python
+>>> a = ImmutableDict({"x": 1, "y": 2, "z": 3})
+>>> b = ImmutableDict({"y": 20, "z": 30, "w": 40})
+>>> a.keys() & b.keys()
+{'y', 'z'}
+```
+
+Set intersection of keys, without writing any set logic yourself.
+
+</details>

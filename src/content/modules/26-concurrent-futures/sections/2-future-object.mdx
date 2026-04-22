@@ -1,0 +1,52 @@
+---
+kind: section
+title: "The Future object"
+order: 2
+moduleSlug: "26-concurrent-futures"
+---
+
+`submit` hands you a `Future`. A `Future` is a placeholder for a value that isn't ready yet (and a container for the exception if things go wrong). It has a small state machine and a small API, and most of the interesting bits of `concurrent.futures` are just different ways of working with futures.
+
+The state machine has four states:
+
+1. **Pending** — submitted, but no worker has picked it up yet.
+2. **Running** — a worker is actively executing the function.
+3. **Cancelled** — `cancel()` succeeded before the task started running.
+4. **Done** — the task finished (either with a result or with an exception). `Cancelled` is technically a subtype of Done; `future.done()` returns `True` once the future is either cancelled, completed, or failed.
+
+Transitions: `Pending -> Running -> Done`, or `Pending -> Cancelled` (also terminal and counted as Done). Once the function starts running, it runs to completion — you cannot cancel a running task via the Future API. `cancel()` only works while the task is still pending.
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+with ThreadPoolExecutor(max_workers=1) as executor:
+    f = executor.submit(time.sleep, 0.5)
+    f.done()         # False — pending or running
+    f.result()       # blocks until the task finishes, returns None
+    f.done()         # True
+```
+
+### The core methods
+
+- `f.result(timeout=None)` — block until the task finishes, then return its value. If the task raised, `result()` **re-raises the exception** in the caller's thread. If `timeout` is given and the task isn't done in time, raises `concurrent.futures.TimeoutError`.
+- `f.exception(timeout=None)` — same blocking behavior, but returns the exception object instead of raising it (or `None` if the task succeeded). Useful when you want to inspect failures without `try`/`except`.
+- `f.done()` — non-blocking boolean. `True` if the task has finished in any state (done, cancelled, or failed).
+- `f.running()` — `True` only if the task is currently being executed.
+- `f.cancelled()` — `True` only if `cancel()` succeeded before the task started.
+- `f.cancel()` — attempt to cancel. Returns `True` if the task was still pending (so cancellation succeeded), `False` if it's already running or done. There is no force-kill; cooperative Python tasks cannot be interrupted mid-execution through this API.
+- `f.add_done_callback(cb)` — register a callback that will be invoked with the future as its argument when it finishes. The callback runs in whichever thread/process finished the work (or immediately in the current thread if the future is already done at the time of registration).
+
+```python
+def log_result(fut):
+    try:
+        print("done:", fut.result())
+    except Exception as e:
+        print("failed:", e)
+
+f = executor.submit(risky_operation)
+f.add_done_callback(log_result)
+```
+
+> **Note:** Callbacks execute on the worker thread, not the main thread. Keep them cheap, and do not block inside them — you'll starve the worker. If the callback raises, `concurrent.futures` logs it and moves on; your program does not crash.
+
+You almost never construct a `Future` directly. They come from `submit`, or you get them back in bulk from `as_completed` / `wait`, which is what the next section is about.

@@ -1,0 +1,15 @@
+---
+kind: module
+title: "concurrent.futures"
+order: 26
+---
+
+Module 25 left you with two low-level toolkits. `threading` hands you raw threads, locks, queues, and a recommendation to be careful; `multiprocessing` hands you raw processes, pipes, managers, and a recommendation to be *more* careful. Both work, and both have more sharp edges than most parallel code needs. In practice, the thing you usually want is not "a thread" or "a process." It's "run these N pieces of work in parallel, collect the results, propagate any exceptions, and shut everything down cleanly when we're done." That is exactly what `concurrent.futures` is for.
+
+`concurrent.futures` is a small, high-level layer that sits on top of both `threading` and `multiprocessing`. You pick a pool — a `ThreadPoolExecutor` for I/O-bound work or a `ProcessPoolExecutor` for CPU-bound work — and the API is otherwise identical. You `submit(fn, *args)` to schedule a task and get back a `Future` you can interrogate. You call `executor.map(fn, iterable)` when you want the same function applied to each item in parallel and the results back in order. You call `as_completed(futures)` when you want to process results the moment each one finishes, regardless of submission order. You put the whole thing inside `with ... as executor:` and the pool shuts down for you on the way out, even if something raised.
+
+The upshot: a large fraction of the code that people write with raw `threading.Thread` and `queue.Queue` — spawning workers, handing out work items, collecting results into a list, joining all the threads, handling the one that crashed halfway through — collapses into ten lines of `concurrent.futures`. The boilerplate isn't gone because it's hidden; it's gone because the common case has a clean abstraction and the abstraction is the first thing you should reach for.
+
+This module is not about advanced concurrency. It's about the 90% case. We cover the two executors and their context-manager lifecycle, the `Future` object and its state machine, the `map` vs. `submit` + `as_completed` choice, how exceptions surface (they don't surface until you call `.result()`, which catches everyone at least once), and how to size a pool — including why "more workers" is often *slower*, not faster, and what `initializer` / `initargs` are for when each worker needs its own database connection or its own seeded RNG. The capstone wraps a `ThreadPoolExecutor` with a token-bucket rate limiter, which is a real problem you'll hit any time you fan out API calls to a service that has a per-second quota.
+
+Use the table of contents below to work through each section.

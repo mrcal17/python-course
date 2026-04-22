@@ -1,0 +1,561 @@
+- id: q01
+  type: mcq
+  question: "When `a.__add__(b)` returns `NotImplemented`, what does Python do next?"
+  choices:
+    - "Raises `TypeError: unsupported operand type` immediately."
+    - "Tries `b.__radd__(a)` — if that also returns `NotImplemented`, then raises `TypeError`."
+    - "Returns `NotImplemented` as the value of the expression `a + b`."
+    - "Retries `a.__add__(b)` once, then raises `TypeError`."
+  answer: 1
+  explanation: "`NotImplemented` is the cooperative protocol signal. When the left operand's `__add__` returns it, Python tries the reflected operation on the right operand (`__radd__`). Only if both sides return `NotImplemented` does Python raise `TypeError`. This is why you must return the sentinel rather than raise — raising short-circuits the whole mechanism."
+  section: "1-arithmetic"
+  sectionTitle: "Arithmetic: __add__, __sub__, __mul__, __truediv__"
+
+- id: q02
+  type: mcq
+  question: "What is the difference between `NotImplemented` and `NotImplementedError`?"
+  choices:
+    - "They are the same thing, spelled two ways."
+    - "`NotImplemented` is a value you return from binary operators to signal 'try the reflected operation'; `NotImplementedError` is an exception you raise inside abstract methods to signal 'subclass must override'."
+    - "`NotImplemented` is an exception type; `NotImplementedError` is a sentinel value."
+    - "`NotImplemented` is for Python 2; `NotImplementedError` is for Python 3."
+  answer: 1
+  explanation: "Completely different roles. `NotImplemented` is a built-in singleton (like `None`) that binary operator dunders return to trigger the reflected-op protocol. `NotImplementedError` is a subclass of `Exception` that you `raise` inside abstract methods to say 'override me.' Returning `NotImplementedError` (the class) from `__add__` does NOT trigger the reflected protocol — Python treats it as a regular value."
+  section: "1-arithmetic"
+  sectionTitle: "Arithmetic: __add__, __sub__, __mul__, __truediv__"
+
+- id: q03
+  type: mcq
+  question: "For a class `Vector`, when is `__radd__` actually invoked?"
+  choices:
+    - "Always before `__add__` for any expression involving a Vector."
+    - "When `vector + something` is evaluated and `Vector.__add__` is missing."
+    - "When `something + vector` is evaluated and `something`'s type doesn't know about Vector (so its `__add__` returns `NotImplemented`)."
+    - "Only when the operands are of the same type."
+  answer: 2
+  explanation: "`__radd__` is the 'reflected' operation. It's called on the right operand when the left operand's `__add__` returns `NotImplemented`. For `3 + v`, Python tries `int.__add__(v)` first, which returns `NotImplemented` (int doesn't know about Vector), and then calls `v.__radd__(3)`. For `v + v`, `__add__` handles it directly and `__radd__` is never reached."
+  section: "2-reflected-inplace"
+  sectionTitle: "Reflected and in-place operators"
+
+- id: q04
+  type: mcq
+  question: "What does `@functools.total_ordering` do?"
+  choices:
+    - "Sorts the instances in total order on construction."
+    - "Given `__eq__` plus one ordering operator (typically `__lt__`), derives the remaining ordering operators (`__le__`, `__gt__`, `__ge__`)."
+    - "Forces all comparison operators to raise `TypeError` for cross-type comparisons."
+    - "Makes a class hashable by generating `__hash__` from the ordering."
+  answer: 1
+  explanation: "`@total_ordering` is a class decorator that fills in missing comparison methods. You supply `__eq__` and one of `__lt__`, `__le__`, `__gt__`, `__ge__`, and the decorator derives the other three. It does NOT generate `__hash__` (you still need that for set/dict usage) and doesn't change how cross-type comparisons behave."
+  section: "3-comparison"
+  sectionTitle: "Comparison operators"
+
+- id: q05
+  type: mcq
+  question: "You subclass `collections.abc.Sequence` and implement `__len__` and `__getitem__`. Which of these do you get for free?"
+  choices:
+    - "Nothing — you must also implement `__iter__`, `__contains__`, `__reversed__`, `index`, and `count` yourself."
+    - "`__iter__`, `__contains__`, `__reversed__`, `index`, and `count` — all derived from your two methods by the ABC's mixin."
+    - "Only `__iter__` and `__contains__`; the rest still require manual implementation."
+    - "`__setitem__`, `__delitem__`, `append`, `extend` — the mutation methods."
+  answer: 1
+  explanation: "That's the payoff of `Sequence`: the ABC provides mixin methods for `__iter__`, `__contains__`, `__reversed__`, `index`, and `count` all derived from `__len__` + `__getitem__`. Mutation methods (`__setitem__`, `append`, etc.) are in `MutableSequence`, which requires implementing `__setitem__`, `__delitem__`, and `insert` in addition to the two above."
+  section: "4-custom-sequences"
+  sectionTitle: "Custom sequences (Sequence ABC)"
+
+- id: q06
+  type: mcq
+  question: "You subclass `collections.abc.Mapping`. Which three methods are you required to implement?"
+  choices:
+    - "`__getitem__`, `__setitem__`, `__delitem__`"
+    - "`__getitem__`, `__len__`, `__iter__`"
+    - "`__contains__`, `__len__`, `keys`"
+    - "`keys`, `values`, `items`"
+  answer: 1
+  explanation: "`Mapping` requires `__getitem__`, `__len__`, and `__iter__` (which yields keys). From those three the ABC derives `get`, `__contains__`, `keys`, `values`, `items`, and `__eq__`. `MutableMapping` adds `__setitem__` and `__delitem__` as additional requirements to get `pop`, `popitem`, `update`, `clear`, and `setdefault`."
+  section: "5-custom-mappings"
+  sectionTitle: "Custom mappings (Mapping / MutableMapping ABC)"
+
+- id: q07
+  type: mcq
+  question: "A class defines `__call__`. What can you then do with instances of it?"
+  choices:
+    - "Use them as regular functions: `instance(x, y)` calls `instance.__call__(x, y)`."
+    - "Only pass them to `map` and `filter`; regular call syntax still raises `TypeError`."
+    - "Call them only if they also inherit from `types.FunctionType`."
+    - "Nothing special — `__call__` is a reserved name that Python ignores in user code."
+  answer: 0
+  explanation: "`__call__` is the hook for the call operator `()`. Any instance of a class that defines `__call__` is callable — `instance(args)` calls `instance.__call__(args)`. `callable(instance)` returns `True`. Such instances can be used anywhere a function is expected: `map`, `filter`, `sorted(key=...)`, decorators, etc."
+  section: "6-callable-objects"
+  sectionTitle: "Callable objects: __call__"
+
+- id: q08
+  type: mcq
+  question: "A class defines `__iadd__` and returns `None` at the end (forgotten `return`). What happens with `x += y`?"
+  choices:
+    - "Python detects the missing return and raises `TypeError`."
+    - "`x` is mutated in place; its name-binding is unchanged."
+    - "`x` is rebound to `None` — Python replaces `x` with whatever `__iadd__` returned."
+    - "Python falls back to `__add__` and rebinds correctly."
+  answer: 2
+  explanation: "`x += y` is implemented as `x = x.__iadd__(y)`. If `__iadd__` forgets to return `self`, it implicitly returns `None`, and Python rebinds `x` to `None`. A classic bug — the in-place dunder MUST return something (usually `self` for mutation, or a new object for immutable types)."
+  section: "2-reflected-inplace"
+  sectionTitle: "Reflected and in-place operators"
+
+- id: q09
+  type: mcq
+  question: "You want `sorted(tasks)` to work. Which single comparison dunder is strictly required?"
+  choices:
+    - "`__eq__` only"
+    - "`__lt__` only"
+    - "All six comparison dunders"
+    - "`__cmp__`"
+  answer: 1
+  explanation: "`sorted` (and `list.sort`, `min`, `max`, `heapq`) are implemented in terms of 'is a less than b?' — they only need `__lt__`. `__eq__` is nice for stability but not required. `__cmp__` doesn't exist in Python 3. For a fully orderable class, pair `__lt__` with `__eq__` and use `@functools.total_ordering` to fill in the rest."
+  section: "3-comparison"
+  sectionTitle: "Comparison operators"
+
+- id: q10
+  type: mcq
+  question: "When comparing across unrelated types in `__eq__`, what is the recommended behavior?"
+  choices:
+    - "Raise `TypeError` to prevent silent nonsense comparisons."
+    - "Return `False` — the objects are clearly not equal."
+    - "Return `NotImplemented` — this lets Python try the reflected comparison on the other operand before defaulting to `False`."
+    - "Return `None` to signal 'no comparison possible'."
+  answer: 2
+  explanation: "`return NotImplemented` is the cooperative choice. It gives the other operand a chance to handle the comparison (via its own `__eq__`), and if both sides return the sentinel, Python defaults to `False` for `==`. Returning `False` directly silently forbids the other side from ever asserting equality; raising `TypeError` breaks code that wanted to just test equality without crashing."
+  section: "3-comparison"
+  sectionTitle: "Comparison operators"
+
+- id: q11
+  type: predict-output
+  code: |
+    class V:
+        def __init__(self, n):
+            self.n = n
+        def __add__(self, other):
+            if isinstance(other, V):
+                return V(self.n + other.n)
+            if isinstance(other, int):
+                return V(self.n + other)
+            return NotImplemented
+        def __radd__(self, other):
+            return self.__add__(other)
+        def __repr__(self):
+            return f"V({self.n})"
+
+    print(V(1) + V(2))
+    print(V(1) + 10)
+    print(10 + V(1))
+  accepted:
+    - "V(3)\nV(11)\nV(11)"
+    - "V(3)\nV(11)\nV(11)\n"
+  explanation: "`V(1) + V(2)` hits `V.__add__` with another V, returns `V(3)`. `V(1) + 10` hits `V.__add__` with int, returns `V(11)`. `10 + V(1)` calls `int.__add__(V(1))` first, which returns `NotImplemented`, so Python tries `V(1).__radd__(10)`, which forwards to `__add__`, giving `V(11)`. Without `__radd__`, the third line would be a `TypeError`."
+  section: "2-reflected-inplace"
+  sectionTitle: "Reflected and in-place operators"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Box:
+        def __init__(self, n):
+            self.n = n
+        def __iadd__(self, other):
+            self.n += other
+            return self
+
+    a = Box(10)
+    b = a
+    a += 5
+    print(a.n, b.n)
+    print(a is b)
+  accepted:
+    - "15 15\nTrue"
+    - "15 15\nTrue\n"
+  explanation: "`__iadd__` mutates `self` and returns `self`, so `a += 5` rebinds `a` to the same object it already was. Because `b = a` aliased the same object, mutating through `a` is visible through `b`, and `a is b` is still `True`. Contrast with immutable types like `int`: `x += 5` on an int creates a new int and rebinds `x`, so aliases don't see the change."
+  section: "2-reflected-inplace"
+  sectionTitle: "Reflected and in-place operators"
+
+- id: q13
+  type: predict-output
+  code: |
+    from functools import total_ordering
+
+    @total_ordering
+    class Age:
+        def __init__(self, years):
+            self.years = years
+        def __eq__(self, other):
+            return isinstance(other, Age) and self.years == other.years
+        def __lt__(self, other):
+            if not isinstance(other, Age):
+                return NotImplemented
+            return self.years < other.years
+        def __hash__(self):
+            return hash(self.years)
+
+    print(Age(10) < Age(20))
+    print(Age(10) <= Age(10))
+    print(Age(30) > Age(20))
+    print(Age(30) >= Age(30))
+  accepted:
+    - "True\nTrue\nTrue\nTrue"
+    - "True\nTrue\nTrue\nTrue\n"
+  explanation: "`@total_ordering` derives `__le__`, `__gt__`, `__ge__` from `__eq__` + `__lt__`. `Age(10) <= Age(10)` is `True` because `__eq__` is true. `Age(30) > Age(20)` is true because the derived `__gt__` is `not (self < other or self == other)`. The decorator does the boilerplate so you don't write four nearly-identical methods."
+  section: "3-comparison"
+  sectionTitle: "Comparison operators"
+
+- id: q14
+  type: predict-output
+  code: |
+    from collections.abc import Sequence
+
+    class Squares(Sequence):
+        def __init__(self, n):
+            self._n = n
+        def __len__(self):
+            return self._n
+        def __getitem__(self, i):
+            if 0 <= i < self._n:
+                return i * i
+            raise IndexError(i)
+
+    s = Squares(4)
+    print(list(s))
+    print(9 in s)
+    print(s.index(4))
+    print(s.count(0))
+  accepted:
+    - "[0, 1, 4, 9]\nTrue\n2\n1"
+    - "[0, 1, 4, 9]\nTrue\n2\n1\n"
+  explanation: "`Squares` implemented only `__len__` and `__getitem__`. The `Sequence` ABC supplied `__iter__` (so `list(s)` works), `__contains__` (so `9 in s` checks via iteration), `index` (finds the first position where value equals 4, which is index 2 since 2*2=4), and `count` (counts occurrences of 0, which appears once at index 0). None of these were written by hand."
+  section: "4-custom-sequences"
+  sectionTitle: "Custom sequences (Sequence ABC)"
+
+- id: q15
+  type: predict-output
+  code: |
+    from collections.abc import Mapping
+
+    class Frozen(Mapping):
+        def __init__(self, data):
+            self._d = dict(data)
+        def __getitem__(self, k):
+            return self._d[k]
+        def __len__(self):
+            return len(self._d)
+        def __iter__(self):
+            return iter(self._d)
+
+    m = Frozen({"a": 1, "b": 2})
+    print(m.get("c", 99))
+    print("a" in m)
+    print(sorted(m.keys()))
+    print(m == {"a": 1, "b": 2})
+  accepted:
+    - "99\nTrue\n['a', 'b']\nTrue"
+    - "99\nTrue\n['a', 'b']\nTrue\n"
+  explanation: "The `Mapping` ABC gave us `get` (with default), `__contains__`, `keys`, and `__eq__` (structural, comparing key-value pairs against any other mapping including a built-in `dict`) from just `__getitem__`, `__len__`, and `__iter__`. `m == {'a': 1, 'b': 2}` compares item by item and returns `True` regardless of the class difference."
+  section: "5-custom-mappings"
+  sectionTitle: "Custom mappings (Mapping / MutableMapping ABC)"
+
+- id: q16
+  type: predict-output
+  code: |
+    class Counter:
+        def __init__(self):
+            self.n = 0
+        def __call__(self, x):
+            self.n += 1
+            return x * 2
+
+    c = Counter()
+    result = list(map(c, [10, 20, 30]))
+    print(result)
+    print(c.n)
+    print(callable(c))
+  accepted:
+    - "[20, 40, 60]\n3\nTrue"
+    - "[20, 40, 60]\n3\nTrue\n"
+  explanation: "`Counter` defines `__call__`, so instances are callable and pass to `map` just like a function. Each `map` invocation bumps `self.n` and returns `x * 2`. After the map consumes the iterable, `c.n` is 3 (one per element). `callable(c)` is `True` because the class has `__call__`. The state (`n`) is inspectable from outside — something a closure can't give you cleanly."
+  section: "6-callable-objects"
+  sectionTitle: "Callable objects: __call__"
+
+- id: q17
+  type: predict-output
+  code: |
+    class P:
+        def __init__(self, n):
+            self.n = n
+        def __eq__(self, other):
+            if not isinstance(other, P):
+                return NotImplemented
+            return self.n == other.n
+        def __hash__(self):
+            return hash(self.n)
+
+    print(P(5) == P(5))
+    print(P(5) == 5)
+    print(P(5) != P(6))
+    print(P(5) != "hello")
+  accepted:
+    - "True\nFalse\nTrue\nTrue"
+    - "True\nFalse\nTrue\nTrue\n"
+  explanation: "`P(5) == P(5)` uses `__eq__`'s positive branch. `P(5) == 5` returns `NotImplemented`, Python tries `int.__eq__(P(5))` which also returns `NotImplemented`, and Python defaults to `False`. `P(5) != P(6)` uses the default `__ne__` (negation of `__eq__`). `P(5) != 'hello'` — both sides return `NotImplemented` for `==`, Python defaults to `False`, so `!=` is `True`."
+  section: "3-comparison"
+  sectionTitle: "Comparison operators"
+
+- id: q18
+  type: predict-output
+  code: |
+    from collections.abc import MutableMapping
+
+    class Valid(MutableMapping):
+        def __init__(self):
+            self._d = {}
+        def __getitem__(self, k):
+            return self._d[k]
+        def __setitem__(self, k, v):
+            self._d[k] = v
+        def __delitem__(self, k):
+            del self._d[k]
+        def __iter__(self):
+            return iter(self._d)
+        def __len__(self):
+            return len(self._d)
+
+    v = Valid()
+    v.update({"a": 1, "b": 2, "c": 3})
+    print(v.pop("b"))
+    print(sorted(v.keys()))
+    print(len(v))
+  accepted:
+    - "2\n['a', 'c']\n2"
+    - "2\n['a', 'c']\n2\n"
+  explanation: "`MutableMapping` supplied `update`, `pop`, and all the other mutating convenience methods from the five required methods. `update` internally calls `__setitem__` three times; `pop('b')` returns the value (2) and removes the key; the remaining keys are `a` and `c`, so `len` is 2. None of `update`, `pop`, `keys` was written by hand."
+  section: "5-custom-mappings"
+  sectionTitle: "Custom mappings (Mapping / MutableMapping ABC)"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Money` supports `Money + int` but `int + Money` raises `TypeError`. Fix it by adding the right reflected operator. Do not change `__add__`."
+  starter: |
+    class Money:
+        def __init__(self, amount):
+            self.amount = amount
+        def __add__(self, other):
+            if isinstance(other, Money):
+                return Money(self.amount + other.amount)
+            if isinstance(other, int):
+                return Money(self.amount + other)
+            return NotImplemented
+        def __eq__(self, other):
+            return isinstance(other, Money) and self.amount == other.amount
+        def __hash__(self):
+            return hash(self.amount)
+  tests: |
+    def test_money_plus_int():
+        assert Money(10) + 5 == Money(15)
+    def test_int_plus_money():
+        assert 5 + Money(10) == Money(15)
+    def test_money_plus_money():
+        assert Money(10) + Money(5) == Money(15)
+    def test_sum_with_start_zero():
+        # sum() uses 0 as the default start, which means 0 + Money(...) must work
+        assert sum([Money(1), Money(2), Money(3)]) == Money(6)
+  explanation: "The fix is to add `__radd__`. For `5 + Money(10)`, Python calls `int.__add__(Money(10))` first, which returns `NotImplemented`, then tries `Money.__radd__(5)`. Since addition is commutative, forwarding to `__add__` is correct: `def __radd__(self, other): return self.__add__(other)`. This also makes `sum([Money(...), ...])` work, because `sum` internally does `0 + Money(...)` to seed the accumulator."
+  section: "2-reflected-inplace"
+  sectionTitle: "Reflected and in-place operators"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Temp` is supposed to be sortable and support all six comparison operators by degrees, but only `<` works. Fix it using the right decorator."
+  starter: |
+    class Temp:
+        def __init__(self, degrees):
+            self.degrees = degrees
+        def __eq__(self, other):
+            if not isinstance(other, Temp):
+                return NotImplemented
+            return self.degrees == other.degrees
+        def __lt__(self, other):
+            if not isinstance(other, Temp):
+                return NotImplemented
+            return self.degrees < other.degrees
+        def __hash__(self):
+            return hash(self.degrees)
+  tests: |
+    def test_lt():
+        assert Temp(10) < Temp(20)
+    def test_le_equal():
+        assert Temp(10) <= Temp(10)
+    def test_gt():
+        assert Temp(20) > Temp(10)
+    def test_ge():
+        assert Temp(20) >= Temp(20)
+    def test_sorted():
+        assert [t.degrees for t in sorted([Temp(3), Temp(1), Temp(2)])] == [1, 2, 3]
+  explanation: "Apply `@functools.total_ordering` to the class. With `__eq__` and `__lt__` already defined, the decorator fills in `__le__`, `__gt__`, and `__ge__` automatically. `from functools import total_ordering` at the top, then `@total_ordering` above `class Temp:`. Writing the four extra methods by hand would be correct but repetitive — and easy to get subtly wrong, especially around the `NotImplemented` handling."
+  section: "3-comparison"
+  sectionTitle: "Comparison operators"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Grades` should be a proper sequence supporting iteration, membership, and `.index()`. It currently only supports `len()` and `grades[i]`. Fix it without writing `__iter__`, `__contains__`, or `index` yourself."
+  starter: |
+    class Grades:
+        def __init__(self, values):
+            self._values = list(values)
+        def __len__(self):
+            return len(self._values)
+        def __getitem__(self, i):
+            return self._values[i]
+  tests: |
+    def test_len():
+        assert len(Grades([90, 85, 72])) == 3
+    def test_getitem():
+        assert Grades([90, 85, 72])[1] == 85
+    def test_iteration():
+        assert list(Grades([90, 85, 72])) == [90, 85, 72]
+    def test_membership():
+        assert 85 in Grades([90, 85, 72])
+    def test_index():
+        assert Grades([90, 85, 72]).index(72) == 2
+    def test_count():
+        assert Grades([90, 85, 90, 85]).count(90) == 2
+  explanation: "Subclass `collections.abc.Sequence`. The existing `__len__` and `__getitem__` satisfy its abstract method requirements; in return the ABC provides `__iter__`, `__contains__`, `__reversed__`, `index`, and `count` as mixin methods derived from your two. Fix: `from collections.abc import Sequence`, then `class Grades(Sequence):` — nothing else changes. You could also write the methods by hand, but that's the whole point of the ABC — don't."
+  section: "4-custom-sequences"
+  sectionTitle: "Custom sequences (Sequence ABC)"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Adder.__add__` should return `NotImplemented` for unknown types. It currently raises `TypeError` directly, which breaks `3 + Adder(10)`. Fix the signature."
+  starter: |
+    class Adder:
+        def __init__(self, n):
+            self.n = n
+        def __add__(self, other):
+            if isinstance(other, Adder):
+                return Adder(self.n + other.n)
+            if isinstance(other, int):
+                return Adder(self.n + other)
+            raise TypeError(f"cannot add {type(other).__name__} to Adder")
+        def __radd__(self, other):
+            return self.__add__(other)
+        def __eq__(self, other):
+            return isinstance(other, Adder) and self.n == other.n
+        def __hash__(self):
+            return hash(self.n)
+  tests: |
+    def test_adder_plus_adder():
+        assert Adder(3) + Adder(4) == Adder(7)
+    def test_adder_plus_int():
+        assert Adder(3) + 4 == Adder(7)
+    def test_int_plus_adder():
+        assert 3 + Adder(4) == Adder(7)
+    def test_adder_plus_bad_type_raises():
+        # should still raise, but via the normal protocol (unsupported operand)
+        try:
+            Adder(3) + "hello"
+        except TypeError:
+            return
+        assert False, "expected TypeError"
+  explanation: "Replace the `raise TypeError(...)` with `return NotImplemented`. The issue: when `Adder.__add__(other='hello')` raises directly, Python never gets to try `str.__radd__(Adder(3))`, and — more importantly — when `int.__add__(Adder(4))` is called by `3 + Adder(4)`, the int's internal logic returns `NotImplemented`, which is what lets Python reach `Adder.__radd__`. Your class should do the same: return the sentinel. Python will still raise `TypeError` on your behalf if neither side handles the operation — just with the correct 'unsupported operand type(s) for +' message."
+  section: "1-arithmetic"
+  sectionTitle: "Arithmetic: __add__, __sub__, __mul__, __truediv__"
+
+- id: q23
+  type: refactor
+  prompt: "`Histogram` is a read-write mapping of key to count. It manually re-implements `__contains__`, `get`, `items`, `update`, and `pop` — all of which `MutableMapping` would provide for free. Refactor it to subclass `collections.abc.MutableMapping` and delete every method whose behavior the ABC supplies."
+  starter: |
+    class Histogram:
+        def __init__(self, data=None):
+            self._d = dict(data or {})
+        def __getitem__(self, k):
+            return self._d[k]
+        def __setitem__(self, k, v):
+            self._d[k] = v
+        def __delitem__(self, k):
+            del self._d[k]
+        def __iter__(self):
+            return iter(self._d)
+        def __len__(self):
+            return len(self._d)
+        def __contains__(self, k):
+            return k in self._d
+        def get(self, k, default=None):
+            return self._d.get(k, default)
+        def items(self):
+            return list(self._d.items())
+        def update(self, other):
+            for k, v in other.items():
+                self._d[k] = v
+        def pop(self, k, *args):
+            return self._d.pop(k, *args)
+  tests: |
+    def test_get_present():
+        h = Histogram({"a": 1})
+        assert h.get("a") == 1
+    def test_get_missing_default():
+        h = Histogram()
+        assert h.get("x", 99) == 99
+    def test_contains():
+        h = Histogram({"a": 1})
+        assert "a" in h
+        assert "b" not in h
+    def test_update():
+        h = Histogram({"a": 1})
+        h.update({"b": 2, "c": 3})
+        assert len(h) == 3
+    def test_pop():
+        h = Histogram({"a": 1, "b": 2})
+        assert h.pop("a") == 1
+        assert "a" not in h
+    def test_iteration():
+        h = Histogram({"a": 1, "b": 2})
+        assert sorted(h) == ["a", "b"]
+  explanation: "The refactor: `from collections.abc import MutableMapping`, change the class header to `class Histogram(MutableMapping):`, and delete `__contains__`, `get`, `items`, `update`, and `pop` — all five are provided by the ABC's mixin, built on the five methods you keep (`__getitem__`, `__setitem__`, `__delitem__`, `__iter__`, `__len__`). The mixin versions are correct, handle edge cases (like `pop` with a default), and match the standard dict semantics. Your hand-written `items()` even has a bug — it returns a `list` instead of an `ItemsView`, so you lose set-like operations on items."
+  section: "5-custom-mappings"
+  sectionTitle: "Custom mappings (Mapping / MutableMapping ABC)"
+
+- id: q24
+  type: refactor
+  prompt: "`make_counter` is a closure-based counter. Convert it to a class `Counter` with `__call__`, plus a `reset()` method and a `count` attribute that can be inspected from outside. All tests must pass."
+  starter: |
+    def make_counter(start=0):
+        n = [start]
+        def call():
+            n[0] += 1
+            return n[0]
+        return call
+  tests: |
+    def test_call_increments():
+        c = Counter()
+        assert c() == 1
+        assert c() == 2
+        assert c() == 3
+    def test_start_value():
+        c = Counter(10)
+        assert c() == 11
+    def test_count_attribute_is_readable():
+        c = Counter()
+        c(); c(); c()
+        assert c.count == 3
+    def test_reset():
+        c = Counter()
+        c(); c(); c()
+        c.reset()
+        assert c.count == 0
+        assert c() == 1
+  explanation: "A class with `__call__` gives you inspectable state and methods that a closure can't. Roughly: `class Counter:\n    def __init__(self, start=0):\n        self.start = start\n        self.count = start\n    def __call__(self):\n        self.count += 1\n        return self.count\n    def reset(self):\n        self.count = self.start`. The key win is that `c.count` is a real attribute someone can read, and `c.reset()` is a real method — neither is possible with the closure version without returning a bag of extra callables. This is the canonical reason to reach for `__call__`."
+  section: "6-callable-objects"
+  sectionTitle: "Callable objects: __call__"
+
+- id: q25
+  type: short-answer
+  question: "Why does the binary-operator dispatch protocol require you to return `NotImplemented` for unknown operand types rather than raising `TypeError`? Describe what goes wrong if you raise instead."
+  reference: "When Python evaluates `a + b`, it calls `a.__add__(b)` first. If that returns `NotImplemented`, Python then tries `b.__radd__(a)` to let the right operand handle the operation — this is the cooperative protocol that makes `3 + vector` work even though `int.__add__` has no idea what a Vector is (int returns NotImplemented, then Vector.__radd__ gets a chance). If your `__add__` raises `TypeError` directly when it doesn't recognize `other`, the exception short-circuits this dispatch: Python never reaches `b.__radd__(a)`, so cross-type additions that would have worked via the reflected operation now fail. The same issue applies to `__eq__` (reflected as `other.__eq__(self)`) and every other binary dunder. By returning `NotImplemented`, you stay polite; Python will still raise `TypeError: unsupported operand type(s)` on your behalf if both sides decline — just with the correct, informative message."
+  explanation: "Key points the answer should hit: (1) binary operators have a two-step dispatch — left operand first, then reflected op on the right operand; (2) `NotImplemented` is the signal that triggers the reflected-op try; (3) raising `TypeError` directly short-circuits the dispatch, breaking cross-type expressions that would otherwise have worked through `__radd__` / `__req__` etc.; (4) Python will still raise `TypeError` for you — with a better message — when both sides return the sentinel. An answer that only says 'it's the protocol' without explaining the two-step dispatch is incomplete."
+  section: "1-arithmetic"
+  sectionTitle: "Arithmetic: __add__, __sub__, __mul__, __truediv__"

@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Dicts and Sets"
+order: 4
+---
+
+The dict is the single most important data structure in Python. It's behind module namespaces (`sys.modules`), class attributes (`cls.__dict__`), instance attributes, keyword arguments, and the entire import system. Learn it well and much of the language stops looking mysterious. Sets — their close cousin — share the same hash-based machinery and show up anywhere you need fast membership, deduplication, or set algebra. If you've only ever used `dict` as "key-value store" and `set` as "list without duplicates," this module is where those hazy shapes turn into sharp tools.
+
+The reason these two types deserve their own module is that they're the places where Python's **hash table** really shines. Lookup, insertion, and deletion are all expected O(1). Membership with `in` is O(1). Deduplication is O(N) instead of O(N²). That speed is not free — it comes with constraints. Keys must be **hashable**, which in practice means immutable. The hash function must be consistent with equality, an invariant you already met for `__eq__` and `__hash__` in Module 1. Mutating the keys of a dict (if you could) would corrupt the table silently, so Python simply forbids it. Understanding *why* is more useful than memorizing the rule.
+
+There are also pleasantly rich APIs to learn. `dict.get` with a default, `dict.setdefault` for the accumulate-into-a-bucket pattern, `collections.defaultdict` for factory-based auto-creation, `collections.Counter` for counting (with operators), and `__missing__` for the cases where none of the above quite fits. On the set side, the algebraic operators (`|`, `&`, `-`, `^`) let you express set arithmetic as compactly as the math notation. And since Python 3.7, dicts are guaranteed to preserve insertion order — a fact with more downstream consequences than it sounds.
+
+This module covers: what makes an object hashable and why, dict insertion ordering (and when `OrderedDict` still wins), the decision tree for `d[k]` vs `d.get(k)` vs `d.setdefault(k, …)`, the trio of `defaultdict` / `Counter` / `__missing__`, sets and frozensets with their operators, and finally the performance model and sharp edges — including the `RuntimeError` you get for mutating a dict or set while iterating it. By the end you should be able to look at a problem involving grouping, counting, deduplication, or fast lookup and reach for the right tool without thinking.
+
+The capstone pulls this all together: a small in-memory database, `MultiIndex`, that uses dicts and sets to implement O(1) lookup by id *and* by arbitrary indexed fields.
+
+Use the table of contents below to work through each section.

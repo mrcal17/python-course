@@ -1,0 +1,63 @@
+---
+kind: section
+title: "__getattribute__ as intercept"
+order: 2
+moduleSlug: "29-dynamic-attributes"
+---
+
+`__getattribute__` looks almost identical to `__getattr__` — same signature, both take a name and return a value — but the semantics are completely different.
+
+`__getattr__` fires on miss. `__getattribute__` fires on **every** attribute access, successful or not. It's the top of the lookup pipeline: when you write `obj.x`, Python's very first move is to call `type(obj).__getattribute__(obj, "x")`, and the normal machinery (instance dict, class dict, descriptors, `__getattr__` fallback) all happens inside the default implementation on `object`.
+
+That means overriding `__getattribute__` lets you intercept **everything**, including names that already exist. And that means it is a loaded gun.
+
+Here's the classic trap:
+
+```python
+class Logged:
+    def __getattribute__(self, name):
+        print(f"accessing {name}")
+        return self.__dict__[name]   # BAD: infinite recursion
+```
+
+```python
+>>> l = Logged()
+>>> l.foo
+accessing foo
+accessing __dict__
+accessing __dict__
+accessing __dict__
+...
+RecursionError: maximum recursion depth exceeded
+```
+
+Every attribute access goes through `__getattribute__` — *including* the access to `self.__dict__` inside `__getattribute__`. That re-enters the method, which reads `self.__dict__` again, and you're off to the races.
+
+The fix is to bypass your own method by calling the parent's `__getattribute__` explicitly:
+
+```python
+class Logged:
+    def __getattribute__(self, name):
+        print(f"accessing {name}")
+        return object.__getattribute__(self, name)   # or super().__getattribute__(name)
+```
+
+```python
+>>> l = Logged()
+>>> l.x = 5
+>>> l.x
+accessing x
+5
+```
+
+`object.__getattribute__` runs the normal lookup pipeline exactly once, without re-entering your override. This is the canonical way to "do the normal thing, plus my wrapping." `super().__getattribute__(name)` works too and is equivalent for a class with a simple base.
+
+> **Warning:** There is no safe way to access `self.anything` inside `__getattribute__`. Even `self.__dict__`, even `self.__class__`. All of those go through `__getattribute__`. If you need to read anything off the instance, go through `object.__getattribute__(self, ...)` every time.
+
+When is `__getattribute__` actually the right hook? Rarely. Most of what people reach for it to do — translate missing attributes into computed ones — is better done with `__getattr__`, because `__getattr__` composes: it only runs when nothing else handles the access, so ordinary attributes keep behaving ordinarily and you don't have to think about the recursion trap. Legitimate uses of `__getattribute__` include:
+
+- **Transparent proxies** that intercept *every* access, including names that exist on the target, and forward them elsewhere. (The `Proxy` class from the `wrapt` library works this way.)
+- **Security / audit logging** where you need to record every read, not just misses.
+- **Lazy loading** schemes that want to tie the materialization to *any* access, not just one that would have failed.
+
+For almost everything else — routing, computed attributes, config wrappers, JSON adapters — use `__getattr__`. The rule of thumb: if `__getattr__` can do what you need, use `__getattr__`. Reach for `__getattribute__` only when you specifically need to intercept access to names that would otherwise have succeeded.

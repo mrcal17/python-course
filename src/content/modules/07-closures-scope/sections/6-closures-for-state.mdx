@@ -1,0 +1,135 @@
+---
+kind: section
+title: "Closures as state containers"
+order: 6
+moduleSlug: "07-closures-scope"
+---
+
+Closures are "a function plus some private state." That framing points at the places they fit best: small, named pieces of behavior that need to remember a little something across calls, where a full class would be more scaffolding than substance.
+
+## A counter factory
+
+We've seen this one, but it's worth seeing once more as a pattern:
+
+```python
+def make_counter(start=0):
+    count = start
+    def bump():
+        nonlocal count
+        count += 1
+        return count
+    return bump
+
+a = make_counter()
+b = make_counter(100)
+a()  # 1
+a()  # 2
+b()  # 101
+a()  # 3
+```
+
+Two independent counters, each with its own `count`. Calling `make_counter` twice produces two separate frames, each with its own cell, each shared only with the inner `bump` that was defined against it. The counters cannot see each other.
+
+This independence is a property of closures you'll rely on constantly: **each invocation of the factory creates fresh enclosing state**. If you need multiple independent objects, you just call the factory multiple times.
+
+## Memoization by hand
+
+A simple cache, without using `functools.lru_cache`:
+
+```python
+def memoize(func):
+    cache = {}
+    def wrapper(*args):
+        if args not in cache:
+            cache[args] = func(*args)
+        return cache[args]
+    return wrapper
+
+@memoize
+def slow_square(n):
+    print(f"computing {n}...")
+    return n * n
+
+slow_square(4)  # prints "computing 4..."; returns 16
+slow_square(4)  # returns 16 with no print — cache hit
+slow_square(5)  # prints "computing 5..."; returns 25
+```
+
+`cache` lives in `memoize`'s frame and is closed over by `wrapper`. Every decorated function gets its own `cache` because each `@memoize` application calls `memoize` afresh. This is the skeleton of `functools.lru_cache` — the real one adds size limits, thread-safety, and statistics, but the core is the closure above.
+
+Note we didn't need `nonlocal cache`. We're *mutating* the dict (`cache[args] = ...`), not *rebinding* the name. `nonlocal` is only required for rebinding — `count = count + 1`, `state = new_state`. Mutating a captured container (dict, list, set) works without any keyword, because the name still points at the same object.
+
+This distinction — rebinding vs mutating — is worth pinning down:
+
+```python
+def make_store():
+    items = []
+
+    def add(x):
+        items.append(x)   # MUTATING — no nonlocal needed
+        return len(items)
+
+    def reset():
+        nonlocal items    # REBINDING — nonlocal required
+        items = []
+
+    def view():
+        return tuple(items)
+
+    return add, reset, view
+```
+
+`add` mutates the captured list in place. `reset` rebinds the name to a fresh list, and that rebinding requires `nonlocal items` — without it, `items = []` would create a local `items` shadowing the enclosing one, and subsequent `add` and `view` calls would still see the old list. This is a subtle but important trap to spot when reviewing closure-based code.
+
+## Callback registration
+
+A plugin-style registry:
+
+```python
+def make_registry():
+    callbacks = []
+
+    def register(fn):
+        callbacks.append(fn)
+        return fn              # so it can be used as @register
+
+    def fire(event):
+        for cb in callbacks:
+            cb(event)
+
+    return register, fire
+
+register, fire = make_registry()
+
+@register
+def on_event(ev):
+    print(f"got {ev}")
+
+@register
+def log_event(ev):
+    print(f"[log] {ev}")
+
+fire("click")
+# got click
+# [log] click
+```
+
+Two closures, sharing the same `callbacks` list. `register` returns the function it received (so it can be used as a decorator), and `fire` iterates the shared list. Again — no `nonlocal` needed, because we're only ever mutating the list.
+
+## When closures are clearer than a class
+
+Each of the examples above could be a class. The case for closures is:
+
+- **Fewer moving parts.** No `self`, no `__init__`, no method/attribute distinction.
+- **Private by construction.** There is literally no way for outside code to get at `count` or `cache` except through the returned callable(s). Python classes rely on convention (`_private`); closures enforce it.
+- **Cheap to create.** `make_counter()` is one call. Instantiating a class does the same work plus attribute-dict setup.
+
+The case against:
+
+- **Not discoverable.** `counter.count` doesn't exist; you can't introspect the state without reaching through `__closure__`.
+- **Awkward to extend.** Adding a second method means returning a tuple of functions (or a namespace object), which is less pleasant than adding `def method(self):`.
+- **Doesn't pickle.** Closures generally can't be serialized — the captured cells don't round-trip.
+
+A good default: **one closure, one callable.** If you want a single configured function — a decorator, a callback, a factory output — a closure is idiomatic. If you want an object with multiple pieces of behavior over shared state, reach for a class *unless* the "multiple pieces" pattern is specifically what you're demonstrating or using as an abstraction (finite state machines, protocol handlers, pure-functional APIs).
+
+That last case is exactly what the capstone for this module is about.

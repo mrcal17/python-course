@@ -1,0 +1,117 @@
+---
+kind: section
+title: "Pitfalls"
+order: 6
+moduleSlug: "13-properties-descriptors"
+---
+
+Three bugs account for most of the pain people hit with descriptors. Each one is obvious once you've seen it and cryptic the first time.
+
+### 1. Shared state on the descriptor itself
+
+A descriptor is a class attribute. There is exactly one descriptor instance per declared field, *shared by every instance of the owning class*. Storing per-instance state on the descriptor is the single most common bug:
+
+```python
+class Typed:
+    def __init__(self, expected_type):
+        self.expected_type = expected_type
+        self.value = None   # BUG
+
+    def __set__(self, instance, value):
+        self.value = value
+
+    def __get__(self, instance, owner):
+        return self.value
+
+class User:
+    name = Typed(str)
+
+>>> a = User()
+>>> b = User()
+>>> a.name = "Ada"
+>>> b.name             # whoops
+'Ada'
+```
+
+`a` and `b` read from the *same* `Typed` object's `self.value`, because `User.name` is one descriptor shared between them. Symptoms range from "two users have the same name" (easy to spot) to "tests pass in isolation but fail when run together" (awful to debug). The fix, as in section 4, is to store on the instance (`instance.__dict__[self._name] = value`). Any time your descriptor's `__set__` writes to `self.something`, stop and ask whether that something should be per-instance — it almost always should.
+
+### 2. Circular validation in `__init__`
+
+Validating descriptors run their setter from inside `__init__`. If two fields validate against each other, or if a setter reads a field that hasn't been initialized yet, you get an `AttributeError` in a confusing place:
+
+```python
+class Typed:
+    def __set__(self, instance, value):
+        if not isinstance(value, int):
+            raise TypeError(...)
+        instance.__dict__[self._name] = value
+    # ... __set_name__, __get__ omitted ...
+
+class Range:
+    low = Typed(int)
+    high = Typed(int)
+
+    def __init__(self, low, high):
+        self.low = low       # this runs the Typed setter, which does isinstance check — fine
+        self.high = high     # fine on its own too
+
+        # but if we try to enforce low <= high in the setter...
+        # we'd need to read self.low from inside the 'high' setter,
+        # which fails on the FIRST assignment when self.low hasn't been set yet.
+```
+
+The fix is usually to do cross-field validation *after* all fields are initialized, not inside each setter. Either in `__init__` itself, after both assignments, or in a `__post_init__` for dataclasses. Descriptors validate one field at a time; relationships between fields are a class-level concern, not a descriptor-level one.
+
+A related trap: if your descriptor's `__get__` reads from `instance.__dict__[self._name]` and the attribute has never been set, you get `KeyError` or (after Python catches it) `AttributeError` — which can surface inside tooling like `repr` or `copy` that expects every attribute to be readable. Either set a sensible default in the descriptor's `__set_name__`/`__init__` dance, or catch the missing-key case in `__get__` and translate it to `AttributeError`.
+
+### 3. Interaction with `__slots__`
+
+`__slots__` removes `instance.__dict__`. That means the descriptor trick of storing values in `instance.__dict__[self._name]` stops working — there is no `__dict__` to write to:
+
+```python
+class TypedAttribute:
+    def __set_name__(self, owner, name):
+        self._name = name
+    def __set__(self, instance, value):
+        instance.__dict__[self._name] = value   # AttributeError on a slotted class
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        return instance.__dict__[self._name]
+
+class User:
+    __slots__ = ("name",)
+    name = TypedAttribute()     # conflict: the slot IS a descriptor too
+```
+
+Two things are going wrong here. First, `__slots__` generates its own *slot descriptor* for each named slot (that's how slots work — they're descriptors backed by C-level storage). Defining `name` in `__slots__` puts a slot descriptor on the class. Then putting `TypedAttribute()` on the class under the same name conflicts with it. Second, even if you resolve the name collision, `instance.__dict__` doesn't exist.
+
+The workable pattern: if you want both `__slots__` (for memory) and descriptors (for validation), you need two names — the public attribute exposed by the descriptor, and a private slot that holds the actual value. The descriptor's `__get__`/`__set__` reads and writes the private slot via `getattr`/`setattr` instead of `instance.__dict__`:
+
+```python
+class TypedAttribute:
+    def __set_name__(self, owner, name):
+        self.public_name = name
+        self.private_name = "_" + name   # private slot
+
+    def __get__(self, instance, owner):
+        if instance is None:
+            return self
+        return getattr(instance, self.private_name)
+
+    def __set__(self, instance, value):
+        # ... validate ...
+        setattr(instance, self.private_name, value)
+
+class User:
+    __slots__ = ("_name",)     # only the private name is a slot
+    name = TypedAttribute()    # public descriptor reads/writes _name
+```
+
+This works, at the cost of reserving the `_name` slot explicitly. In practice, most descriptor-heavy code just skips `__slots__` — the memory savings are real but small, and the complexity cost of the workaround is rarely worth it.
+
+> **Note:** A third pattern worth knowing about: `weakref.WeakKeyDictionary` as storage keyed by the instance (`self._values[instance] = value`). This works with `__slots__`, doesn't collide with attribute names, and self-cleans when instances are garbage-collected. The cost is that instances must be hashable (by identity is fine), and the code is subtly more complex. The stdlib's `functools.cached_property` uses `instance.__dict__`, so it can't help here — which is part of why it doesn't work with slotted classes.
+
+### What's next
+
+That's Module 13. Next up is **Abstract Base Classes and `typing.Protocol`**: two complementary ways Python lets you describe what an object can *do* rather than what it *is*. ABCs give you nominal typing with explicit registration; `Protocol` gives you structural typing with static checks. Both fit on top of the data model and descriptor machinery you now know.

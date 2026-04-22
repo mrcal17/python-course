@@ -1,0 +1,66 @@
+---
+kind: section
+title: "Vectorization"
+order: 2
+moduleSlug: "34-numpy-mental-model"
+---
+
+Vectorization means expressing computation as operations on whole arrays instead of writing a Python `for` loop over elements. You've seen the idea already if you've used list comprehensions; NumPy pushes it further, because every arithmetic operator and every `np.*` function is written to operate on arrays elementwise, dispatching into a tight C loop with no Python per iteration.
+
+Here's the contrast. A handwritten loop that squares a list of a million floats:
+
+```python
+def squares_py(xs):
+    out = [0.0] * len(xs)
+    for i in range(len(xs)):
+        out[i] = xs[i] * xs[i]
+    return out
+```
+
+And the NumPy version:
+
+```python
+def squares_np(xs):
+    return xs * xs
+```
+
+On a million-element array, `squares_np` is roughly 50-100x faster. Not because multiplication is faster in C (it's the same CPU instruction either way) — but because the Python version pays for a bytecode dispatch, a reference count bump, a method lookup, and a box/unbox of a `float` object **on every single iteration**. Those costs dominate; the actual multiply is a rounding error.
+
+The rule of thumb:
+
+> Every `for` loop you write over elements of a NumPy array is a clue that you're leaving performance on the table. Look for a vectorized equivalent first.
+
+### Patterns that replace loops
+
+Most numerical code boils down to a handful of shapes:
+
+**Elementwise arithmetic** replaces a loop that does one thing per element. Instead of `for i: out[i] = a[i] * b[i] + c[i]`, write `out = a * b + c`.
+
+**Aggregations** (sum, mean, max, min, argmax, std, ...) replace accumulator loops. Instead of `total = 0; for x in a: total += x`, write `a.sum()`. Same for max/min/etc.
+
+**Masks and `np.where`** replace conditional loops. Instead of `for i: out[i] = a[i] if a[i] > 0 else 0`, write `out = np.where(a > 0, a, 0)` — or, even more tersely, `out = a * (a > 0)`.
+
+**Cumulatives** (`np.cumsum`, `np.cumprod`) replace running-total loops. A rolling sum over a fixed window is a difference of cumulative sums, and a rolling mean is that divided by the window size — no explicit loop.
+
+**Indexing with arrays** replaces gather/scatter loops. Instead of `for i in idx: out.append(a[i])`, write `a[idx]`.
+
+### When vectorization isn't enough
+
+Vectorization has limits. Some problems have a **sequential dependency** — the value at step `t` depends on the value at step `t-1` — that can't be expressed as a single array operation. Simulators, some integrators, Kalman filters, and certain dynamic programs fall here. In pure NumPy, you end up back in a Python loop, and the slowdown is real.
+
+That's when you reach for a compiled path. Numba's `@jit` compiles the loop down to machine code and recovers most of the speed. Cython lets you write a typed loop that compiles to C. PyTorch and JAX offer `jit` / `torch.compile` with similar effects on tensor code. For simple NumPy-level numerics, though, a vectorized chain of operations is almost always fast enough — and it reads much closer to the math.
+
+> **Note:** There's a failure mode called **false vectorization**: cramming everything into one line (with `np.vectorize`, or a pile of `np.where` calls) that *looks* vectorized but runs a Python callback per element internally. `np.vectorize` is explicitly documented as "primarily for convenience, not for performance" — it's a glorified loop. If you reach for it, check whether a real array-op expression exists first.
+
+### The chain style
+
+Idiomatic NumPy is a short chain of operations. One computation, a handful of lines, each line is a whole-array transformation. For instance, a softmax:
+
+```python
+def softmax(x):
+    x = x - x.max()          # subtract max for numerical stability
+    e = np.exp(x)
+    return e / e.sum()
+```
+
+Three lines. No loops. Works on any 1D array. It generalizes to 2D with an `axis` argument and `keepdims=True` — we'll see that in the axes section. This shape — "subtract a reduction, apply an elementwise function, divide by another reduction" — recurs everywhere in numerical code. Once you recognize it, you stop reaching for loops.

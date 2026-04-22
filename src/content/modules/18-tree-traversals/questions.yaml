@@ -1,0 +1,626 @@
+- id: q01
+  type: mcq
+  question: "Which traversal visits a node *before* its children, making it natural for serializing a tree or producing a top-down outline?"
+  choices:
+    - "Preorder (root, left, right)"
+    - "Inorder (left, root, right)"
+    - "Postorder (left, right, root)"
+    - "Breadth-first (level order)"
+  answer: 0
+  explanation: "Preorder visits the root first, then recurses into the left subtree, then the right. Because the parent always comes out before any of its descendants, preorder is the natural shape for serializing a tree to a string (with sentinels for missing children), for copying a tree, or for any top-down pass that propagates information from parent to children."
+  section: "1-preorder"
+  sectionTitle: "Preorder (root, left, right)"
+
+- id: q02
+  type: mcq
+  question: "Why does an **inorder** traversal of a binary *search* tree produce values in sorted order?"
+  choices:
+    - "Because BSTs always store their values in a sorted array internally."
+    - "Because the BST invariant says every left-subtree value is less than the node and every right-subtree value is greater — combined with the left-root-right visit order, the output is globally sorted."
+    - "Because Python's generators sort their output automatically."
+    - "Because inorder uses a priority queue internally."
+  answer: 1
+  explanation: "A BST's invariant is: for every node, every value in its left subtree is less, every value in its right subtree is greater. Inorder visits left-root-right, which means at every node all smaller values have already been emitted and all larger values are about to be. The global output is therefore sorted — and that is the defining property that makes a BST a good sorted-iteration data structure."
+  section: "2-inorder"
+  sectionTitle: "Inorder (left, root, right)"
+
+- id: q03
+  type: mcq
+  question: "You're evaluating an arithmetic expression tree: operator nodes combine the values computed from their children. Which traversal order does this naturally require?"
+  choices:
+    - "Preorder — visit the operator first, then compute the children."
+    - "Inorder — visit the left child, then the operator, then the right child."
+    - "Postorder — compute both children first, then apply the operator at the parent."
+    - "BFS — evaluate by level from the root down."
+  answer: 2
+  explanation: "Each operator node needs the *values* of its two child sub-expressions before it can combine them, which means both subtrees must be fully evaluated first. That's postorder — left-right-root — the traversal that visits a node only after every descendant has been handled. Preorder would try to apply the operator before its operands are ready; inorder and BFS have the same problem in different shapes."
+  section: "3-postorder"
+  sectionTitle: "Postorder (left, right, root)"
+
+- id: q04
+  type: mcq
+  question: "What data structure does a breadth-first traversal require, and why not a plain Python `list`?"
+  choices:
+    - "A `set`, to avoid revisiting nodes."
+    - "A `collections.deque` used as a queue, because `list.pop(0)` is O(n) while `deque.popleft()` is O(1)."
+    - "A `heapq`, to process higher-priority nodes first."
+    - "A plain Python `list` is fine — BFS performance is dominated by tree traversal, not the queue."
+  answer: 1
+  explanation: "BFS needs FIFO ordering: oldest-added is removed first, so the current level finishes before the next level starts coming out. A Python `list` supports FIFO if you use `list.pop(0)`, but that operation is O(n) — the whole list has to shift left. `collections.deque` is implemented as a doubly-linked block structure with O(1) `append` and O(1) `popleft`, which is what you want for a BFS queue."
+  section: "4-bfs"
+  sectionTitle: "Breadth-first search (level order)"
+
+- id: q05
+  type: mcq
+  question: "What is Python's default recursion limit, and what happens if a recursive traversal exceeds it?"
+  choices:
+    - "100; exceeding it segfaults the interpreter."
+    - "Roughly 1000; exceeding it raises `RecursionError`."
+    - "There is no limit — Python recurses until it runs out of memory."
+    - "1,000,000; exceeding it raises `StackOverflowError`."
+  answer: 1
+  explanation: "`sys.getrecursionlimit()` returns 1000 by default in CPython. The limit exists so that runaway or unexpectedly deep recursion raises `RecursionError` (a regular Python exception you can catch) rather than eating the C stack and segfaulting. You can raise it with `sys.setrecursionlimit`, but the higher you set it the closer you get to a real segfault if a truly infinite recursion slips through — so it's a measured choice, not a free knob."
+  section: "5-recursive-vs-iterative"
+  sectionTitle: "Recursive vs iterative"
+
+- id: q06
+  type: mcq
+  question: "In an iterative preorder traversal using a stack, why is the right child pushed *before* the left child?"
+  choices:
+    - "So the stack stays balanced in size."
+    - "It doesn't matter — either order produces the same result."
+    - "A stack is LIFO: the last-pushed item pops first. Pushing right before left leaves left on top, so left pops (and is visited) before right."
+    - "Python's `list.append` is faster when the argument is `node.right`."
+  answer: 2
+  explanation: "A Python list used as a stack is LIFO — last in, first out. To visit left before right (which preorder requires), left must be the *next thing popped*, which means it has to be on top of the stack, which means it was pushed most recently. So we push right first, then left. Swapping the two lines produces a valid traversal (root-right-left), just not preorder. This ordering subtlety is the source of most iterative-traversal bugs."
+  section: "1-preorder"
+  sectionTitle: "Preorder (root, left, right)"
+
+- id: q07
+  type: mcq
+  question: "Why are traversal functions throughout this module written as *generators* (with `yield`) rather than returning lists?"
+  choices:
+    - "Generators are always faster than list returns in big-O terms."
+    - "`yield` is a required keyword in any recursive function."
+    - "Generators produce values lazily — consumers can stop early, take just the first K nodes, or search-with-early-stop without the traversal having to walk the rest of the tree."
+    - "Generators avoid the recursion limit automatically."
+  answer: 2
+  explanation: "Big-O for fully consuming the traversal is the same in both forms. The win is composability with lazy consumers: `itertools.islice(preorder(root), 3)` walks just enough of the tree to produce 3 values; a search that returns on first match touches only nodes up to the match; you can sample or filter without paying for the full walk. The list version walks the whole tree *before* its caller sees the first value, so early-stop has nothing to stop."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q08
+  type: mcq
+  question: "`yield from subgen` vs `for x in subgen: yield x` — what is the practical difference for tree traversals?"
+  choices:
+    - "No difference — they are pure syntactic sugar for each other in all cases."
+    - "`yield from` is shorter, slightly faster (no Python-level for loop), and forwards `.send` / `.throw` / `.close` to the subgenerator. For plain tree traversal only the first two matter; the forwarding is why PEP 380 needed it at all."
+    - "`yield from` consumes the generator eagerly before yielding anything."
+    - "`for x in subgen: yield x` is required for recursive generators; `yield from` only works at the top level."
+  answer: 1
+  explanation: "For straightforward traversals the two are equivalent in observable output, and `yield from` is preferred for being terser and avoiding one layer of Python-level iteration. PEP 380 introduced `yield from` mainly so that delegation would also transparently forward `.send()`, `.throw()`, and `.close()` to the subgenerator — which matters for coroutine-style code, not for tree walks. But the shorter syntax alone is reason enough to prefer it for recursive traversals."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q09
+  type: mcq
+  question: "You want to find the first node in a large tree whose value matches a predicate, minimizing wasted work. Which approach is best?"
+  choices:
+    - "`all_values = list(preorder(root)); return next(v for v in all_values if pred(v))` — safest to eagerly materialize."
+    - "`return next((v for v in preorder(root) if pred(v)), None)` — the generator stops the instant a match is found, so the rest of the tree is never walked."
+    - "Traverse the tree twice: once to collect, once to search, so you can print progress between."
+    - "Only BFS can short-circuit; preorder cannot."
+  answer: 1
+  explanation: "The generator form of preorder is lazy: `next()` pulls one value at a time, and as soon as a match is found `next` returns and the generator is never asked for another value — so the traversal stops too. Materializing the full traversal to a list defeats the entire point of the generator; you pay for a full walk up front whether or not the first node matches. Preorder-with-early-stop is exactly what `find(root, predicate)` is implemented as."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q10
+  type: mcq
+  question: "For a perfectly balanced binary tree of n nodes, roughly how much extra memory does recursive DFS use vs iterative BFS with a queue?"
+  choices:
+    - "DFS: O(n), BFS: O(log n)."
+    - "DFS: O(log n), BFS: O(n) — the last level holds ~n/2 nodes in the queue at once."
+    - "Both: O(1)."
+    - "Both: O(n log n)."
+  answer: 1
+  explanation: "Recursive DFS's memory is the recursion depth — for a balanced tree that's O(log n). BFS's memory is the widest level currently queued, which for a balanced binary tree is the last level with roughly n/2 nodes, so O(n). This is one reason to pick your traversal based on the tree's shape and size, not just the visit order you want: on very wide trees BFS is expensive in memory, on very deep (skewed) trees DFS is expensive in stack."
+  section: "4-bfs"
+  sectionTitle: "Breadth-first search (level order)"
+
+- id: q11
+  type: predict-output
+  code: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def preorder(node):
+        if node is None:
+            return
+        yield node.value
+        yield from preorder(node.left)
+        yield from preorder(node.right)
+
+    root = TreeNode(1,
+        TreeNode(2, TreeNode(4), TreeNode(5)),
+        TreeNode(3, None, TreeNode(6)))
+    print(list(preorder(root)))
+  accepted:
+    - "[1, 2, 4, 5, 3, 6]"
+    - "[1, 2, 4, 5, 3, 6]\n"
+  explanation: "Preorder = root, left, right, applied recursively. At root: yield 1, then preorder(left=2), then preorder(right=3). preorder(2) yields 2, 4, 5. preorder(3) yields 3, then nothing for its None left, then 6 from its right. Stitched together: 1, 2, 4, 5, 3, 6."
+  section: "1-preorder"
+  sectionTitle: "Preorder (root, left, right)"
+
+- id: q12
+  type: predict-output
+  code: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def inorder(node):
+        if node is None:
+            return
+        yield from inorder(node.left)
+        yield node.value
+        yield from inorder(node.right)
+
+    root = TreeNode(5,
+        TreeNode(3, TreeNode(1), TreeNode(4)),
+        TreeNode(8, None, TreeNode(9)))
+    print(list(inorder(root)))
+  accepted:
+    - "[1, 3, 4, 5, 8, 9]"
+    - "[1, 3, 4, 5, 8, 9]\n"
+  explanation: "The tree is a BST: 5 at the root, left subtree values (1, 3, 4) all less, right subtree values (8, 9) all greater. Inorder walks left-root-right, which on a BST produces sorted output. Left of root yields 1, 3, 4; then 5; then right yields 8, 9."
+  section: "2-inorder"
+  sectionTitle: "Inorder (left, root, right)"
+
+- id: q13
+  type: predict-output
+  code: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def postorder(node):
+        if node is None:
+            return
+        yield from postorder(node.left)
+        yield from postorder(node.right)
+        yield node.value
+
+    root = TreeNode(1,
+        TreeNode(2, TreeNode(4), TreeNode(5)),
+        TreeNode(3, None, TreeNode(6)))
+    print(list(postorder(root)))
+  accepted:
+    - "[4, 5, 2, 6, 3, 1]"
+    - "[4, 5, 2, 6, 3, 1]\n"
+  explanation: "Postorder = left, right, root. Each subtree finishes completely before its root is emitted. Left subtree of root (2) yields 4, 5, 2. Right subtree (3) yields 6, 3 (nothing for the None left child). Finally, the root 1. So: 4, 5, 2, 6, 3, 1."
+  section: "3-postorder"
+  sectionTitle: "Postorder (left, right, root)"
+
+- id: q14
+  type: predict-output
+  code: |
+    from collections import deque
+
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def bfs_by_level(root):
+        if root is None:
+            return
+        queue = deque([root])
+        while queue:
+            size = len(queue)
+            level = []
+            for _ in range(size):
+                node = queue.popleft()
+                level.append(node.value)
+                if node.left is not None:
+                    queue.append(node.left)
+                if node.right is not None:
+                    queue.append(node.right)
+            yield level
+
+    root = TreeNode(1,
+        TreeNode(2, TreeNode(4), TreeNode(5)),
+        TreeNode(3, None, TreeNode(6)))
+    print(list(bfs_by_level(root)))
+  accepted:
+    - "[[1], [2, 3], [4, 5, 6]]"
+    - "[[1], [2, 3], [4, 5, 6]]\n"
+  explanation: "Snapshotting `len(queue)` at the top of each outer iteration freezes the current level's node count, so the inner loop drains exactly that many nodes before any of their children are dequeued. Level 0 is [1]; level 1 is [2, 3]; level 2 is [4, 5, 6] (node 3 has no left child but does have right=6)."
+  section: "4-bfs"
+  sectionTitle: "Breadth-first search (level order)"
+
+- id: q15
+  type: predict-output
+  code: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def preorder(node):
+        if node is None:
+            return
+        print(f"visit {node.value}")
+        yield node.value
+        yield from preorder(node.left)
+        yield from preorder(node.right)
+
+    root = TreeNode(1, TreeNode(2), TreeNode(3))
+    walk = preorder(root)
+    print(next(walk))
+    print(next(walk))
+  accepted:
+    - "visit 1\n1\nvisit 2\n2"
+    - "visit 1\n1\nvisit 2\n2\n"
+  explanation: "The generator is lazy: `preorder(root)` does no work until `next()` is called. First `next()` advances to the first yield, printing `visit 1` and yielding 1. Second `next()` resumes, recurses into the left subtree, prints `visit 2`, yields 2. Nothing beyond that runs — the right subtree hasn't been touched yet. This is the payoff of generator traversals: each `next` pulls exactly as much tree as needed."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q16
+  type: predict-output
+  code: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def preorder_iterative(root):
+        if root is None:
+            return
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            yield node.value
+            if node.right is not None:
+                stack.append(node.right)
+            if node.left is not None:
+                stack.append(node.left)
+
+    root = TreeNode(1,
+        TreeNode(2, TreeNode(4), TreeNode(5)),
+        TreeNode(3))
+    print(list(preorder_iterative(root)))
+  accepted:
+    - "[1, 2, 4, 5, 3]"
+    - "[1, 2, 4, 5, 3]\n"
+  explanation: "Pushing right before left leaves the left child on top of the stack, so it pops (and is visited) first — giving true preorder. Trace: stack=[1] pops 1 pushes [3, 2]; stack=[3, 2] pops 2 pushes [3, 5, 4]; stack=[3, 5, 4] pops 4; pops 5; stack=[3] pops 3. Visit order: 1, 2, 4, 5, 3 — the same as recursive preorder."
+  section: "1-preorder"
+  sectionTitle: "Preorder (root, left, right)"
+
+- id: q17
+  type: predict-output
+  code: |
+    from itertools import islice
+
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def preorder(node):
+        if node is None:
+            return
+        yield node.value
+        yield from preorder(node.left)
+        yield from preorder(node.right)
+
+    root = TreeNode(1, TreeNode(2, TreeNode(4), TreeNode(5)), TreeNode(3))
+    walk = preorder(root)
+    print(list(islice(walk, 3)))
+    print(list(islice(walk, 3)))
+  accepted:
+    - "[1, 2, 4]\n[5, 3]"
+    - "[1, 2, 4]\n[5, 3]\n"
+  explanation: "`islice(walk, 3)` pulls the first three values: 1, 2, 4. Because `walk` is a generator (an iterator), it *remembers* where it left off — the second `islice(walk, 3)` resumes from node 5. The tree has only five nodes in preorder (1, 2, 4, 5, 3), so the second slice returns two values and then the generator is exhausted."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q18
+  type: predict-output
+  code: |
+    from collections import deque
+
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def bfs(root):
+        if root is None:
+            return
+        q = deque([root])
+        while q:
+            node = q.popleft()
+            yield node.value
+            if node.left is not None:
+                q.append(node.left)
+            if node.right is not None:
+                q.append(node.right)
+
+    root = TreeNode("a",
+        TreeNode("b", TreeNode("d"), TreeNode("e")),
+        TreeNode("c", None, TreeNode("f")))
+    print(list(bfs(root)))
+  accepted:
+    - "['a', 'b', 'c', 'd', 'e', 'f']"
+    - "['a', 'b', 'c', 'd', 'e', 'f']\n"
+  explanation: "BFS uses FIFO: oldest in the queue is dequeued first, so all level-0 nodes come out before any level-1 nodes, and so on. Level 0: a. Level 1: b, c. Level 2: d, e, f (c has no left child, so f follows e)."
+  section: "4-bfs"
+  sectionTitle: "Breadth-first search (level order)"
+
+- id: q19
+  type: fix-bug
+  prompt: "`preorder` is supposed to yield values in preorder (root, left, right). Tests fail — the values come out in a different order. Find and fix."
+  starter: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def preorder(node):
+        if node is None:
+            return
+        yield from preorder(node.left)
+        yield node.value
+        yield from preorder(node.right)
+  tests: |
+    def _tree():
+        # root=1, left=2 (leaf), right=3 with right-child 4
+        return TreeNode(1, TreeNode(2), TreeNode(3, None, TreeNode(4)))
+    def test_preorder_root_first():
+        assert list(preorder(_tree()))[0] == 1
+    def test_preorder_order():
+        assert list(preorder(_tree())) == [1, 2, 3, 4]
+    def test_preorder_single_node():
+        assert list(preorder(TreeNode(42))) == [42]
+  explanation: "The three lines are in *inorder* order (left, root, right), not preorder (root, left, right). The fix is to move `yield node.value` to the top of the three yields: `yield node.value; yield from preorder(node.left); yield from preorder(node.right)`. This is the common mistake when writing traversals from muscle memory — all three DFS traversals share the same three lines, and the only difference between them is the order. Keep the skeleton, change the order."
+  section: "1-preorder"
+  sectionTitle: "Preorder (root, left, right)"
+
+- id: q20
+  type: fix-bug
+  prompt: "`bfs` is supposed to yield values in level order. It currently yields in depth-first order instead. Fix it."
+  starter: |
+    from collections import deque
+
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def bfs(root):
+        if root is None:
+            return
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            yield node.value
+            if node.left is not None:
+                stack.append(node.left)
+            if node.right is not None:
+                stack.append(node.right)
+  tests: |
+    def _tree():
+        # a / (b, c) / (d, e, _, f)  ->  a, b, c, d, e, f
+        return TreeNode("a",
+            TreeNode("b", TreeNode("d"), TreeNode("e")),
+            TreeNode("c", None, TreeNode("f")))
+    def test_bfs_root_first():
+        assert list(bfs(_tree()))[0] == "a"
+    def test_bfs_level_order():
+        assert list(bfs(_tree())) == ["a", "b", "c", "d", "e", "f"]
+    def test_bfs_empty():
+        assert list(bfs(None)) == []
+  explanation: "The starter uses a LIFO list (`stack.pop()`), which produces a depth-first traversal, not BFS. BFS needs FIFO: oldest-added is removed first. The fix is to use a `collections.deque` and replace `stack.pop()` with `queue.popleft()`: `queue = deque([root])` and `node = queue.popleft()`. A plain `list.pop(0)` would also give FIFO order but is O(n) per pop — `deque.popleft` is O(1) and is the right tool here. This is the one-line difference between iterative DFS and iterative BFS."
+  section: "4-bfs"
+  sectionTitle: "Breadth-first search (level order)"
+
+- id: q21
+  type: fix-bug
+  prompt: "`find_first` is supposed to return the first value in preorder matching the predicate, short-circuiting as soon as a match is found. The current implementation works but walks the whole tree even after finding the match. Fix it so it stops early. Do not change `preorder`."
+  starter: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def preorder(node):
+        if node is None:
+            return
+        yield node.value
+        yield from preorder(node.left)
+        yield from preorder(node.right)
+
+    def find_first(root, predicate):
+        result = None
+        for v in list(preorder(root)):
+            if result is None and predicate(v):
+                result = v
+        return result
+  tests: |
+    def _tree():
+        return TreeNode(1,
+            TreeNode(2, TreeNode(4), TreeNode(5)),
+            TreeNode(3, None, TreeNode(6)))
+    def test_finds_first_match():
+        assert find_first(_tree(), lambda v: v > 3) == 4
+    def test_returns_none_when_absent():
+        assert find_first(_tree(), lambda v: v > 100) is None
+    def test_short_circuits():
+        # Count how many nodes were visited by wrapping the predicate.
+        visited = []
+        def pred(v):
+            visited.append(v)
+            return v == 2
+        find_first(_tree(), pred)
+        # Must stop after visiting 1 and 2; should NOT have visited 4, 5, 3, 6.
+        assert visited == [1, 2]
+  explanation: "Two independent bugs. First, `list(preorder(root))` forces the generator to walk the entire tree *before* the loop starts — the whole point of the generator is discarded by materializing it. Second, the loop continues through every remaining value even after a match is found. The fix is to iterate the generator directly and `return` as soon as a match is found: `for v in preorder(root): if predicate(v): return v; return None`. Now the tree is walked lazily and the traversal stops the moment `return` executes."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q22
+  type: fix-bug
+  prompt: "`inorder_iterative` is supposed to yield values in inorder. It currently goes into an infinite loop on any non-empty tree. Find and fix."
+  starter: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def inorder_iterative(root):
+        stack = []
+        node = root
+        while stack or node is not None:
+            while node is not None:
+                stack.append(node)
+                node = node.left
+            node = stack.pop()
+            yield node.value
+            # BUG is somewhere around here
+            node = node
+  tests: |
+    def _bst():
+        # Inorder on this BST should yield [1, 3, 4, 5, 8, 9]
+        return TreeNode(5,
+            TreeNode(3, TreeNode(1), TreeNode(4)),
+            TreeNode(8, None, TreeNode(9)))
+    def test_inorder_sorted():
+        assert list(inorder_iterative(_bst())) == [1, 3, 4, 5, 8, 9]
+    def test_inorder_single_node():
+        assert list(inorder_iterative(TreeNode(7))) == [7]
+    def test_inorder_empty():
+        assert list(inorder_iterative(None)) == []
+  explanation: "After yielding a node, the code should descend into its *right* subtree so that subtree's leftmost spine gets walked next. The starter writes `node = node` (a no-op), which means the outer loop re-enters the inner 'walk left' loop starting from the same already-visited node, pushing it again forever. The fix is `node = node.right` — after visiting, hand control to the right subtree; the outer loop's next iteration will then either descend into it (if non-None) or pop the next stacked ancestor."
+  section: "2-inorder"
+  sectionTitle: "Inorder (left, root, right)"
+
+- id: q23
+  type: refactor
+  prompt: "`collect_preorder` walks a tree in preorder and returns a list. Refactor it into a generator named `preorder` that yields values lazily. A second function `find` is provided in the tests and should work without modification — rely on preorder being lazy so `find` short-circuits."
+  starter: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def collect_preorder(node):
+        if node is None:
+            return []
+        return [node.value] + collect_preorder(node.left) + collect_preorder(node.right)
+
+    def preorder(node):
+        # Rewrite this as a generator using `yield` and `yield from`.
+        # Remove or unused `collect_preorder`.
+        return iter(collect_preorder(node))
+  tests: |
+    def _tree():
+        return TreeNode(1,
+            TreeNode(2, TreeNode(4), TreeNode(5)),
+            TreeNode(3, None, TreeNode(6)))
+    def test_preorder_full():
+        assert list(preorder(_tree())) == [1, 2, 4, 5, 3, 6]
+    def test_preorder_empty():
+        assert list(preorder(None)) == []
+    def test_preorder_is_lazy():
+        # Count how many values are pulled before we break.
+        gen = preorder(_tree())
+        first_three = [next(gen), next(gen), next(gen)]
+        assert first_three == [1, 2, 4]
+    def test_find_short_circuits():
+        # A find using the new lazy preorder should stop at the first match.
+        visited = []
+        def pred(v):
+            visited.append(v)
+            return v == 2
+        for v in preorder(_tree()):
+            if pred(v):
+                break
+        assert visited == [1, 2]
+  explanation: "A direct recursive generator is dramatically simpler and also genuinely lazy (the original `iter(collect_preorder(...))` walks the whole tree eagerly, then wraps the resulting list in an iterator — which defeats the entire point). Replace the body of `preorder` with three lines: `if node is None: return; yield node.value; yield from preorder(node.left); yield from preorder(node.right)`. The helper `collect_preorder` becomes dead code; delete it. The refactored `preorder` is lazy — each `next()` call walks the tree just enough to produce one more value, and a consumer can break out at any time without paying for the rest of the tree."
+  section: "6-generator-traversals"
+  sectionTitle: "Traversals as generators"
+
+- id: q24
+  type: refactor
+  prompt: "`postorder_recursive` is the classic recursive postorder, but the team wants to run it on trees deeper than Python's default recursion limit allows. Refactor it into an iterative `postorder` that produces the same output without recursion. Use the two-stack reversal trick or a visited-flag pair — whichever you prefer."
+  starter: |
+    class TreeNode:
+        def __init__(self, value, left=None, right=None):
+            self.value = value
+            self.left = left
+            self.right = right
+
+    def postorder_recursive(node):
+        if node is None:
+            return
+        yield from postorder_recursive(node.left)
+        yield from postorder_recursive(node.right)
+        yield node.value
+
+    def postorder(root):
+        # Rewrite iteratively so deep (skewed) trees don't blow the stack.
+        return postorder_recursive(root)
+  tests: |
+    def _balanced_tree():
+        return TreeNode(1,
+            TreeNode(2, TreeNode(4), TreeNode(5)),
+            TreeNode(3, None, TreeNode(6)))
+    def _skewed_tree(n):
+        # Left-skewed chain of n nodes: 1 -> left=2 -> left=3 -> ... -> n
+        root = TreeNode(n)
+        for v in range(n - 1, 0, -1):
+            root = TreeNode(v, root, None)
+        return root
+    def test_postorder_balanced():
+        # postorder of the small balanced tree
+        assert list(postorder(_balanced_tree())) == [4, 5, 2, 6, 3, 1]
+    def test_postorder_empty():
+        assert list(postorder(None)) == []
+    def test_postorder_single():
+        assert list(postorder(TreeNode(42))) == [42]
+    def test_postorder_deep_skewed():
+        # 2000 nodes skewed left — would blow past default recursion limit
+        # if the function were recursive. Postorder of a left-skewed
+        # chain visits the deepest node first, then works back to root.
+        n = 2000
+        expected = list(range(n, 0, -1))
+        assert list(postorder(_skewed_tree(n))) == expected
+  explanation: "Two reasonable rewrites. Two-stack/reverse: push root, loop popping and appending value to `out`, push left then right so right pops first (root-right-left order), finally `yield from reversed(out)`. Visited-flag: stack of `(node, visited)` tuples; first visit pushes `(node, True)` and both children (right first, then left, so left is popped first on the way down); second visit yields the value. Either is O(n) time and stays within a fixed Python stack depth, handling the 2000-deep left-skewed tree with no trouble. The recursive original would hit `RecursionError` at ~1000 nodes."
+  section: "5-recursive-vs-iterative"
+  sectionTitle: "Recursive vs iterative"
+
+- id: q25
+  type: short-answer
+  question: "Your team has a tree that may be arbitrarily deep — the shape is built from user-supplied input. A colleague has written all four traversals (preorder, inorder, postorder, BFS) as recursive generators. They ran into a `RecursionError` in production. Which traversals are at risk, which are not, and what's the fix that preserves as much of the recursive clarity as possible?"
+  reference: "The three depth-first traversals — preorder, inorder, postorder — are all at risk because recursion depth tracks tree depth, and an adversarially deep tree (a skewed chain of 1000+ nodes, for example) will exceed Python's default 1000-frame limit and raise `RecursionError`. BFS is *not* at risk for the same reason: even the recursive form of BFS must use an explicit queue (the call stack is inherently depth-first, not breadth-first), so the typical BFS implementation is already iterative and has no meaningful recursion depth. The fix with least loss of clarity is to rewrite each DFS traversal with an explicit stack: iterative preorder is a clean translation, iterative inorder needs the walk-left/pop-and-go-right pattern, iterative postorder needs either the two-stack reversal trick or a visited-flag pair on the stack. A less-good alternative is `sys.setrecursionlimit(N)` to push the limit up, but that's a sharp tool: set it too high and you trade `RecursionError` for a segfault if a true infinite recursion slips through. Raise the limit only when you've measured the depth and it's bounded; reach for iterative conversion when the depth really is unbounded."
+  explanation: "Key points the answer should hit: (1) only the three DFS traversals are at risk — BFS is already iterative in practice; (2) the depth bound matters (skewed trees are the real threat, balanced trees of any reasonable n are fine — a balanced tree of a million nodes is depth 20); (3) the canonical fix is an explicit stack/deque per traversal; (4) `sys.setrecursionlimit` is a valid knob but risks segfaulting the interpreter if recursion is actually unbounded, so it's a workaround, not a solution. A weak answer would apply the `sys.setrecursionlimit` bandaid without flagging its tradeoff, or would claim BFS has the same problem."
+  section: "5-recursive-vs-iterative"
+  sectionTitle: "Recursive vs iterative"

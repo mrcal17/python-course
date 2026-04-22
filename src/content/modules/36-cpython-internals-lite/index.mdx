@@ -1,0 +1,15 @@
+---
+kind: module
+title: "CPython Internals Lite"
+order: 36
+---
+
+You do not need to read the CPython source to write good Python. The interpreter is a big C codebase, much of it is decades old, most of it is irrelevant to anything you will ever touch, and the parts that are relevant change between releases. If your plan is "learn CPython internals so I write faster code," you will get a much better return from profiling the code you already have and fixing what the profiler flags.
+
+But there is a middle ground between "ignore the runtime" and "read `ceval.c`," and that middle ground is worth maybe thirty minutes of your time. A surprising fraction of the things that feel weird about Python — why `sys.getsizeof(1)` is 28 instead of 4, why `a is b` sometimes says `True` for two distinct `5`s and sometimes `False` for two distinct `257`s, why deleting the last reference to an object triggers `__del__` immediately instead of "eventually," why a list of a million ints is slower to sum than a NumPy array of a million ints even though Python supposedly has a fast `sum`, why `global x` is measurably slower than `x` inside a function — all of these collapse into a clean explanation once you've seen the shape of the runtime. Not the source. The shape.
+
+That is what this module is for. We'll take a short tour of four things: **bytecode** (what your Python source actually becomes and how the VM executes it), the **object model** (how every Python value is laid out in memory and why that layout has the overhead it does), **reference counting plus the cyclic garbage collector** (how memory gets freed, why `__del__` is load-bearing and dangerous, why circular references used to leak and now don't), and **some of the reasons 3.11 and 3.12 got faster** (the specializing adaptive interpreter, and the groundwork for removing the GIL that you may have read hype about). None of this changes what your code does. What changes is that you stop being surprised by it.
+
+The capstone is a toy bytecode interpreter — a `StackMachine` with about a dozen opcodes, a value stack, a list of local slots, and a `run()` loop that dispatches on the opcode name. It mirrors the shape of CPython's VM at a fraction of the scale, and it is small enough to hold in your head all at once. Once you have written your own VM, CPython's stops feeling like magic and starts feeling like "the same thing I wrote, plus a hundred more opcodes and thirty years of optimizations."
+
+Use the table of contents below to work through each section.

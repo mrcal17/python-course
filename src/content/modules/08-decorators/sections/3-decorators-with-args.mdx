@@ -1,0 +1,82 @@
+---
+kind: section
+title: "Decorators with arguments"
+order: 3
+moduleSlug: "08-decorators"
+---
+
+A plain decorator takes one argument: the function being decorated. What if you want to configure the decorator — say, a retry decorator that you can tune with a max-attempts number?
+
+```python
+@retry(3)
+def fetch():
+    ...
+```
+
+`retry(3)` is not a decorator. It's an *expression that evaluates to* a decorator. The `@` evaluates what follows it and then calls the result with the function. So `@retry(3)` desugars to:
+
+```python
+fetch = retry(3)(fetch)
+```
+
+Two calls. `retry(3)` returns a decorator; that decorator is then called with `fetch`. To support this you need three nested layers:
+
+```python
+import functools, time
+
+def retry(max_attempts):                         # outer: takes args
+    def decorator(func):                         # middle: takes the function
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):            # inner: wraps the call
+            last_exc = None
+            for _ in range(max_attempts):
+                try:
+                    return func(*args, **kwargs)
+                except Exception as e:
+                    last_exc = e
+            raise last_exc
+        return wrapper
+    return decorator
+```
+
+Read it from the inside out. `wrapper` is the new function that replaces the original; it runs the retry loop. `decorator` is the thing `@` expects — a function-to-function transform. `retry` is the factory: you call it with configuration (`3`) and it closes over that configuration in the decorator it returns.
+
+Each layer has a clear job:
+
+| Layer | Signature | Role |
+|---|---|---|
+| `retry(max_attempts)` | takes user config | returns a decorator |
+| `decorator(func)` | takes the function | returns a wrapper |
+| `wrapper(*args, **kwargs)` | takes the call args | actually runs each time |
+
+The closures chain so that `wrapper` can see both `func` (from `decorator`'s scope) and `max_attempts` (from `retry`'s scope). Nothing exotic is happening — it's just function scoping — but three deep is one level more than most people are fluent with.
+
+The big gotcha: **a three-layer decorator is not also usable without parentheses.** These are different:
+
+```python
+@retry(3)       # retry(3)(fetch) — works
+def fetch(): ...
+
+@retry          # retry(fetch) — blows up
+def fetch(): ...
+```
+
+When you write `@retry` without parentheses, Python calls `retry(fetch)`. But `retry` expects `max_attempts`, not a function, and even if it didn't crash on the wrong type, the `decorator` it returns never sees `fetch`. A parameter-less decorator and a parameterized decorator have different *shapes*, and you have to pick one.
+
+If you want both — `@retry` as shorthand for `@retry(max_attempts=3)`, and `@retry(5)` to configure — you detect which case you're in:
+
+```python
+def retry(func=None, *, max_attempts=3):
+    if func is None:
+        # called as @retry(...) — return the real decorator
+        return functools.partial(retry, max_attempts=max_attempts)
+    # called as @retry — func is the function
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        ...
+    return wrapper
+```
+
+This dual-mode pattern is powerful but cognitively expensive; most library authors just require the parentheses (`@retry()` even with no args) for consistency.
+
+> **Note:** A common bug-chase session: "Why is my decorator not working?" Check whether the thing after `@` is supposed to be called. `@retry` applies `retry` as a decorator; `@retry()` calls `retry` first, then applies the result as a decorator. If the decorator was written to take arguments, the second form is required. The error messages are usually unhelpful — `TypeError: 'NoneType' object is not callable` or similar — so keep the three-layer shape in mind when debugging.

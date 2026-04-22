@@ -1,0 +1,132 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const all = await getCollection('modules');
+
+const moduleEntries = all
+  .filter((e) => e.data.kind === 'module')
+  .sort((a, b) => a.data.order - b.data.order);
+
+const modules = moduleEntries.map((m) => {
+  const moduleSlug = m.id.split('/')[0];
+  const sections = all
+    .filter((e) => e.data.kind === 'section' && e.data.moduleSlug === moduleSlug)
+    .sort((a, b) => a.data.order - b.data.order)
+    .map((s) => ({
+      slug: s.id.split('/').pop()!.replace(/\.mdx$/, ''),
+      title: s.data.title,
+      order: s.data.order,
+    }));
+  return {
+    slug: moduleSlug,
+    title: m.data.title,
+    order: m.data.order,
+    sections,
+  };
+});
+---
+<BaseLayout>
+  <h1 class="text-3xl font-bold mb-6">Modules</h1>
+  {modules.length === 0 ? (
+    <p class="text-neutral-400">No modules yet</p>
+  ) : (
+    <ul class="space-y-2">
+      {modules.map((m) => (
+        <li class="border border-neutral-800 rounded-lg overflow-hidden bg-neutral-950">
+          <details>
+            <summary class="cursor-pointer select-none px-4 py-3 hover:bg-neutral-900 flex items-center gap-3 list-none">
+              <span class="text-neutral-600 text-xs transition-transform duration-150" aria-hidden="true">▸</span>
+              <span
+                class="inline-block w-5 text-base leading-none"
+                data-module-complete={m.slug}
+                data-sections={m.sections.map((s) => s.slug).join(',')}
+              ></span>
+              <span class="text-neutral-500 text-sm font-mono">{String(m.order).padStart(2, '0')}</span>
+              <a href={`/modules/${m.slug}`} class="text-neutral-100 hover:underline">{m.title}</a>
+            </summary>
+            <ul class="border-t border-neutral-800 px-4 py-2 space-y-1">
+              {m.sections.map((s) => (
+                <li class="flex items-center gap-3 pl-8 py-1">
+                  <span
+                    class="inline-block w-5 text-sm leading-none"
+                    data-section-complete={`${m.slug}:${s.slug}`}
+                  ></span>
+                  <span class="text-neutral-600 text-xs font-mono">§{s.order}</span>
+                  <a
+                    href={`/modules/${m.slug}/${s.slug}`}
+                    class="text-neutral-300 hover:text-neutral-100 text-sm"
+                  >
+                    {s.title}
+                  </a>
+                </li>
+              ))}
+              <li class="flex items-center gap-3 pl-8 py-1 mt-1 pt-2 border-t border-neutral-900">
+                <span class="inline-block w-5 text-sm leading-none" data-quiz-complete={m.slug}></span>
+                <span class="text-neutral-600 text-xs font-mono">Q</span>
+                <a
+                  href={`/modules/${m.slug}/quiz`}
+                  class="text-neutral-300 hover:text-neutral-100 text-sm"
+                >
+                  Module quiz
+                </a>
+              </li>
+            </ul>
+          </details>
+        </li>
+      ))}
+    </ul>
+  )}
+
+  <style>
+    summary::-webkit-details-marker { display: none; }
+    details[open] > summary span[aria-hidden="true"] { transform: rotate(90deg); }
+  </style>
+
+  <script is:inline>
+    (function () {
+      var PREFIX = 'python-course:progress:';
+      function getProgress(moduleId) {
+        try {
+          var raw = localStorage.getItem(PREFIX + moduleId);
+          if (!raw) return null;
+          return JSON.parse(raw);
+        } catch (e) {
+          return null;
+        }
+      }
+      function has(arr, id) {
+        return Array.isArray(arr) && arr.indexOf(id) !== -1;
+      }
+      function paint() {
+        document.querySelectorAll('[data-section-complete]').forEach(function (el) {
+          var parts = el.getAttribute('data-section-complete').split(':');
+          var p = getProgress(parts[0]);
+          el.textContent = p && has(p.sections, parts[1]) ? '✅' : '';
+        });
+        document.querySelectorAll('[data-quiz-complete]').forEach(function (el) {
+          var p = getProgress(el.getAttribute('data-quiz-complete'));
+          el.textContent = p && p.complete ? '✅' : '';
+        });
+        document.querySelectorAll('[data-module-complete]').forEach(function (el) {
+          var moduleId = el.getAttribute('data-module-complete');
+          var sectionIds = (el.getAttribute('data-sections') || '').split(',').filter(Boolean);
+          var p = getProgress(moduleId);
+          if (!p) { el.textContent = ''; return; }
+          var allSectionsRead = sectionIds.every(function (sid) { return has(p.sections, sid); });
+          var quizDone = p.complete === true;
+          el.textContent = allSectionsRead && quizDone ? '✅' : '';
+        });
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', paint);
+      } else {
+        paint();
+      }
+      window.addEventListener('pageshow', paint);
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden) paint();
+      });
+    })();
+  </script>
+</BaseLayout>

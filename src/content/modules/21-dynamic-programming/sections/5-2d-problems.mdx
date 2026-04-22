@@ -1,0 +1,73 @@
+---
+kind: section
+title: "Classic 2D DP"
+order: 5
+moduleSlug: "21-dynamic-programming"
+---
+
+A 2D DP indexes its table by two parameters. The classic cases are problems comparing or aligning two sequences (LCS, edit distance) or traversing a grid (number of paths, minimum-cost paths). The general recurrence pattern shows up everywhere once you see it.
+
+### Longest common subsequence
+
+Given two strings, find the length of the longest sequence that appears in both (as a subsequence, not a substring — the characters must appear in order, but not necessarily adjacent). `LCS("ABCBDAB", "BDCAB") == "BCAB"` or `"BDAB"`, length 4.
+
+The recurrence on prefix lengths: let `dp[i][j]` be the LCS length of `s1[:i]` and `s2[:j]`.
+
+- If `i == 0` or `j == 0`: `dp[i][j] = 0` (one prefix is empty).
+- If `s1[i-1] == s2[j-1]`: `dp[i][j] = dp[i-1][j-1] + 1` (match the last characters, recurse on the shorter prefixes).
+- Otherwise: `dp[i][j] = max(dp[i-1][j], dp[i][j-1])` (drop the last character of one or the other, take the better).
+
+```python
+def lcs_length(s1: str, s2: str) -> int:
+    n, m = len(s1), len(s2)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if s1[i - 1] == s2[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1] + 1
+            else:
+                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1])
+    return dp[n][m]
+```
+
+To reconstruct the actual subsequence (not just its length), walk the table backward from `dp[n][m]`: at each cell, the move that produced the current value tells you whether to emit a character or skip one. Store parent pointers or re-derive them from the values as you backtrack. We'll do this explicitly in the capstone.
+
+Time and space are both `O(n × m)`.
+
+### Edit distance (Levenshtein)
+
+How many single-character insertions, deletions, or substitutions transform `s1` into `s2`? `edit_distance("kitten", "sitting") == 3`: substitute `k` for `s`, substitute `e` for `i`, insert `g` at the end.
+
+The recurrence on prefix lengths, again with `dp[i][j]` the distance from `s1[:i]` to `s2[:j]`:
+
+- If `i == 0`: `dp[0][j] = j` (insert `j` characters).
+- If `j == 0`: `dp[i][0] = i` (delete `i` characters).
+- If `s1[i-1] == s2[j-1]`: `dp[i][j] = dp[i-1][j-1]` (free — no edit needed).
+- Otherwise: `dp[i][j] = 1 + min(dp[i-1][j], dp[i][j-1], dp[i-1][j-1])` — the three options correspond to delete, insert, substitute.
+
+```python
+def edit_distance(s1: str, s2: str) -> int:
+    n, m = len(s1), len(s2)
+    dp = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(n + 1):
+        dp[i][0] = i
+    for j in range(m + 1):
+        dp[0][j] = j
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if s1[i - 1] == s2[j - 1]:
+                dp[i][j] = dp[i - 1][j - 1]
+            else:
+                dp[i][j] = 1 + min(dp[i - 1][j], dp[i][j - 1], dp[i - 1][j - 1])
+    return dp[n][m]
+```
+
+Levenshtein distance underpins autocorrect, DNA alignment, `diff` tools, and fuzzy search. It's the same shape as LCS — both walk prefixes of two strings — which is why the code looks almost identical.
+
+### Grid paths
+
+How many ways to walk from the top-left of an `n × m` grid to the bottom-right, moving only right or down? The recurrence is the cleanest in all of DP: `dp[i][j] = dp[i-1][j] + dp[i][j-1]`, with `dp[0][j] = dp[i][0] = 1` (one way to walk along an edge). Obstacles or weights add complications but not conceptual depth.
+
+### The 2D pattern
+
+Every 2D DP above fills a table where `dp[i][j]` depends on a small neighborhood of earlier entries — typically `dp[i-1][j]`, `dp[i][j-1]`, and `dp[i-1][j-1]`. Once you see that pattern, the iteration order is forced: row-major, left-to-right, top-to-bottom. And it tells you the memory trick: at any moment, only the current row and the row above are live.

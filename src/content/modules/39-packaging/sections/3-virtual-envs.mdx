@@ -1,0 +1,61 @@
+---
+kind: section
+title: "Virtual environments"
+order: 3
+moduleSlug: "39-packaging"
+---
+
+A virtual environment is a per-project Python installation that owns its own `site-packages` directory, its own installed packages, and its own `python` and `pip` executables. The whole point is isolation: Project A can depend on `requests>=2.30` while Project B is pinned to `requests==2.25`, and neither project's dependencies contaminate the other. They also keep your system Python clean — installing packages globally with `sudo pip install` was a common mistake that could break the system package manager.
+
+The standard library ships `venv`, and it is what you should use. Create one from your project directory:
+
+```bash
+python -m venv .venv
+```
+
+This creates a `.venv/` directory containing a bare Python installation — a symlink or copy of the interpreter, a `lib/pythonX.Y/site-packages/` directory for your project's dependencies, and a `bin/` (or `Scripts/` on Windows) containing `python`, `pip`, and an `activate` script.
+
+You then "activate" the environment:
+
+```bash
+source .venv/bin/activate          # macOS/Linux
+.venv\Scripts\activate             # Windows PowerShell
+```
+
+Activation is a shell script that prepends the venv's `bin/` to your `PATH` and adjusts your prompt. Nothing more magical than that. After activation, `python` and `pip` resolve to the venv's copies, and any `pip install` drops packages into the venv's `site-packages`. The interpreter, when launched, sees that its own executable lives inside `.venv/` and sets `sys.prefix` accordingly — which means `sys.path` picks up the venv's `site-packages` instead of the system one.
+
+```bash
+$ source .venv/bin/activate
+(.venv) $ which python
+/home/me/myproj/.venv/bin/python
+(.venv) $ python -c "import sys; print(sys.prefix)"
+/home/me/myproj/.venv
+(.venv) $ pip install requests
+(.venv) $ python -c "import requests; print(requests.__file__)"
+/home/me/myproj/.venv/lib/python3.12/site-packages/requests/__init__.py
+```
+
+To leave the environment: `deactivate`. That restores your original `PATH` and prompt.
+
+> **Note:** You can also invoke a venv's Python without activation: `.venv/bin/python script.py` runs with the venv's interpreter and its `site-packages`. Activation is a shell convenience, not a requirement. Tools like `uv` (next section) lean into this — `uv run script.py` uses the project's venv without asking you to activate.
+
+**Editable installs.** When you're actively developing a package, you don't want to re-install it after every edit. The solution is an editable install:
+
+```bash
+pip install -e .
+```
+
+The `-e` flag says "install, but link to the source tree instead of copying." Installers implement this by placing a small pointer file (`__editable__.<pkg>.pth` or similar) in `site-packages` that tells Python to import the package straight from your working directory. Edit `src/mytool/cli.py`, and the next `import mytool.cli` picks up your change with no reinstall needed. The dot (`.`) is the path to your project — `pip` reads `pyproject.toml` from there and installs the package the manifest describes, in editable mode.
+
+Editable installs are the workflow for local development: `pip install -e .` once, then iterate. Entry points still work — your CLI command gets written into `.venv/bin/` just like a normal install, but it imports live source, so editing `cli.py` immediately affects the command's behavior.
+
+> **Warning:** You should **not** commit the `.venv/` directory to git. It's platform-specific (links to the system Python binary), rebuildable in seconds, and can easily be hundreds of megabytes. The standard `.gitignore` for a Python project includes `.venv/` (or `venv/`). You *do* commit `pyproject.toml` and, for applications, a lockfile — those two together let anyone recreate your environment exactly.
+
+<details>
+<summary>Click to expand: what about conda/anaconda?</summary>
+
+`conda` is a separate, package-manager-and-environment-manager that predates much of the modern Python packaging ecosystem. It's popular in scientific/ML circles because it handles non-Python dependencies well (compiled C libraries, CUDA toolkits, etc.). Conda environments serve the same isolation purpose as venvs, but they're managed by `conda` rather than `venv`, and conda packages are a different format from wheels.
+
+You can mix them — install most things with conda, some with pip — but it gets messy. For code where all your dependencies are on PyPI (the common case), plain `venv` + `pip`/`uv` is simpler and standard. Reach for conda when you're building a scientific stack that pulls in non-Python binaries that PyPI doesn't distribute cleanly.
+
+</details>

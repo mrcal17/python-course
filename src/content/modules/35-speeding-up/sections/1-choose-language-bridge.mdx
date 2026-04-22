@@ -1,0 +1,27 @@
+---
+kind: section
+title: "When Python isn't enough"
+order: 1
+moduleSlug: "35-speeding-up"
+---
+
+Before reaching for a language bridge, make sure pure Python is actually the problem. The usual story goes like this: your program is slow, your gut says "Python is slow," and you start looking at Cython tutorials. Then you run a profiler and discover the bottleneck is a `requests.get` waiting on the network, or a loop that sorts a list of a million items inside another loop that didn't have to exist. The language wasn't the problem. Rewriting the loop in C would not have helped.
+
+So the checklist is: profile first, and read what the profiler actually says. If 95% of your wall clock is in `urllib3.response.read`, a JIT will not save you. If it's in `json.loads` on a 200MB document, use `orjson` and move on. The question "do I need a language bridge?" only becomes meaningful once the profiler is pointing at a lump of pure-Python compute that no stdlib trick, no algorithmic fix, and no library swap can dissolve.
+
+Second, try the cheap fixes. In rough order:
+
+- **Vectorize.** If you're looping over a list of numbers and doing arithmetic, rewrite with NumPy. A tight `for x in xs: total += x * x` loop is often 50x faster as `np.sum(xs ** 2)`, because NumPy does the whole thing in a C loop with no Python overhead per element. This alone eliminates most reasons to reach for numba or Cython. If NumPy gets you to fast-enough, you are done.
+- **Pre-compute.** If the hot loop is re-deriving the same value on every iteration, compute it once outside the loop. `for word in words: if word in set(banned):` is calling `set(banned)` on every iteration; hoist it.
+- **Use the right data structure.** Membership in a list is O(n); in a set or dict, O(1). A `for` loop that does `if x in some_list` repeatedly is quadratic by accident. Module 4 covered this at length; the profiler will show it as a suspicious amount of time inside `list.__contains__`.
+- **Try an LRU cache.** If the hot function is pure and called with repeated arguments, `functools.lru_cache` turns O(n) calls into O(unique inputs).
+
+Only once those are genuinely exhausted does the language bridge question become real. The symptoms that say "yes, you actually need one":
+
+- The profiler points at one function, and inside that function the hot code is a tight numeric loop that cannot reasonably be vectorized (e.g., the iteration has data dependencies, like a stencil update where step `n+1` depends on step `n`).
+- The per-element Python overhead dominates. You're looping over a million or ten million items, and most of the time is in CPython's bytecode dispatch and integer boxing, not in any single expensive operation.
+- Or you've done every algorithmic fix and still need another 10x.
+
+If that's you, the next three sections describe the three tools, and the final section is the decision flow.
+
+> **Note:** "Per-element Python overhead" is the specific thing all three tools eliminate. A CPython bytecode step to add two ints takes ~50ns; the same add in compiled native code takes under a nanosecond. Multiply by a few million iterations and the difference is visible to the human.

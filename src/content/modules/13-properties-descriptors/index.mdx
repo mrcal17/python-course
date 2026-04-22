@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Properties and Descriptors"
+order: 13
+---
+
+In most object-oriented languages, the first thing a beginner is told is "don't expose fields — write getters and setters, so you can change the implementation later without breaking callers." Python flips this advice on its head. You *do* just expose the attribute. `point.x = 3` is the idiomatic way to set `x`. If you later decide you need validation or a computed value, you replace the bare attribute with a `@property` and no caller has to change — `point.x = 3` still works, except now it runs your code. The whole getter/setter ritual that dominates Java or C# is collapsed into one decorator, and it only appears when you actually need it.
+
+That's the surface. Underneath `@property` is a more general mechanism called the **descriptor protocol** — three dunders (`__get__`, `__set__`, `__delete__`) that intercept attribute access on instances of a class. A property is just a particular descriptor the standard library provides. But so are `@classmethod`, `@staticmethod`, and — most surprising of all — ordinary functions. When you write `instance.method`, Python is calling `function.__get__(instance, type)` behind the scenes, which is what produces a bound method. Method binding, which feels like a language primitive, is just the descriptor protocol in action. Understand descriptors and a lot of Python's "magic" stops being magic.
+
+This module moves from the concrete to the foundational. We start with `@property` — the 90% case — and the philosophy of not reaching for getters and setters until you need them. Then we step down a level to the descriptor protocol itself: how attribute lookup really works, the difference between data and non-data descriptors, and why that difference controls which takes precedence over an instance's `__dict__`. We write our own descriptors, first a simple one, then a reusable `TypedAttribute` that validates assignments. `__set_name__` (added in 3.6) makes this ergonomic: your descriptor learns its own attribute name at class-creation time and knows exactly where to stash per-instance state.
+
+With the protocol in hand, we revisit methods, `@classmethod`, and `@staticmethod` and see that they're all descriptors. The section will probably feel like a small revelation — the "default" thing functions do when you access them on an instance is *already* descriptor behavior. We close with the pitfalls: shared class-level state when you naively store values on the descriptor itself, validation loops in `__init__`, and the subtle interaction with `__slots__`. Get these wrong once and the bug is memorable; get them right and your descriptors become one of the most powerful factoring tools in the language.
+
+Use the table of contents below to work through each section.

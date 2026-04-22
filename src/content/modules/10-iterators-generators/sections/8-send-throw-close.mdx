@@ -1,0 +1,81 @@
+---
+kind: section
+title: "Advanced: send, throw, close"
+order: 8
+moduleSlug: "10-iterators-generators"
+---
+
+Generators have three less-famous methods alongside `__next__`: `send`, `throw`, and `close`. Together they turn a generator from a one-way value producer into a **bidirectional** coroutine — the caller can push values and exceptions *in* as well as pull values out. Understanding this is historically important: it was the foundation of asynchronous Python before `async`/`await` existed. In new code you will almost never need it.
+
+**`send(value)` — resume the generator, treating `value` as the result of the paused `yield`.**
+
+This is the critical trick. Inside a generator, `yield` is an *expression*, and the caller can specify what that expression evaluates to on resumption:
+
+```python
+def echo():
+    received = yield "ready"     # yield is an expression
+    while True:
+        received = yield f"got {received!r}"
+
+>>> g = echo()
+>>> next(g)                      # start it; get the first yield
+'ready'
+>>> g.send("hello")              # "hello" becomes the value of the yield
+"got 'hello'"
+>>> g.send(42)
+'got 42'
+```
+
+The first `next(g)` is mandatory — a freshly created generator is paused *before* its first line, so there's no live `yield` to receive a sent value. Once you're past the first yield, every `send(v)` resumes execution with the yield expression evaluating to `v`, runs until the next yield, and returns whatever that yield produces.
+
+A plain `next(g)` is equivalent to `g.send(None)`.
+
+**`throw(exc)` — resume the generator by raising `exc` at the paused `yield` instead of returning from it.**
+
+```python
+def consumer():
+    try:
+        while True:
+            item = yield
+            print("got", item)
+    except StopProcessing:
+        print("shutting down")
+
+>>> g = consumer(); next(g)
+>>> g.send("a")
+got a
+>>> g.throw(StopProcessing)
+shutting down
+StopIteration
+```
+
+`throw` lets the caller signal error conditions into the generator's frame, where they can be caught, cleaned up, or re-raised. This is how coroutine frameworks used to propagate cancellation and errors up through delegated `yield from` chains.
+
+**`close()` — resume the generator by raising `GeneratorExit` at the paused `yield`.**
+
+`close()` is the polite "stop, clean up." `GeneratorExit` is a special exception that the generator is expected to let propagate (or catch briefly to do cleanup, then re-raise). Python calls `close()` automatically when a generator is garbage-collected, so `try/finally` cleanup in a generator body runs eventually:
+
+```python
+def with_cleanup():
+    try:
+        yield 1
+        yield 2
+    finally:
+        print("cleaned up")
+
+>>> g = with_cleanup()
+>>> next(g)
+1
+>>> g.close()
+cleaned up
+```
+
+Note that if you catch `GeneratorExit` and don't re-raise it — instead trying to `yield` again — Python raises `RuntimeError: generator ignored GeneratorExit`. `close` means close.
+
+**When you might actually need these.**
+
+Pre-`async`/`await` coroutine libraries (early `asyncio`, `Twisted`'s `inlineCallbacks`, David Beazley's tutorial-famous scheduler) drove generators with `send`, raised timeouts through them with `throw`, and cancelled them with `close`. That world is now largely gone: modern asynchronous Python is written with `async def` / `await` / `await something`, which under the hood uses the same machinery but exposes a much cleaner grammar. If you're writing new code, reach for `async`/`await`, not `send`/`throw`.
+
+Legitimate uses for bidirectional generators still crop up occasionally — custom state machines, protocol parsers that need to be driven by an outer loop, DSLs where values flow both ways — but they're niche. If you find yourself reaching for `send` in ordinary application code, pause and ask whether a class with explicit `step(input)` and `finish()` methods would be clearer. It usually is.
+
+> **Note:** PEP 342 introduced `send`/`throw`/`close` in 2005; PEP 380 added `yield from` in 2009; PEP 492 introduced `async`/`await` in 2015. The lineage matters because it explains why Python has two parallel iteration-ish systems: `for`/`yield` for pull-based iteration, and `async for`/`async def` for push-friendly coroutines. You learned the first in this module. The second is its own module.

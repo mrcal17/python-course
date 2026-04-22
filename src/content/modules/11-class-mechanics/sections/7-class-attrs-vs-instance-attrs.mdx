@@ -1,0 +1,96 @@
+---
+kind: section
+title: "Class attributes vs instance attributes"
+order: 7
+moduleSlug: "11-class-mechanics"
+---
+
+Every Python programmer writes this bug exactly once:
+
+```python
+class Student:
+    grades = []  # class attribute — SHARED across all instances
+
+    def __init__(self, name):
+        self.name = name
+
+    def add_grade(self, g):
+        self.grades.append(g)
+```
+
+```python
+>>> a = Student("Alice")
+>>> b = Student("Bob")
+>>> a.add_grade(90)
+>>> b.grades
+[90]
+```
+
+Bob's grades list contains Alice's grade. That's because `grades = []` in the class body is a **class attribute**: one list, stored on the class, shared by every instance that doesn't shadow it. When `a.add_grade(90)` runs `self.grades.append(90)`, it looks up `grades` on `a`, doesn't find an instance attribute, finds it on the class, and mutates the single shared list.
+
+The fix is to make `grades` an **instance attribute** — set inside `__init__`:
+
+```python
+class Student:
+    def __init__(self, name):
+        self.name = name
+        self.grades = []  # fresh list per instance
+```
+
+Now each `Student()` call creates its own `grades` list. No sharing, no bug.
+
+**Why the trap exists.** Class-level assignment like `grades = []` *looks* like a type declaration or a default value. In C++, Java, or TypeScript, `List<int> grades = new List<>()` inside a class body means "each instance gets its own." In Python, it means "the class owns this one object; instances read it unless they shadow it." The class body runs once, at class-definition time — the `[]` is constructed once, attached to the class, and that's it.
+
+**The rule.** Mutable default values belong in `__init__`. Immutable ones can safely sit at class level, because no instance can mutate them:
+
+```python
+class Config:
+    version = "1.0"         # fine — immutable string, shared is OK
+    MAX_RETRIES = 3         # fine — immutable int
+    DEFAULTS = {}           # DANGER — mutable, instances can mutate it
+```
+
+This is the same trap as the classic "mutable default argument" bug for functions:
+
+```python
+def append_to(item, target=[]):  # target is shared across calls
+    target.append(item)
+    return target
+```
+
+Same root cause (default values evaluated once at definition time), same fix (use `None` as the sentinel and build the real default inside the function).
+
+**When class attributes are the right answer.** They're useful for:
+
+- **Constants.** `MAX_RETRIES = 3`, `DEFAULT_TIMEOUT = 30`. Shared is fine because they're immutable and *meant* to be shared.
+- **Class-level defaults that instances override.** `log_level = "INFO"` at class level, with instances that set `self.log_level` when they want a different value. Reading `obj.log_level` gives the instance override or falls through to the class default. This is a tidy pattern for "most instances use the default, a few override."
+- **Shared mutable caches, with care.** A `@classmethod`-managed class-level dict can be a legitimate shared cache — but you should be deliberate about it, not fall into it by accident. The capstone's `_instances` dict is exactly this: a class-level shared mapping that's *meant* to be shared across all calls.
+- **Dispatch tables, registries, configuration.** Anything where the class is the natural owner of the data.
+
+**The diagnostic.** When a test unexpectedly fails the second time you run it, or when two "fresh" instances seem to know about each other's state, check for a mutable class attribute. That's almost always what it is.
+
+> **Note:** `obj.attr = value` **always** creates or sets an instance attribute, even if a class attribute of the same name exists. It does not "update the class attribute" — it shadows it for that one instance. The class attribute is unchanged, and any other instance that hasn't done its own assignment still sees the class attribute.
+
+<details>
+<summary>Click to expand: shadowing and `del`</summary>
+
+Because `obj.attr = value` creates a new instance attribute that shadows the class attribute, `del obj.attr` removes that instance attribute and re-exposes the class attribute underneath:
+
+```python
+class C:
+    x = "class"
+
+>>> c = C()
+>>> c.x
+'class'
+>>> c.x = "instance"
+>>> c.x
+'instance'
+>>> del c.x
+>>> c.x
+'class'
+```
+
+This is occasionally useful for "reset this instance to the class default," though in practice you rarely want to rely on it.
+
+</details>

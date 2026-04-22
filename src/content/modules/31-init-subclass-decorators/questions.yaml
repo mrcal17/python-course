@@ -1,0 +1,552 @@
+- id: q01
+  type: mcq
+  question: "What is a class decorator?"
+  choices:
+    - "A decorator that can only be applied to methods inside a class body."
+    - "A function that takes a class and returns a class (often the same class, mutated)."
+    - "A special dunder method Python calls when a class is defined."
+    - "Python syntax for declaring a metaclass inline."
+  answer: 1
+  explanation: "A class decorator is just a function whose argument is a class and whose return value is a class. `@dataclass` is the canonical example — it receives the class after its body executes, synthesizes methods onto it, and returns it. No metaclass, no special syntax — ordinary function composition applied to classes."
+  section: "1-class-decorators-recap"
+  sectionTitle: "Class decorators recap"
+
+- id: q02
+  type: mcq
+  question: "When does `__init_subclass__` fire?"
+  choices:
+    - "Every time an instance of the class is created."
+    - "Once, when the class that defines it is first imported."
+    - "Every time a subclass of the class is defined; it receives the new subclass as `cls`."
+    - "Only when explicitly invoked via `super().__init_subclass__()`."
+  answer: 2
+  explanation: "`__init_subclass__` runs at class-creation time for every subclass of the class that defines it. The `cls` argument is the freshly created subclass. It does NOT fire on the defining class itself, and it is NOT called per instance — only per subclass declaration."
+  section: "2-init-subclass"
+  sectionTitle: "__init_subclass__ (PEP 487)"
+
+- id: q03
+  type: mcq
+  question: "A class decorator is applied to `Base`. Which of these runs the decorator's logic on a subclass `Child(Base)`?"
+  choices:
+    - "Python automatically re-applies the decorator to every subclass."
+    - "Nothing — a class decorator only runs on the class it was applied to, not on subclasses. To customize subclasses, use `__init_subclass__` instead."
+    - "Only if the decorator stored a reference in `__init_subclass__` internally."
+    - "Subclassing triggers the decorator via `__subclasshook__`."
+  answer: 1
+  explanation: "Class decorators run once, on the class they decorate. They do not propagate to subclasses. This is precisely the limitation `__init_subclass__` was introduced to solve — the base-class hook runs on every subclass automatically."
+  section: "1-class-decorators-recap"
+  sectionTitle: "Class decorators recap"
+
+- id: q04
+  type: mcq
+  question: "What does `__set_name__(self, owner, name)` give a descriptor?"
+  choices:
+    - "The ability to block attribute writes entirely."
+    - "Access to the owning class and the attribute name the descriptor is stored under, set at class-creation time."
+    - "A callback invoked every time the attribute is read."
+    - "A link to the descriptor's `__init__` arguments."
+  answer: 1
+  explanation: "`__set_name__` is called by Python at class creation for every attribute in the class body whose type defines it. The descriptor learns which class it's on (`owner`) and under what attribute name (`name`) — exactly what it needs for clear error messages and private-storage key naming, without the user having to write `x = Field('x')`."
+  section: "3-set-name"
+  sectionTitle: "__set_name__ (PEP 487)"
+
+- id: q05
+  type: mcq
+  question: "Given `class Handler(Base, handles='email', register=True):`, how do `handles` and `register` reach `__init_subclass__`?"
+  choices:
+    - "They don't — that syntax is a `SyntaxError`."
+    - "They are interpreted as base classes."
+    - "Python collects them from the class header and passes them to `__init_subclass__(cls, **kwargs)`."
+    - "They become class attributes named `handles` and `register` automatically."
+  answer: 2
+  explanation: "Anything in the class header after the base classes that looks like `name=value` is a keyword argument forwarded to `__init_subclass__` (and to the metaclass). This is the declarative-configuration mechanism — `handles='email'` ends up in the `**kwargs` dict of `Base.__init_subclass__` (or as a named parameter if you declared one)."
+  section: "4-init-subclass-kwargs"
+  sectionTitle: "Class-level keyword arguments"
+
+- id: q06
+  type: mcq
+  question: "You want every subclass of `Plugin` to auto-register in a dict keyed by a string. Which tool is best?"
+  choices:
+    - "A class decorator applied by hand to each subclass."
+    - "`__init_subclass__` on the `Plugin` base class."
+    - "A metaclass that rewrites the class namespace."
+    - "`__init__` on `Plugin`."
+  answer: 1
+  explanation: "`__init_subclass__` is the right tool for any 'every subclass of me should do X' policy. A decorator would have to be re-applied by each author (easy to forget). A metaclass would work but is heavier, propagates, and conflicts with other metaclasses. `__init__` runs per-instance, not per-class, so it's the wrong level entirely."
+  section: "5-registries"
+  sectionTitle: "Registry patterns"
+
+- id: q07
+  type: mcq
+  question: "Why is detecting duplicate registrations inside `__init_subclass__` (instead of during dispatch) a good idea?"
+  choices:
+    - "It's faster at runtime."
+    - "It surfaces the conflict at class-creation time — usually import time — with a clear error pointing at the offending class, instead of a silent overwrite or a runtime surprise later."
+    - "It's required by PEP 487."
+    - "It avoids the need for a registry dict."
+  answer: 1
+  explanation: "Failing fast is the point. If two classes register the same key, catching it in `__init_subclass__` raises as soon as the second `class` statement executes — typically at import — so the bug shows up immediately with both culprits identifiable. Catching it later (or not at all) means one registration silently wins and the other disappears, leading to hard-to-trace behavior."
+  section: "5-registries"
+  sectionTitle: "Registry patterns"
+
+- id: q08
+  type: mcq
+  question: "When is a metaclass still required even though PEP 487 tools exist?"
+  choices:
+    - "Whenever you want to register subclasses — `__init_subclass__` cannot do that."
+    - "When you need to customize how the class body itself is executed, or control instance creation at a level `__new__`/`__init__` can't — e.g. how `enum.EnumMeta` works."
+    - "Always, if the hierarchy has more than two levels."
+    - "Never — metaclasses were deprecated in Python 3.6."
+  answer: 1
+  explanation: "`__init_subclass__` and `__set_name__` cover most historical metaclass use cases (registries, descriptor naming, subclass validation). A metaclass is still needed for the remainder: replacing the class-body namespace before the body runs, customizing instance creation (`__call__` on the metaclass), or integrating with systems that require one. For most day-to-day work, reach for `__init_subclass__` first."
+  section: "6-class-decorator-vs-init-subclass"
+  sectionTitle: "Class decorator vs __init_subclass__"
+
+- id: q09
+  type: mcq
+  question: "In a cooperative `__init_subclass__`, why must you always call `super().__init_subclass__(**kwargs)` and forward unused kwargs?"
+  choices:
+    - "Python requires it or raises `SyntaxError`."
+    - "Another class up the MRO may consume some of the kwargs and rely on being called. Skipping `super()` or dropping `**kwargs` silently breaks their contract."
+    - "It ensures the registry dict is cleaned up."
+    - "It's only needed in Python 3.12+."
+  answer: 1
+  explanation: "Same discipline as cooperative `__init__`. Multiple mixins may each define `__init_subclass__`, each consuming a subset of the kwargs. If one hook forgets to call `super()`, everything after it in the MRO is skipped — including a hook that was supposed to consume a kwarg, which then raises at `object.__init_subclass__` because it was never consumed. Always call super, always forward what you didn't use."
+  section: "4-init-subclass-kwargs"
+  sectionTitle: "Class-level keyword arguments"
+
+- id: q10
+  type: mcq
+  question: "What does `object.__init_subclass__` do if called with keyword arguments?"
+  choices:
+    - "Silently ignores them."
+    - "Stores them as class attributes."
+    - "Raises `TypeError` — the base `object` hook accepts no kwargs."
+    - "Forwards them to `__init__`."
+  answer: 2
+  explanation: "`object.__init_subclass__` is the end of the chain and takes no keyword arguments. If any kwarg makes it all the way down (because every intermediate hook consumed a different set and forwarded the rest), the remaining ones land on `object` and raise `TypeError`. This is how you get a clear error when you pass a class kwarg nobody handles."
+  section: "4-init-subclass-kwargs"
+  sectionTitle: "Class-level keyword arguments"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Base:
+        registry = {}
+        def __init_subclass__(cls, **kwargs):
+            super().__init_subclass__(**kwargs)
+            Base.registry[cls.__name__] = cls
+
+    class A(Base): pass
+    class B(Base): pass
+    class C(A): pass
+
+    print(sorted(Base.registry))
+  accepted:
+    - "['A', 'B', 'C']"
+    - "['A', 'B', 'C']\n"
+  explanation: "`__init_subclass__` fires for every subclass of `Base`, transitively. `A` and `B` are direct subclasses; `C` is a subclass of `A`, but it's still a subclass of `Base` (via MRO), so `Base.__init_subclass__` is inherited and runs on `C` too. All three end up in the registry."
+  section: "2-init-subclass"
+  sectionTitle: "__init_subclass__ (PEP 487)"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Named:
+        def __set_name__(self, owner, name):
+            self.name = name
+            self.owner = owner.__name__
+
+    class Config:
+        host = Named()
+        port = Named()
+
+    print(Config.host.name, Config.host.owner)
+    print(Config.port.name, Config.port.owner)
+  accepted:
+    - "host Config\nport Config"
+    - "host Config\nport Config\n"
+  explanation: "Python walks the class body after it finishes executing and calls `__set_name__(owner, name)` on every attribute whose type defines it. Each `Named` instance learns which class it's attached to (`Config`) and under what name (`host` or `port`)."
+  section: "3-set-name"
+  sectionTitle: "__set_name__ (PEP 487)"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Plugin:
+        kinds = []
+        def __init_subclass__(cls, *, kind, **kwargs):
+            super().__init_subclass__(**kwargs)
+            Plugin.kinds.append(kind)
+
+    class A(Plugin, kind="alpha"): pass
+    class B(Plugin, kind="beta"): pass
+
+    print(Plugin.kinds)
+  accepted:
+    - "['alpha', 'beta']"
+    - "['alpha', 'beta']\n"
+  explanation: "The class-header kwargs `kind='alpha'` and `kind='beta'` are forwarded to `Plugin.__init_subclass__`. Each subclass appends its kind string to the shared list on the base class. The result is a registry built entirely from declarative class syntax — no decorators."
+  section: "4-init-subclass-kwargs"
+  sectionTitle: "Class-level keyword arguments"
+
+- id: q14
+  type: predict-output
+  code: |
+    def add_flag(cls):
+        cls.flagged = True
+        return cls
+
+    @add_flag
+    class Base:
+        pass
+
+    class Child(Base):
+        pass
+
+    print(Base.flagged)
+    print(Child.flagged)
+    print("flagged" in Child.__dict__)
+  accepted:
+    - "True\nTrue\nFalse"
+    - "True\nTrue\nFalse\n"
+  explanation: "The decorator ran on `Base` only, setting `Base.flagged = True`. `Child` sees `flagged` as `True` because it inherits the attribute from `Base` — but it's not in `Child.__dict__` (it lives on `Base`). The decorator itself did NOT run on `Child`; the attribute is present only through normal inheritance of a class-level value."
+  section: "1-class-decorators-recap"
+  sectionTitle: "Class decorators recap"
+
+- id: q15
+  type: predict-output
+  code: |
+    class Validator:
+        def __init_subclass__(cls, **kwargs):
+            super().__init_subclass__(**kwargs)
+            if not hasattr(cls, "schema"):
+                raise TypeError(f"{cls.__name__} missing schema")
+
+    try:
+        class Good(Validator):
+            schema = {"name": str}
+        print("Good OK")
+    except TypeError as e:
+        print(f"Good failed: {e}")
+
+    try:
+        class Bad(Validator):
+            pass
+        print("Bad OK")
+    except TypeError as e:
+        print(f"Bad failed: {e}")
+  accepted:
+    - "Good OK\nBad failed: Bad missing schema"
+    - "Good OK\nBad failed: Bad missing schema\n"
+  explanation: "`Validator.__init_subclass__` runs the moment each subclass is declared. `Good` has a `schema` attribute so it passes. `Bad` doesn't, so the `class Bad` statement *itself* raises `TypeError` — the error is caught at class-creation time, not when someone later tries to use `Bad`."
+  section: "2-init-subclass"
+  sectionTitle: "__init_subclass__ (PEP 487)"
+
+- id: q16
+  type: predict-output
+  code: |
+    class Handler:
+        registry = {}
+        def __init_subclass__(cls, *, handles=None, **kwargs):
+            super().__init_subclass__(**kwargs)
+            if handles is None:
+                return
+            if handles in Handler.registry:
+                raise ValueError(f"duplicate: {handles}")
+            Handler.registry[handles] = cls
+
+    class Email(Handler, handles="email"): pass
+    class Abstract(Handler): pass
+
+    try:
+        class Email2(Handler, handles="email"): pass
+    except ValueError as e:
+        print(f"caught: {e}")
+
+    print(sorted(Handler.registry))
+  accepted:
+    - "caught: duplicate: email\n['email']"
+    - "caught: duplicate: email\n['email']\n"
+  explanation: "`Email` registers under `'email'`. `Abstract` has no `handles=` kwarg so the hook returns early and does not register — the intermediate-abstract-class pattern. The second `class Email2(..., handles='email')` statement tries to register the duplicate and raises during class creation; the error is caught and only the first `Email` remains in the registry."
+  section: "5-registries"
+  sectionTitle: "Registry patterns"
+
+- id: q17
+  type: predict-output
+  code: |
+    class Base:
+        def __init_subclass__(cls, **kwargs):
+            super().__init_subclass__(**kwargs)
+            print(f"init_subclass fired for {cls.__name__}")
+
+    print("defining Base done")
+
+    class Child(Base):
+        pass
+
+    print("defining Child done")
+  accepted:
+    - "defining Base done\ninit_subclass fired for Child\ndefining Child done"
+    - "defining Base done\ninit_subclass fired for Child\ndefining Child done\n"
+  explanation: "`__init_subclass__` does NOT fire for the class that defines it — only for subclasses. So `Base` finishes being defined with no `init_subclass fired` message. `Child` triggers the hook: the print runs *during* the `class Child` statement, before the next top-level line. That's why the order is: Base defined, hook fires, Child defined."
+  section: "2-init-subclass"
+  sectionTitle: "__init_subclass__ (PEP 487)"
+
+- id: q18
+  type: predict-output
+  code: |
+    class A:
+        def __init_subclass__(cls, *, a=None, **kwargs):
+            super().__init_subclass__(**kwargs)
+            cls.a_val = a
+
+    class B:
+        def __init_subclass__(cls, *, b=None, **kwargs):
+            super().__init_subclass__(**kwargs)
+            cls.b_val = b
+
+    class C(A, B, a=1, b=2):
+        pass
+
+    print(C.a_val, C.b_val)
+  accepted:
+    - "1 2"
+    - "1 2\n"
+  explanation: "Both `A` and `B` define cooperative `__init_subclass__` hooks that consume one kwarg each and forward the rest via `super().__init_subclass__(**kwargs)`. When `class C(A, B, a=1, b=2)` is declared, the MRO chain runs: the first hook pulls out `a`, passes `{b: 2}` up; the next hook pulls out `b`, passes `{}` up; `object.__init_subclass__` receives nothing and succeeds. Both attributes end up set."
+  section: "4-init-subclass-kwargs"
+  sectionTitle: "Class-level keyword arguments"
+
+- id: q19
+  type: fix-bug
+  prompt: "The intent is that every subclass of `Plugin` is auto-registered in `Plugin.registry` under its `__name__`. But subclasses aren't being registered. Fix `Plugin`."
+  starter: |
+    class Plugin:
+        registry = {}
+
+        def __init__(self):
+            Plugin.registry[type(self).__name__] = type(self)
+
+    class Alpha(Plugin): pass
+    class Beta(Plugin): pass
+  tests: |
+    def test_subclasses_registered_at_class_creation_time():
+        assert "Alpha" in Plugin.registry
+        assert "Beta" in Plugin.registry
+    def test_registry_values_are_classes():
+        assert Plugin.registry["Alpha"] is Alpha
+        assert Plugin.registry["Beta"] is Beta
+    def test_registration_does_not_require_instantiation():
+        # No instance of Alpha or Beta has been created anywhere.
+        # Registration must happen when the class is defined, not when instantiated.
+        assert "Alpha" in Plugin.registry and "Beta" in Plugin.registry
+  explanation: "The starter registers in `__init__`, which only runs when an instance is created — so the registry stays empty until someone calls `Alpha()`. The fix is to hook class creation with `__init_subclass__` instead. Replace the `__init__` with `def __init_subclass__(cls, **kwargs): super().__init_subclass__(**kwargs); Plugin.registry[cls.__name__] = cls`. Now the registration runs at the moment each subclass is declared, with no instantiation required."
+  section: "5-registries"
+  sectionTitle: "Registry patterns"
+
+- id: q20
+  type: fix-bug
+  prompt: "`Positive` should use its attribute name in error messages, but the class raises `AttributeError` when you try to use it. Fix `Positive` so the tests pass. Don't modify `Account`."
+  starter: |
+    class Positive:
+        def __get__(self, obj, objtype=None):
+            if obj is None:
+                return self
+            return obj.__dict__[self.storage]
+        def __set__(self, obj, value):
+            if value <= 0:
+                raise ValueError(f"{self.public_name} must be positive, got {value}")
+            obj.__dict__[self.storage] = value
+
+    class Account:
+        balance = Positive()
+        credit_limit = Positive()
+  tests: |
+    def test_positive_rejects_nonpositive_with_correct_name():
+        a = Account()
+        try:
+            a.balance = -1
+        except ValueError as e:
+            assert "balance" in str(e)
+        else:
+            assert False, "should have raised"
+    def test_positive_rejects_with_credit_limit_name():
+        a = Account()
+        try:
+            a.credit_limit = 0
+        except ValueError as e:
+            assert "credit_limit" in str(e)
+        else:
+            assert False, "should have raised"
+    def test_positive_accepts_positive_values():
+        a = Account()
+        a.balance = 100
+        assert a.balance == 100
+  explanation: "The descriptor never sets `self.storage` or `self.public_name`, so any access to them raises `AttributeError`. The fix is to define `__set_name__(self, owner, name)` and populate both fields there: `self.public_name = name; self.storage = f'_{name}'`. Python calls `__set_name__` on each descriptor at class creation, so every `Positive` instance learns its own attribute name without the user having to write `balance = Positive('balance')`. This is exactly what PEP 487 added `__set_name__` for."
+  section: "3-set-name"
+  sectionTitle: "__set_name__ (PEP 487)"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Handler.__init_subclass__` is supposed to consume its own `handles` kwarg and forward the rest. But declaring a subclass that uses another mixin's kwarg raises `TypeError`. Fix `Handler`."
+  starter: |
+    class Mixin:
+        def __init_subclass__(cls, *, tag=None, **kwargs):
+            super().__init_subclass__(**kwargs)
+            cls.tag = tag
+
+    class Handler:
+        def __init_subclass__(cls, *, handles=None):
+            cls.handles = handles
+
+    class MyHandler(Mixin, Handler, handles="email", tag="v1"):
+        pass
+  tests: |
+    def test_handler_stores_handles():
+        assert MyHandler.handles == "email"
+    def test_mixin_stores_tag():
+        assert MyHandler.tag == "v1"
+    def test_both_kwargs_work_together():
+        assert (MyHandler.handles, MyHandler.tag) == ("email", "v1")
+  explanation: "Two bugs, both caused by breaking the cooperative contract. First, `Handler.__init_subclass__` doesn't accept `**kwargs`, so any kwarg it doesn't recognize (like `tag`) becomes a `TypeError`. Second, it doesn't call `super().__init_subclass__(...)`, so `Mixin`'s hook never runs even if we fixed the first bug. Correct version: `def __init_subclass__(cls, *, handles=None, **kwargs): super().__init_subclass__(**kwargs); cls.handles = handles`. Now `handles` is consumed, `tag` is forwarded, `Mixin` runs, `object.__init_subclass__` receives an empty dict, everyone succeeds."
+  section: "4-init-subclass-kwargs"
+  sectionTitle: "Class-level keyword arguments"
+
+- id: q22
+  type: fix-bug
+  prompt: "This `@validate_required` class decorator should check that the decorated class defines a `name` attribute and raise `TypeError` if not. It currently accepts classes that don't have `name`. Fix it."
+  starter: |
+    def validate_required(cls):
+        # intended: reject any class without a class-level `name` attribute.
+        return cls
+
+    @validate_required
+    class Good:
+        name = "ok"
+  tests: |
+    def test_good_class_still_works():
+        assert Good.name == "ok"
+    def test_class_without_name_rejected():
+        try:
+            @validate_required
+            class Bad:
+                pass
+        except TypeError:
+            return
+        assert False, "should have raised TypeError"
+    def test_decorator_returns_the_class():
+        assert Good.__name__ == "Good"
+  explanation: "The starter is a pass-through — it returns `cls` without checking anything. Add the validation: `if not hasattr(cls, 'name'): raise TypeError(f'{cls.__name__} must define `name`')` before the `return cls`. Class decorators are plain functions that inspect (or mutate) the class handed to them — the check can be any Python code, and raising inside the decorator propagates out of the `class` statement, surfacing the problem immediately at import time."
+  section: "1-class-decorators-recap"
+  sectionTitle: "Class decorators recap"
+
+- id: q23
+  type: refactor
+  prompt: "`ShapeRegistry` uses a class decorator that every concrete shape has to remember to apply. The code works but subclasses that forget the decorator silently go unregistered. Refactor `Shape` so registration is automatic via `__init_subclass__`, remove the `@register_shape` decorator entirely, and make `Square` use the class-kwarg form `class Square(Shape, kind='square'):`. All existing tests must continue to pass."
+  starter: |
+    class Shape:
+        registry = {}
+
+    def register_shape(kind):
+        def decorator(cls):
+            Shape.registry[kind] = cls
+            return cls
+        return decorator
+
+    @register_shape("circle")
+    class Circle(Shape):
+        pass
+
+    @register_shape("square")
+    class Square(Shape):
+        pass
+  tests: |
+    def test_circle_registered_as_circle():
+        assert Shape.registry["circle"] is Circle
+    def test_square_registered_as_square():
+        assert Shape.registry["square"] is Square
+    def test_registry_has_exactly_two_entries():
+        assert len(Shape.registry) == 2
+  explanation: |
+    The refactored version moves the registration logic into `__init_subclass__` and uses class-kwargs for the key. The `@register_shape` decorator goes away entirely.
+
+    ```python
+    class Shape:
+        registry = {}
+        def __init_subclass__(cls, *, kind, **kwargs):
+            super().__init_subclass__(**kwargs)
+            if kind in Shape.registry:
+                raise ValueError(f"duplicate kind: {kind}")
+            Shape.registry[kind] = cls
+
+    class Circle(Shape, kind="circle"):
+        pass
+
+    class Square(Shape, kind="square"):
+        pass
+    ```
+
+    Two wins. First, registration is structural — inheriting from `Shape` with a `kind=` kwarg *is* being registered; there's no decorator to forget. Second, the signature of `__init_subclass__` makes `kind` a required keyword-only parameter, so omitting it raises a clear `TypeError` at class-creation time. A decorator version could accept classes that forgot to supply a kind; this version cannot.
+  section: "6-class-decorator-vs-init-subclass"
+  sectionTitle: "Class decorator vs __init_subclass__"
+
+- id: q24
+  type: refactor
+  prompt: "`Field` requires every user to repeat the attribute name (`x = Field('x')`). Refactor `Field` to learn its own name via `__set_name__`, so users can write `x = Field()` with no repetition. The `.name` and `.storage` attributes must still be populated correctly; existing tests must pass."
+  starter: |
+    class Field:
+        def __init__(self, name):
+            self.name = name
+            self.storage = f"_{name}"
+        def __get__(self, obj, objtype=None):
+            if obj is None:
+                return self
+            return getattr(obj, self.storage)
+        def __set__(self, obj, value):
+            setattr(obj, self.storage, value)
+
+    class User:
+        name = Field("name")
+        email = Field("email")
+  tests: |
+    def test_field_knows_its_name():
+        assert User.name.name == "name"
+        assert User.email.name == "email"
+    def test_field_has_correct_storage_key():
+        assert User.name.storage == "_name"
+        assert User.email.storage == "_email"
+    def test_descriptor_reads_and_writes():
+        u = User()
+        u.name = "alice"
+        assert u.name == "alice"
+  explanation: |
+    The refactored `Field` drops the `__init__` argument entirely and uses `__set_name__` to pick up its own name at class creation:
+
+    ```python
+    class Field:
+        def __set_name__(self, owner, name):
+            self.name = name
+            self.storage = f"_{name}"
+        def __get__(self, obj, objtype=None):
+            if obj is None:
+                return self
+            return getattr(obj, self.storage)
+        def __set__(self, obj, value):
+            setattr(obj, self.storage, value)
+
+    class User:
+        name = Field()       # no repetition
+        email = Field()
+    ```
+
+    Python calls `__set_name__(owner, name)` on each `Field` instance at class creation, passing the owning class and the attribute name the descriptor was stored under. The descriptor fills in `self.name` and `self.storage` from that, no user-supplied argument needed. This is the standard replacement for the metaclass hack that used to walk `cls.__dict__` after the fact to assign names.
+  section: "3-set-name"
+  sectionTitle: "__set_name__ (PEP 487)"
+
+- id: q25
+  type: short-answer
+  question: "You're choosing between `__init_subclass__` and a class decorator for adding behavior at class-creation time. Give two concrete criteria that push you toward one or the other."
+  reference: "Use `__init_subclass__` when (1) you want the behavior to apply to every subclass of your base class automatically (a policy that should be structural, not opt-in), and (2) you own the base class so you can define the hook there. Use a class decorator when (1) you're customizing a single leaf class or a small set of specific classes rather than a whole hierarchy, (2) you can't modify the base class (it's in a third-party library), (3) the behavior is a one-time transformation like `@dataclass` rather than an invariant over a lineage, or (4) you want composition without coupling — a decorator is easy to swap in and out, inheritance is a stronger commitment. When both would work and you own the base class, `__init_subclass__` is usually preferred because it makes the policy structural (enforced by the language, not by a checklist) and composes cleanly with cooperative `super()` chains. Metaclasses remain the last resort for cases neither tool can handle — mainly customizing instance creation or rewriting the class body namespace."
+  explanation: "Strong answers identify the scope distinction (one class vs. a whole hierarchy), mention the ownership question (can you modify the base?), and note that `__init_subclass__` makes the policy structural (every subclass gets it) while a decorator is opt-in per class. Extra credit for noting that `@dataclass` is the canonical decorator case because you wouldn't want to force every data class to inherit from a specific base. A partial answer that says `__init_subclass__` runs on subclasses and decorators don't is missing the 'why each is a better fit sometimes' half of the question."
+  section: "6-class-decorator-vs-init-subclass"
+  sectionTitle: "Class decorator vs __init_subclass__"

@@ -1,0 +1,61 @@
+---
+kind: section
+title: "Bottom-up: tabulation"
+order: 3
+moduleSlug: "21-dynamic-programming"
+---
+
+The bottom-up style computes the same answers the memoized recursion would, but in a different order. Instead of starting from the top (the answer you want) and recursing toward the base cases, you start at the base cases and fill a table forward, in an order that guarantees each entry's dependencies are already filled when you need them.
+
+For Fibonacci, the table is one-dimensional and the recurrence is `fib[i] = fib[i-1] + fib[i-2]`:
+
+```python
+def fib(n: int) -> int:
+    if n < 2:
+        return n
+    table = [0] * (n + 1)
+    table[0] = 0
+    table[1] = 1
+    for i in range(2, n + 1):
+        table[i] = table[i - 1] + table[i - 2]
+    return table[n]
+```
+
+Same `O(n)` time as memoized recursion. The difference is that there are no function calls, no cache lookups, no recursion-limit concerns — just a loop filling an array. For tight inner loops this matters; for Fibonacci specifically it's the fastest version you can write short of the closed-form identity.
+
+### Dependency order is the whole skill
+
+The hard part of bottom-up isn't the loop — it's figuring out the order to fill the table so each entry's inputs already exist. For Fibonacci it's trivial: `i` depends on `i-1` and `i-2`, so iterate `i` upward. For a 2D DP like edit distance, each cell depends on the cell above, to the left, and diagonally above-left, so a left-to-right, top-to-bottom row order works. For more complex recurrences (longest increasing subsequence, for instance) the order is less obvious, and getting it wrong gives you wrong answers, not crashes.
+
+A useful discipline: **write the recurrence first, then read the dependencies off it.** If `dp[i][j] = f(dp[i-1][j], dp[i][j-1], dp[i-1][j-1])`, then `dp[i][j]` can be computed once row `i-1` is done *and* the current row's cells to the left of `j` are done — which row-major left-to-right iteration gives you. When you can't find an order where the dependencies are ready, either the recurrence is wrong, or the problem isn't DP.
+
+### Memory, and why bottom-up sometimes wins
+
+A recursive memoized solution keeps every computed value in the cache for the duration of the call — there's no way to prune, because you don't know in advance which entries you'll need again. A bottom-up solution is under your control: once you've used row `i-1` to compute row `i`, you can often throw row `i-1` away.
+
+```python
+# edit distance, only keeping two rows
+prev = list(range(len(b) + 1))
+curr = [0] * (len(b) + 1)
+for i in range(1, len(a) + 1):
+    curr[0] = i
+    for j in range(1, len(b) + 1):
+        if a[i - 1] == b[j - 1]:
+            curr[j] = prev[j - 1]
+        else:
+            curr[j] = 1 + min(prev[j], curr[j - 1], prev[j - 1])
+    prev, curr = curr, prev
+return prev[len(b)]
+```
+
+`O(n × m)` time, but `O(m)` memory instead of `O(n × m)`. We'll come back to this trick in the last section.
+
+### When bottom-up is the right style
+
+Three situations where you should reach for tabulation over memoized recursion:
+
+- **Depth matters.** If the recursion depth could exceed Python's limit (a few thousand frames), bottom-up doesn't recurse at all and sidesteps the problem.
+- **Memory pressure.** If the answer only depends on a few recent rows and the full table is too big to hold, bottom-up plus a rolling window is much smaller.
+- **Every subproblem is needed anyway.** If you're going to compute the whole table regardless, the iterative version is typically faster due to lower per-entry overhead.
+
+> **Note:** The two styles compute the same thing and have the same big-O. Convert between them as a debugging exercise: write both, confirm they agree on small inputs. When they disagree, one of them has a bug.

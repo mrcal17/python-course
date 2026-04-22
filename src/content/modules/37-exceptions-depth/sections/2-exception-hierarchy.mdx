@@ -1,0 +1,88 @@
+---
+kind: section
+title: "Exception hierarchy"
+order: 2
+moduleSlug: "37-exceptions-depth"
+---
+
+Every exception in Python is a class, and every exception class descends from a root. The root is `BaseException`. Directly under it sit four classes:
+
+```
+BaseException
+├── SystemExit
+├── KeyboardInterrupt
+├── GeneratorExit
+└── Exception
+    ├── ArithmeticError
+    │   ├── ZeroDivisionError
+    │   └── OverflowError
+    ├── LookupError
+    │   ├── IndexError
+    │   └── KeyError
+    ├── OSError
+    ├── ValueError
+    ├── TypeError
+    └── ... (everything else you will ever raise)
+```
+
+The crucial split is between `Exception` and the three siblings to its left. **User code should almost always catch `Exception`, never `BaseException`.** The reason is that `SystemExit`, `KeyboardInterrupt`, and `GeneratorExit` exist precisely to propagate past ordinary handlers. They are signals to terminate, not errors to recover from.
+
+- `SystemExit` is raised by `sys.exit()`. A handler that catches it is refusing to let the program exit.
+- `KeyboardInterrupt` is raised when the user hits Ctrl-C. Catching it means Ctrl-C stops doing what the user expects — "this program is hung and won't die" becomes a support ticket.
+- `GeneratorExit` is raised inside a generator when it's being closed. Catching it and refusing to exit is a subtle way to break iteration.
+
+So when you write "catch everything and keep going," you almost always mean:
+
+```python
+try:
+    risky()
+except Exception as e:          # NOT BaseException
+    log.error("risky failed: %s", e)
+```
+
+Not this:
+
+```python
+try:
+    risky()
+except BaseException:           # BAD: eats Ctrl-C, eats sys.exit()
+    ...
+```
+
+And certainly not this:
+
+```python
+try:
+    risky()
+except:                          # BAD: identical to except BaseException
+    ...
+```
+
+A bare `except:` clause catches `BaseException`. This is the single most common exception anti-pattern in Python — we'll revisit it in section 6 — but the mechanism is right here in the hierarchy.
+
+Within `Exception`, the built-in classes form a shallow tree organized by category. `LookupError` is the parent of `IndexError` (list out of range) and `KeyError` (dict key missing). `ArithmeticError` is the parent of `ZeroDivisionError` and `OverflowError`. This lets you catch at whatever level is right:
+
+```python
+try:
+    d[key]
+    lst[i]
+except LookupError:           # catches both KeyError and IndexError
+    handle_missing()
+```
+
+That's the design intent. You rarely need it — usually you catch the specific class — but when you're writing code that should respond identically to "lookup failed for any reason," the parent class is there.
+
+> **Note:** Many `except` clauses in the wild are too broad (`except Exception:`) when they should be specific (`except FileNotFoundError:`). The rule of thumb: **catch the narrowest class that describes the error you're handling.** You want the handler to run for the specific failure you planned for, and you want everything else to propagate so you can see it.
+
+One more subtlety. `except` matches by `isinstance`, not by class identity. So `except LookupError` catches `KeyError` (a subclass) but does not catch `AttributeError` (not a subclass). This is also why the order of `except` clauses matters when you write more than one:
+
+```python
+try:
+    d[k]
+except KeyError:
+    handle_missing_key()
+except LookupError:          # never reached if the error is a KeyError
+    handle_other_lookup()
+```
+
+Python walks the `except` clauses top-to-bottom and takes the first match. Put narrower classes first, broader ones later — the reverse is a dead clause.

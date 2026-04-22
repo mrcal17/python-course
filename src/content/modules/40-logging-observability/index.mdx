@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Logging and Observability"
+order: 40
+---
+
+Every programmer learns to debug with `print`. And to be fair, it works — a few `print(x)` calls scattered through a function will get you about 80% of the way to understanding what a script is doing. Then you ship the code, or you leave it running overnight, or you hand it to someone else, and `print` falls apart in ways that feel personal. There's no way to turn it off without editing code. There's no severity — a passing trace message looks the same as a catastrophic failure. There's no timestamp, no source location, no process ID. Everything lands on stdout, where it fights with whatever your program is actually supposed to print. And when you finally tape-record the output to a file, you discover the file is interleaved with someone else's writes because there's no locking. The technique that gets you through a weekend project fails silently the first time a real system runs longer than an hour.
+
+The answer in Python's standard library is `logging` — a module that has a reputation for being overdesigned, and is in fact overdesigned, but is also universally available, well-understood, and the only thing every third-party library in the ecosystem agrees to use. Every library you import that emits diagnostic output is using `logging`. If you want to see what SQLAlchemy or `urllib3` or `requests` is doing, you flip a knob in `logging` and the pipe opens. If you retire `print` in your own code and adopt `logging`, you're using the same pipe. That alone is a reason to learn it, even if the API is baroque.
+
+The mental model takes a little effort but it's not deep. Loggers form a tree (by dotted name). Messages travel up the tree via propagation. Handlers attached to loggers decide where messages go. Formatters decide what they look like. Levels decide which ones survive the filter. Six concepts, and once they click, 95% of `logging` questions answer themselves — including the famously confusing ones ("why isn't my log message showing up?", "why is it showing up twice?", "why doesn't `basicConfig` work the second time?").
+
+This module covers the minimum viable mental model: levels and the hierarchy, handlers and formatters, structured logging for machines, the etiquette of logging from libraries versus applications, the two ways to configure logging, and a quick tour of metrics and traces — the other two "pillars of observability" that logs alone can't cover. By the end you should be comfortable retiring `print` for good in anything longer-running than a shell one-liner.
+
+Use the table of contents below to work through each section.

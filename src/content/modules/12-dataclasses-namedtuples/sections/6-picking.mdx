@@ -1,0 +1,46 @@
+---
+kind: section
+title: "Picking between them"
+order: 6
+moduleSlug: "12-dataclasses-namedtuples"
+---
+
+With three stdlib options, the question is which to reach for. Here is the short version first, then the reasoning.
+
+| You want... | Use |
+| --- | --- |
+| A tuple with named fields, plus maybe a method or two | `typing.NamedTuple` |
+| A tiny ad-hoc tuple, often a one-liner | `collections.namedtuple` |
+| A mutable record (default) | `@dataclass` |
+| An immutable, hashable value type | `@dataclass(frozen=True)` |
+| High-volume instances, memory-sensitive | `@dataclass(frozen=True, slots=True)` |
+| Runtime type-checked / validated fields | `attrs` or Pydantic (out of stdlib) |
+
+The real decision boils down to three questions.
+
+**Is tuple-ness part of the API?** If the type is going to be unpacked (`x, y = point`), indexed (`point[0]`), concatenated with other tuples, passed somewhere that accepts tuples, or sorted without a key function, pick a `NamedTuple`. Tuple-ness is *exposed behavior* — callers can rely on it. If it isn't, don't pay for it: `Point(1, 2) == (1, 2)` being `True` is a leaky abstraction that dataclasses don't have.
+
+**Does the object mutate?** If yes, dataclass, no flags. `NamedTuple` is immutable (it's a tuple) and `@dataclass(frozen=True)` is immutable by choice. A record that changes over its lifetime — an `Order` you add line items to, a `Session` you update tokens on — is a dataclass. A record that is a snapshot of a moment — a `Receipt`, a `Coordinate`, a `Transaction` — wants to be frozen.
+
+**Do you need features beyond equality, repr, and construction?** If you need `slots`, a computed field, ordered comparison without field-aligned semantics, keyword-only construction, or post-init validation, you're past what `NamedTuple` offers. Dataclass.
+
+The middle case — a small immutable value with a method or two, no slots, no validation — is the one spot where `NamedTuple` and `@dataclass(frozen=True)` overlap. Pick whichever feels right for your codebase; the practical differences are:
+
+- `NamedTuple` gives you free tuple unpacking and iteration.
+- `@dataclass(frozen=True)` gives you a separate identity from tuples and supports `slots=True`.
+
+> **Note:** `slots=True` on a `NamedTuple` subclass is tricky in a way it isn't for dataclasses. Namedtuples are already slot-based under the hood (that's how they're so memory-compact), but if you subclass them and add methods or default-decorate without `__slots__ = ()`, you accidentally re-add a per-instance `__dict__`. The `__slots__ = ()` idiom from section 2 is what keeps the optimization. `@dataclass(slots=True)` does this for you.
+
+### Out-of-stdlib: `attrs` and Pydantic
+
+Two libraries you'll encounter are worth naming, even though this course stays in the standard library.
+
+`attrs` is the older project, and the direct ancestor of `@dataclass` (PEP 557 explicitly credits it). It supports runtime validation, converters, slotted classes by default, and many of the same flags you know from `@dataclass` — plus more. If you want "`@dataclass`, but with `@validator` hooks and converters and a few years more polish," `attrs` is what you want.
+
+Pydantic is a different philosophy: it turns your type annotations into *runtime enforcement*. Pass a string into a `int` field and Pydantic will either coerce it or raise a `ValidationError` with a structured message. It ships with JSON schema generation, model-to-dict/dict-to-model conversion, and tight integration with FastAPI. It's widely used at the API boundary — where data comes in from the outside world and you need strict checks — and it's more machinery than you want for internal records.
+
+Rule of thumb: stdlib dataclasses for internal record types; Pydantic when data crosses a trust boundary (HTTP bodies, config files, database rows); `attrs` when you want dataclass ergonomics with a few more knobs and happen to already have it as a dependency.
+
+### What's next
+
+Module 13 is **Protocols and ABCs**: the formal side of the duck typing you've been using. You'll meet `typing.Protocol` (structural typing with static checks), the `collections.abc` hierarchy (`Iterable`, `Sequence`, `Mapping`, and friends), and when to write your own protocol vs. reach for an abstract base class. The record types you just learned will show up there as exemplars of value-like classes that neatly implement the protocols they need and nothing else.

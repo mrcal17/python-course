@@ -1,0 +1,87 @@
+---
+kind: section
+title: "Registry patterns"
+order: 5
+moduleSlug: "31-init-subclass-decorators"
+---
+
+A **registry** is one of the most common patterns in real Python code. You have a base class representing a family of things (plugins, serializers, message handlers, model types), you have many concrete subclasses, and you want a single mapping that lets you look a subclass up by name:
+
+```python
+handler = Handler.registry["email"]
+handler().dispatch(payload)
+```
+
+Without `__init_subclass__`, you maintain this registry by hand — either with a decorator you remember to apply to every subclass, or with explicit `register(name, cls)` calls at the bottom of each file. Both are easy to forget and hard to enforce. With `__init_subclass__`, the registry maintains itself.
+
+**The pattern in full.** Base class owns the registry. Subclasses declare their key via a class-level kwarg. Duplicates fail at class-creation time, not later:
+
+```python
+class Handler:
+    registry: dict[str, type] = {}
+
+    def __init_subclass__(cls, *, handles=None, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if handles is None:
+            return                               # abstract intermediate class; skip
+        if handles in Handler.registry:
+            raise ValueError(
+                f"handler for {handles!r} already registered as "
+                f"{Handler.registry[handles].__name__}"
+            )
+        Handler.registry[handles] = cls
+
+class EmailHandler(Handler, handles="email"):
+    def dispatch(self, payload): ...
+
+class SmsHandler(Handler, handles="sms"):
+    def dispatch(self, payload): ...
+
+>>> Handler.registry
+{'email': <class 'EmailHandler'>, 'sms': <class 'SmsHandler'>}
+```
+
+Three things to notice.
+
+**No decorator on the subclasses.** The `class` statement is all it takes. A new plugin file that imports `Handler` and declares a subclass is immediately visible in the registry — the import itself is the registration.
+
+**Duplicates fail fast.** Write a second `class EmailHandler(Handler, handles="email"):` anywhere in the codebase and the *second* `class` statement raises `ValueError`. You find out at import time, with a clear error pointing at the conflict, instead of getting silently overwritten. This is the payoff of doing the work in `__init_subclass__` rather than in `__init__`.
+
+**Abstract intermediates are skippable.** The `if handles is None: return` check lets you build multi-level hierarchies where some classes are abstract:
+
+```python
+class Handler:
+    def __init_subclass__(cls, *, handles=None, **kwargs):
+        ...
+        if handles is None:
+            return
+        Handler.registry[handles] = cls
+
+class AsyncHandler(Handler):              # abstract — no handles=, so skipped
+    async def dispatch_async(self, payload): ...
+
+class EmailHandler(AsyncHandler, handles="email"):   # concrete — registered
+    ...
+```
+
+`AsyncHandler` exists purely to be inherited from. It doesn't handle a specific kind, so it doesn't supply `handles=`, and the registration step short-circuits. `EmailHandler` inherits from `AsyncHandler` (getting the async dispatch pattern) and registers under `"email"`.
+
+**Dispatching.** Once the registry is populated, routing a request to the right handler is a dict lookup:
+
+```python
+class Handler:
+    ...
+    @classmethod
+    def dispatch(cls, kind, payload):
+        try:
+            handler_cls = cls.registry[kind]
+        except KeyError:
+            raise ValueError(f"no handler registered for kind={kind!r}") from None
+        return handler_cls().handle(payload)
+
+>>> Handler.dispatch("email", {"to": "alice@example.com"})
+```
+
+One registration mechanism, one dispatch mechanism, and you've described an extensible plugin system in about 20 lines. This is the capstone you'll build — with duplicate detection, abstract intermediates, a `@validate_handler` decorator for sanity checks, and a deregistration escape hatch for tests.
+
+> **Note:** The `registry` dict lives on the *base* class as a class attribute, which means it's shared across all subclasses. Don't write `cls.registry = {}` inside `__init_subclass__` — that would shadow the base's registry with a per-subclass one and break lookups. Always write `Handler.registry[...] = cls` (or, more cooperatively, find the root class by walking `__mro__` and write to its `registry`).

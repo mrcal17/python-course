@@ -1,0 +1,90 @@
+---
+kind: section
+title: "Class decorators (applied to classes)"
+order: 5
+moduleSlug: "08-decorators"
+---
+
+Everything we've said about decorating functions applies to classes. The `@` syntax works above a `class` body for the same reason it works above a `def`: Python evaluates the class, hands the class object to the decorator, and rebinds the name.
+
+```python
+@dataclass
+class Point:
+    x: float
+    y: float
+```
+
+This is identical to:
+
+```python
+class Point:
+    x: float
+    y: float
+Point = dataclass(Point)
+```
+
+A class decorator is just a callable that takes a class and returns something — typically the same class, modified in place, but potentially a different class or even a factory function. `@dataclass` is the most famous example: it reads the class's annotations, synthesizes `__init__`, `__repr__`, `__eq__`, and optionally `__hash__`, and returns the same class with those methods attached.
+
+A small hand-rolled example: `@sealed`, which adds a class-level flag and overrides `__init_subclass__` to refuse further subclassing.
+
+```python
+def sealed(cls):
+    def __init_subclass__(cls2, **kwargs):
+        raise TypeError(f"{cls.__name__} is sealed; cannot subclass")
+    cls.__init_subclass__ = classmethod(__init_subclass__)
+    return cls
+
+@sealed
+class Config:
+    pass
+```
+
+```python
+>>> class MyConfig(Config): pass
+TypeError: Config is sealed; cannot subclass
+```
+
+Note that `sealed` mutates `cls` and returns the same object. Class decorators commonly do this — adding methods, setting attributes, registering the class with some registry — because classes are mutable. You could also build and return an entirely new class, but that's rarely necessary and usually surprising.
+
+Another pattern: `@frozen`-style, which installs `__setattr__` that refuses mutation after construction.
+
+```python
+def frozen(cls):
+    original_init = cls.__init__
+
+    def __init__(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        object.__setattr__(self, "_frozen", True)
+
+    def __setattr__(self, key, value):
+        if getattr(self, "_frozen", False):
+            raise AttributeError(f"{cls.__name__} is frozen")
+        object.__setattr__(self, key, value)
+
+    cls.__init__ = __init__
+    cls.__setattr__ = __setattr__
+    return cls
+
+@frozen
+class Config:
+    def __init__(self, path):
+        self.path = path
+```
+
+```python
+>>> c = Config("/etc/foo")
+>>> c.path = "/etc/bar"
+AttributeError: Config is frozen
+```
+
+This pattern — wrap `__init__`, replace `__setattr__` — is exactly what `@dataclass(frozen=True)` does for you, and you should reach for that instead of rolling your own for real code. The example here is pedagogical: it shows that a class decorator can install behavior by patching methods on the class itself.
+
+**Class decorators vs. metaclasses.** Both let you modify classes at creation time, and they overlap in capability. The short version: metaclasses run as part of the `class` statement itself (Python calls `metaclass(name, bases, namespace)` to *construct* the class), while class decorators run *after* the class has been built and hand you a finished class object. As a result:
+
+- A class decorator cannot affect how the class body itself is *executed* — by the time the decorator runs, the body has already been evaluated and the class exists.
+- A metaclass can. A metaclass's `__prepare__` controls the namespace the body runs in, so you can do things like "collect attribute definitions in declaration order" or "reject any attribute whose name starts with an uppercase letter."
+- Metaclasses are inherited; subclasses of `MyClass(metaclass=Meta)` use `Meta` automatically. Class decorators are *not* inherited — decorating `Base` does not decorate `Derived`.
+
+If you're reaching for a class decorator and find yourself wanting control before the body runs, or wanting subclasses to inherit the behavior, that's the signal to switch to a metaclass. Otherwise — and nearly always — a class decorator is the cleaner tool. Metaclasses get their own module later.
+
+> **Aside:** The guidance "prefer class decorators to metaclasses" is standard because class decorators are simpler to write, simpler to read, and simpler to compose (you can stack them). The standard library's `@dataclass`, `@functools.total_ordering`, `@enum.unique`, and `@typing.runtime_checkable` are all class decorators, not metaclasses — and they do 95% of what you'd reach for a metaclass for.

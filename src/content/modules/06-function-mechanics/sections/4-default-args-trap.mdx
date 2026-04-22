@@ -1,0 +1,79 @@
+---
+kind: section
+title: "Default arguments and the mutable-default trap"
+order: 4
+moduleSlug: "06-function-mechanics"
+---
+
+The single most famous Python footgun lives in this section. Watch:
+
+```python
+def append_to(item, target=[]):
+    target.append(item)
+    return target
+```
+
+```python
+>>> append_to(1)
+[1]
+>>> append_to(2)
+[1, 2]
+>>> append_to(3)
+[1, 2, 3]
+```
+
+Every call sees the *same* list. New developers expect `target=[]` to mean "a fresh empty list each time" — reasonable, wrong. What Python actually does: **default values are evaluated once, at function-definition time, and attached to the function object.** That one list lives as an attribute of the function forever, and every call that doesn't override `target` mutates the same list.
+
+You can see the default sitting there:
+
+```python
+>>> append_to.__defaults__
+([1, 2, 3],)
+```
+
+It's not a fresh value, it's a stored object. Any default that's a mutable value — list, dict, set — has this problem. Strings, numbers, tuples, `None`, `True`/`False` are all immutable and therefore fine.
+
+**The fix: the `None` sentinel.** Use `None` as the default, and build the real default inside the function body:
+
+```python
+def append_to(item, target=None):
+    if target is None:
+        target = []
+    target.append(item)
+    return target
+```
+
+Now each call where `target` is not provided gets its own fresh list. `None` is immutable, so the stored default is safe; the `if` check at the top of the function is where the real default is constructed.
+
+This pattern is idiomatic enough that seeing `param=None` in a signature followed by `if param is None: param = <something>` at the top of the body is basically a Python dialect — read it as "the real default is `<something>`, freshly constructed each call."
+
+```python
+def new_user(name: str, tags: list[str] | None = None) -> dict:
+    if tags is None:
+        tags = []
+    return {"name": name, "tags": tags}
+```
+
+Test `is None` rather than `not tags` or `tags is False` — those treat an explicit empty list from the caller as "no value provided," which is a different bug.
+
+**When the cache is deliberate.** Occasionally the trap *is* the feature. A classic use: a memoization cache local to the function.
+
+```python
+def fib(n, _cache={}):
+    if n not in _cache:
+        _cache[n] = n if n < 2 else fib(n - 1) + fib(n - 2)
+    return _cache[n]
+```
+
+Here the shared default is exactly what we want — every call reuses the same memo dict. The leading underscore on `_cache` is a convention signalling "private; don't pass this yourself." This pattern predates `functools.lru_cache` and is still occasionally useful when you want the cache without a decorator. For new code, prefer `@functools.lru_cache` — it's clearer, thread-safe, and documents intent.
+
+> **Warning:** The rule isn't "never use mutable defaults." The rule is "know that the default is evaluated once, and choose accordingly." If you want freshness per call, use `None` and rebuild. If you want persistence across calls, a mutable default *is* the cleanest way to express that — just name it so the intent is obvious.
+
+<details>
+<summary>Click to expand: why did Python design it this way?</summary>
+
+Evaluating defaults once is consistent with how Python handles class-body code, default values in lambdas, and other "definition-time" constructs. It also enables useful patterns — the memoization default above, or closing over a variable value rather than a name (the `lambda i=i: ...` trick in loops). A once-evaluated default is a small, predictable rule; a per-call-evaluated default would require introducing a second kind of expression evaluation, and it would still be surprising to people who assumed the other rule.
+
+The mutable-default trap is a consequence of that rule meeting Python's reference semantics for containers. Every intermediate Python programmer learns to pattern-match on it.
+
+</details>

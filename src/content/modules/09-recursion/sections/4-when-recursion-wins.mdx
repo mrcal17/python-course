@@ -1,0 +1,85 @@
+---
+kind: section
+title: "When recursion wins"
+order: 4
+moduleSlug: "09-recursion"
+---
+
+Recursion wins when the data is recursively shaped. "Recursively shaped" means: the structure contains smaller copies of itself. A tree's subtrees are trees. A nested list's elements can be nested lists. A grammar's expressions contain sub-expressions. When your data has this property, a recursive function mirrors the structure — the code reads almost as documentation for the data.
+
+Here are four families where recursion is genuinely the clearest tool.
+
+### Tree traversal
+
+A binary tree is the textbook case. To sum all the values in a tree:
+
+```python
+def tree_sum(node):
+    if node is None:
+        return 0
+    return node.value + tree_sum(node.left) + tree_sum(node.right)
+```
+
+Three lines, and they read like the definition of "the sum of a tree": if there's no tree, the sum is zero; otherwise, it's the root value plus the sum of the left subtree plus the sum of the right subtree. The iterative version of the same thing — with an explicit stack or queue — is longer, harder to read, and no faster. For trees of reasonable depth (logarithmic in the number of nodes), the recursion depth is small and the recursion limit is not a concern.
+
+File-system traversal has the same shape: `os.walk` is iterative under the hood but the natural recursive version (visit a directory, recurse into each subdirectory) maps directly to the recursive structure of directories.
+
+### Divide and conquer
+
+A divide-and-conquer algorithm splits a problem into two or more smaller sub-problems, solves each recursively, and combines the results. Merge sort is the clean example:
+
+```python
+def merge_sort(xs):
+    if len(xs) <= 1:
+        return xs
+    mid = len(xs) // 2
+    left = merge_sort(xs[:mid])
+    right = merge_sort(xs[mid:])
+    return merge(left, right)
+```
+
+The recursion depth is log₂(n) — 20-ish for a million-element list, well inside Python's limit. The work at each level is O(n), and there are O(log n) levels, giving O(n log n) overall. This is exactly the shape that recursion expresses cleanly. Quick sort has the same branching structure.
+
+Binary search is another divide-and-conquer, though so simple it's often written iteratively:
+
+```python
+def bsearch(xs, target, lo=0, hi=None):
+    if hi is None:
+        hi = len(xs)
+    if lo >= hi:
+        return -1
+    mid = (lo + hi) // 2
+    if xs[mid] == target:
+        return mid
+    if xs[mid] < target:
+        return bsearch(xs, target, mid + 1, hi)
+    return bsearch(xs, target, lo, mid)
+```
+
+### Parsers
+
+Recursive-descent parsers are the standard way to turn a stream of tokens into a parse tree. Each grammar rule becomes a function. A function for `expression` calls the function for `term`, which calls the function for `factor`, which might call `expression` back — and that mutual recursion directly mirrors the mutual recursion in the grammar. We'll get to mutual recursion in section 7. The capstone at the end of this module is an expression *evaluator*, which is the backend to a parser of this kind.
+
+### Backtracking
+
+Puzzle solvers (N-queens, Sudoku, maze-finding) are naturally recursive. The skeleton is always the same: at each step, try each option; if it leads somewhere good, great; if not, undo and try the next one.
+
+```python
+def solve(state):
+    if is_solved(state):
+        return state
+    for move in candidate_moves(state):
+        next_state = apply(state, move)
+        result = solve(next_state)
+        if result is not None:
+            return result
+    return None  # dead end
+```
+
+The return-up-through-the-recursion *is* the backtrack. Writing this iteratively requires explicitly managing a stack of partial solutions — which is exactly what recursion does for you implicitly.
+
+### When recursion loses
+
+Anything with **linear** structure where the recursion depth scales with the input size, and where a loop says the same thing at least as clearly. Summing a list. Walking a linked list. Computing a running product. Processing a stream of events. In all of these, the iterative version is shorter, doesn't risk `RecursionError`, and doesn't pay the per-call overhead. Don't be clever.
+
+The heuristic: if the natural description of the problem is "do this thing for each of N items in a row," write a loop. If the natural description is "this problem breaks into smaller problems of the same shape," consider recursion.

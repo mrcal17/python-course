@@ -1,0 +1,81 @@
+---
+kind: section
+title: "TaskGroup (3.11+)"
+order: 4
+moduleSlug: "27-asyncio"
+---
+
+`asyncio.TaskGroup` is the modern way to spawn a bunch of concurrent tasks and wait for all of them. It was added in Python 3.11 and implements a pattern called **structured concurrency**: the lifetime of every child task is strictly nested inside the lifetime of the group. You cannot "forget" a task, and exceptions from any child propagate cleanly.
+
+```python
+import asyncio
+
+async def worker(name: str, duration: float) -> str:
+    await asyncio.sleep(duration)
+    return f"{name} done"
+
+async def main():
+    async with asyncio.TaskGroup() as tg:
+        t1 = tg.create_task(worker("a", 1.0))
+        t2 = tg.create_task(worker("b", 2.0))
+        t3 = tg.create_task(worker("c", 0.5))
+    # All three are guaranteed done by the time we're past the `async with`.
+    print(t1.result(), t2.result(), t3.result())
+
+asyncio.run(main())
+```
+
+The `async with asyncio.TaskGroup() as tg:` block does three things:
+
+1. Inside the block, `tg.create_task(coro)` spawns a task *owned by this group*.
+2. At the end of the block, the group `await`s until *every* task it spawned has finished (normally or with an exception).
+3. If any task raised, the group cancels the remaining tasks and then re-raises. Multiple exceptions are collected into an `ExceptionGroup`.
+
+That third point is the big deal. With `create_task` alone, it's easy to lose track of background tasks, never await them, and have them silently swallow errors ("task was destroyed but it is pending!" in the logs). With `TaskGroup`, this is impossible: the `async with` exit is a *barrier*. You either get through it with all tasks completed, or you get an exception covering what went wrong.
+
+### Exception behavior
+
+If one task raises an exception, `TaskGroup`:
+
+1. Cancels every other task in the group.
+2. Waits for them to finish unwinding (which may take some time if they're holding resources).
+3. Re-raises at the `async with` exit as an `ExceptionGroup` (or `BaseExceptionGroup` if any were `BaseException`s).
+
+```python
+async def flaky():
+    raise RuntimeError("boom")
+
+async def main():
+    try:
+        async with asyncio.TaskGroup() as tg:
+            tg.create_task(flaky())
+            tg.create_task(asyncio.sleep(10))  # gets cancelled cleanly
+    except* RuntimeError as eg:
+        for exc in eg.exceptions:
+            print("caught:", exc)
+```
+
+The `except*` syntax (also 3.11+) is how you catch *some* of the exceptions inside an `ExceptionGroup`, leaving the others to propagate. You'll meet it again in the cancellation section.
+
+### Why "structured"?
+
+Structured concurrency borrows the idea from control flow. Nested `if` / `for` / `while` blocks respect scope: a `for` loop can't leak its iteration variable *past itself* in a way that leaves the containing function half-run. Tasks historically *could* leak — you could spawn a task in a function, return, and the task would outlive its caller, running on its own schedule, with no clear owner. Structured concurrency says: a task's lifetime must be bounded by a lexical region of code, so ownership is always clear.
+
+The payoff is that the rest of your program gets *simpler*. If you hold a lock, open a file, or allocate a buffer before the `async with TaskGroup()` block, you know nothing is still using that resource after the block exits — because nothing is still running after the block exits. Without that guarantee, resource cleanup becomes guesswork.
+
+> **Note:** `TaskGroup` arrived in 3.11. If you're on an earlier version, third-party libraries like `anyio` and `trio` have had structured concurrency for years; many codebases use `anyio.create_task_group()` for portability. For standard-library code on modern Python, `TaskGroup` is the right default.
+
+<details>
+<summary>Click to expand: when to still use `gather`</summary>
+
+`gather` is still perfectly good for short one-liners where you don't need a context-manager block and aren't worried about complex exception handling:
+
+```python
+results = await asyncio.gather(*[fetch(u) for u in urls])
+```
+
+The semantic differences: `gather` returns results in input order as a list; `TaskGroup` doesn't return anything — you collect results by holding the task objects and calling `.result()` after the block. `gather(..., return_exceptions=True)` gives you exceptions as values, which `TaskGroup` doesn't natively do. And `gather` works on 3.10.
+
+Rule of thumb: reach for `TaskGroup` when the tasks have meaningful lifetimes, when exceptions from one should cancel the others, or when you want ownership to be obvious in the code's structure. Reach for `gather` when you just want "run these together, give me the results."
+
+</details>

@@ -1,0 +1,74 @@
+---
+kind: section
+title: "Broadcasting gotchas"
+order: 4
+moduleSlug: "43-broadcasting-vectorization"
+---
+
+Broadcasting fails loudly when shapes are incompatible. The subtler problem is when it *succeeds* on shapes that are compatible by the rules but semantically wrong — a row vector getting treated as a column, a bias getting broadcast over the wrong axis, a reduction collapsing the axis you wanted to keep. These bugs never throw; they just produce wrong numbers. A handful of patterns cause almost all of them.
+
+### Silently-wrong shapes
+
+The most dangerous broadcast is the one that works when it shouldn't. Take a square tensor and row-normalize it without `keepdim` (we met this in the previous section):
+
+```python
+>>> x = torch.randn(4, 4)
+>>> x / x.sum(dim=1)        # divisor has shape (4,), broadcasts as (1, 4)
+```
+
+No error. The result looks plausible — all numbers, finite, nothing crazy. But you divided column `j` by the sum of row `j`, which is not what you wanted. This class of bug is lethal in model code because it doesn't crash during training; it just degrades your metrics in ways that look like "hyperparameters" if you don't suspect the shape math.
+
+The defense is twofold. First, use `keepdim=True` reflexively when the reduction result will be broadcast against the original. Second, when you suspect a shape bug, *print the shapes* — not the values. `print(x.sum(dim=1).shape)` tells you instantly whether you have `(4,)` or `(4, 1)`.
+
+### The `[N] * [N, 1]` vs `[N] * [1, N]` trap
+
+A 1-D tensor of length `N` right-aligns as `(1, N)` — a *row*, not a column. This is the single most common source of "why is my broadcast wrong":
+
+```python
+>>> v = torch.tensor([10, 20, 30])        # shape (3,)
+>>> m = torch.ones(3, 3)                  # shape (3, 3)
+>>> m * v                                 # (3, 3) * (3,) -> (3, 3) * (1, 3)
+tensor([[10., 20., 30.],
+        [10., 20., 30.],
+        [10., 20., 30.]])
+>>> m * v[:, None]                        # (3, 3) * (3, 1)
+tensor([[10., 10., 10.],
+        [20., 20., 20.],
+        [30., 30., 30.]])
+```
+
+Same tensors, same operation, different results. The first scales each *column* of `m` by the matching entry of `v`; the second scales each *row*. If you wanted per-row scaling and forgot the `[:, None]`, broadcasting gave you per-column scaling silently and the matrix still has the right shape.
+
+The general rule: a 1-D tensor of length `N` is always interpreted as `(1, N)` on the right. If you want it on the left (as a column), you have to say so — with `v[:, None]`, `v.unsqueeze(-1)`, or `v.view(-1, 1)`. All three are equivalent.
+
+### Scalar vs 0-d tensor
+
+Python scalars and 0-d tensors behave almost the same under broadcasting, but the "almost" matters. A Python `int` or `float` has shape `()` conceptually and gets wrapped into a 0-d tensor when it meets one — no broadcasting difficulty:
+
+```python
+>>> x = torch.tensor([1.0, 2.0, 3.0])
+>>> x + 5.0
+tensor([6., 7., 8.])
+```
+
+A 0-d tensor is a tensor with shape `()`, not a Python scalar:
+
+```python
+>>> s = torch.tensor(5.0)
+>>> s.shape
+torch.Size([])
+>>> s.dim()
+0
+>>> x + s
+tensor([6., 7., 8.])
+```
+
+The difference you can trip on: a 0-d tensor is *not* indexable. `s[0]` raises `IndexError`, where you might have expected it to just return the scalar. To get the Python number out, use `s.item()`. Likewise a 0-d tensor has `.ndim == 0` — so code that does `if t.ndim == 1` to special-case vectors will miss the 0-d case.
+
+A 1-element 1-d tensor (`torch.tensor([5.0])`, shape `(1,)`) is a *different animal* that broadcasts identically to the 0-d version in arithmetic but indexes differently. If your function is supposed to return "a single number," decide whether you want `()`, `(1,)`, or a Python `float` and document it — mixing them is a recipe for downstream bugs.
+
+### Broadcasting does not allocate (until it has to)
+
+One last thing worth knowing. Broadcasting is conceptually "stretch the size-1 axis to match the other side," but PyTorch does not materialize the stretched tensor in memory. The kernel reads the small tensor with a stride of 0 along the broadcast axis — it re-reads the same underlying bytes. That's why `x + bias` on a `(B, C, H, W)` image with a `(C,)` bias doesn't allocate a `B * C * H * W` copy of the bias.
+
+But: if you explicitly call `.expand(...)` and then do an op that requires a contiguous buffer (many in-place ops, some backward passes), PyTorch will materialize the expansion. The broadcast-by-itself is free; what you do with the result decides whether it stays free. The next section — `expand` vs `repeat` — makes this explicit.

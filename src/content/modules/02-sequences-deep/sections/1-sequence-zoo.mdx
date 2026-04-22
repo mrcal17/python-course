@@ -1,0 +1,38 @@
+---
+kind: section
+title: "The sequence zoo"
+order: 1
+moduleSlug: "02-sequences-deep"
+---
+
+When you ask a Python programmer "what sequence should I use?" the reflex answer is `list`. That's fine for most day-to-day code, but it hides a small zoo of sequence types that each earn their keep in the right situation. Before we go deep on slicing and unpacking it helps to know who's in the zoo and what each animal is for.
+
+A useful first cut is **container sequences vs flat sequences**.
+
+A *container sequence* holds references to arbitrary Python objects. The objects themselves live elsewhere on the heap; the sequence just holds pointers. `list`, `tuple`, and `collections.deque` are container sequences. They can hold anything — ints, strings, other lists, your own objects, mixed freely.
+
+A *flat sequence* stores the raw bytes of its elements inline, not references to boxed objects. `str`, `bytes`, `bytearray`, and `array.array` are flat. They're restricted to a single element kind (characters, bytes, or one C numeric type), but they use far less memory and are much cache-friendlier because there's no pointer indirection.
+
+With that framing, here's the zoo.
+
+- **`list`** — mutable container sequence. The default. Heterogeneous, resizable, O(1) append (amortized) and O(1) indexed access, but O(n) for insertion or deletion at the front. Supports slicing, slice assignment, and every sequence operation.
+
+- **`tuple`** — immutable container sequence. Two distinct uses, covered in detail later: a *record* (fields at known positions) and a *frozen list* (a homogeneous sequence you don't want mutated). Hashable if its elements are, which makes it usable as a dict key.
+
+- **`str`** — immutable flat sequence of Unicode code points. Despite appearances, `s[0]` is another `str` (Python has no separate character type). Heavily optimized and the one sequence whose multiplication, concatenation, and slicing you'll use without thinking.
+
+- **`bytes`** — immutable flat sequence of integers in `[0, 255]`. Used for binary data, protocol buffers, file contents you haven't decoded yet. `b[0]` is an `int`, not a length-1 `bytes` — a subtle but deliberate asymmetry with `str`.
+
+- **`bytearray`** — the mutable cousin of `bytes`. Same flat layout, but you can assign to slots and slices.
+
+- **`array.array`** — mutable flat sequence with a declared C type code (`'i'` for signed int, `'d'` for double, etc.). Memory is packed tight; for a million floats, `array.array('d', ...)` uses roughly 8 MB while the equivalent `list` holds a million `PyObject*` pointers plus a million boxed `float` objects — an order of magnitude more, plus the cache-locality hit. Not as fast as NumPy for math, but stdlib-only and great when you just want a dense buffer.
+
+- **`collections.deque`** — double-ended queue. Like `list` but with O(1) `append`/`pop` on *both* ends. Great for sliding windows, BFS queues, and "keep the last N items" patterns (via `maxlen`). We devote a whole section to it later.
+
+- **`range`** — lazy immutable sequence of integers in arithmetic progression. Doesn't materialize its values; `range(10**9)` takes constant memory. It really is a sequence — you can index it, slice it, ask its length, and `7 in range(10)` is `True` in O(1) thanks to the arithmetic check. It's just computed, not stored.
+
+- **`memoryview`** — a window onto another flat sequence's memory, zero-copy. Lets you slice a large `bytes` or `array` without duplicating the data. Specialized; we'll mostly ignore it, but it's good to know the name.
+
+The selection rule is usually short: use `list` unless you have a reason. The reasons to switch: **immutability** → `tuple` (or `str`/`bytes`); **deque-y access patterns** → `collections.deque`; **dense numeric data** → `array.array` (or NumPy, but that's not stdlib); **lazy arithmetic progression** → `range`; **binary I/O** → `bytes`/`bytearray`.
+
+Everything else in this module — slicing, striding, unpacking — applies uniformly to all of these. That's the point of the sequence protocol.

@@ -1,0 +1,88 @@
+---
+kind: section
+title: "Exception handling"
+order: 5
+moduleSlug: "26-concurrent-futures"
+---
+
+The one thing everyone gets wrong on their first week with `concurrent.futures`: **exceptions do not surface at `submit` time, and they do not surface when the worker raises them. They surface when you call `.result()`.**
+
+```python
+def will_crash():
+    raise ValueError("oops")
+
+with ThreadPoolExecutor() as executor:
+    future = executor.submit(will_crash)   # no exception yet
+    # ... time passes, task runs, task raises ValueError inside the worker ...
+    value = future.result()                # <-- raises ValueError HERE
+```
+
+The executor captures the exception, stashes it on the future, and returns control. The future is now in the "done" state — but its `.result()` re-raises. If nothing ever calls `.result()` on a failing future, the exception is effectively silent. This is the #1 source of "my batch job finished but half the work didn't happen and nobody noticed" bugs.
+
+### The common trap with `map`
+
+`executor.map(fn, iterable)` surfaces exceptions as you iterate. That means:
+
+```python
+with ThreadPoolExecutor() as executor:
+    results = list(executor.map(fetch, urls))   # one raises -> this raises
+```
+
+If any task raises, the first raise you hit when consuming the iterator stops the whole loop. The other results — including successful ones from tasks that had already finished — are thrown away. That's sometimes what you want (fail fast), and sometimes the opposite.
+
+### The safe pattern: catch per task
+
+When you want a partial-success batch, reach for `submit` + `as_completed` and wrap each `.result()` call:
+
+```python
+results = {}
+errors = {}
+with ThreadPoolExecutor() as executor:
+    future_to_url = {executor.submit(fetch, url): url for url in urls}
+    for future in as_completed(future_to_url):
+        url = future_to_url[future]
+        try:
+            results[url] = future.result()
+        except Exception as exc:
+            errors[url] = exc
+
+print(f"{len(results)} succeeded, {len(errors)} failed")
+```
+
+Now a failing task produces an `errors[url]` entry instead of killing the whole batch. You get to decide afterwards: retry, log and continue, abort, whatever.
+
+### `exception()` as an alternative
+
+If you don't want to use `try`/`except`, `future.exception()` returns the exception object (or `None` if the task succeeded) without raising. Same blocking behavior as `result()`, same timeout argument, but inspection-shaped instead of raise-shaped:
+
+```python
+for future in as_completed(futures):
+    if future.exception() is None:
+        process(future.result())
+    else:
+        log.error("task failed", exc_info=future.exception())
+```
+
+Both patterns are fine. Pick whichever reads better in the surrounding code.
+
+### Wrapping carefully
+
+A common helper for "run this in parallel, collect what succeeded, surface what failed" looks roughly like this:
+
+```python
+def run_all(fn, items, max_workers=8):
+    ok, bad = [], []
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        futures = {executor.submit(fn, x): x for x in items}
+        for future in as_completed(futures):
+            item = futures[future]
+            try:
+                ok.append((item, future.result()))
+            except Exception as exc:
+                bad.append((item, exc))
+    return ok, bad
+```
+
+The key property: **one bad task doesn't silently disappear, and it doesn't kill the batch**. That's the behavior you almost always want in production code that fans out work.
+
+> **Note:** Exceptions from a `ProcessPoolExecutor` cross a pickle boundary on their way back. If your exception class isn't picklable (rare but possible for custom exceptions with non-picklable attributes), you'll see the re-raised exception mutate into a `concurrent.futures.process.BrokenProcessPool` or similar. If you're designing custom exceptions for code that runs in worker processes, keep them simple and picklable.

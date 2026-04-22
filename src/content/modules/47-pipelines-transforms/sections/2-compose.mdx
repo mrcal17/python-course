@@ -1,0 +1,60 @@
+---
+kind: section
+title: "Compose"
+order: 2
+moduleSlug: "47-pipelines-transforms"
+---
+
+Once a transform is just a callable, `Compose` is a four-line class:
+
+```python
+class Compose:
+    def __init__(self, transforms):
+        self.transforms = list(transforms)
+
+    def __call__(self, sample):
+        for t in self.transforms:
+            sample = t(sample)
+        return sample
+```
+
+That is the entire abstraction. `Compose([t1, t2, t3])(x)` is `t3(t2(t1(x)))` — the same thing you would have written by hand, only now the pipeline is a value you can print, pass around, append to, and introspect. torchvision's `T.Compose`, HuggingFace's `Compose`, `tf.data`'s `.map`-chains, Keras preprocessing pipelines — all the same shape, wrapping the same four-line loop.
+
+The interesting part is not the mechanism; it's the discipline `Compose` imposes on the transforms you put inside it. The pipeline only works if every transform's output is a valid input for the next one. A transform that returns a `PIL.Image` from a tensor input will silently break the next transform that expected a tensor. The moment you have this split, the whole abstraction rots — you start writing `if isinstance(x, Tensor): ...` inside every transform, and by then you've lost.
+
+So the rule for any non-trivial pipeline is: **pick a sample type and stick to it, end to end**. For image pipelines that means tensors from the first transform on (`Decode` converts bytes to tensor; nothing before that, nothing after goes back). For text it means `list[int]` tokens, or a `dict[str, Tensor]` once batched. For mixed modalities it usually means `dict[str, Tensor]`, with each transform operating on a named key and passing everything else through unchanged. A pipeline whose sample type drifts across stages is not composable.
+
+Ordering matters, and has one rule you break at your peril: **normalization is always last**, and augmentation happens before it. If you normalize first and then apply a random horizontal flip, the flip is fine. If you normalize first and then `RandomBrightness(0.3)`, the brightness shift lands on already-centered values, and the meaning of "brightness" has changed. If you clip to `[0, 1]` after normalizing to mean 0, you've destroyed half your distribution. The default training pipeline order is:
+
+```
+Resize / Crop
+  -> RandomCrop, Flip, ColorJitter (augmentation)
+    -> ToTensor / Decode (if not already)
+      -> Normalize
+        -> (emit batch)
+```
+
+For segmentation and detection the constraint gets sharper: the same geometric augmentation must apply to the image *and* the label. A random crop that slices the image at `(y0, x0)` must slice the mask at the same `(y0, x0)`, or the labels no longer align with the pixels. torchvision v2's answer is a sample-shaped input: you pass a dict like `{"image": img, "mask": mask}` (or a tuple), and geometric transforms that know about masks apply themselves to both keys; appearance transforms like `ColorJitter` only touch the image. The underlying pattern is the one from the previous section — transforms that need to see multiple tensors at once take the whole sample dict, rather than a single tensor.
+
+```python
+# torchvision.transforms.v2 — roughly
+import torchvision.transforms.v2 as T
+
+train_transform = T.Compose([
+    T.RandomResizedCrop(224),          # touches image and mask
+    T.RandomHorizontalFlip(p=0.5),     # touches image and mask
+    T.ColorJitter(brightness=0.2),     # touches image only
+    T.ToDtype(torch.float32, scale=True),
+    T.Normalize(mean=[0.485, 0.456, 0.406],
+                std=[0.229, 0.224, 0.225]),
+])
+```
+
+> **Warning:** A common mistake is to build a single `Compose` and share it between training and evaluation. Don't. The evaluation pipeline should be deterministic — no random crop, no flip, no jitter — and often uses a different resize strategy (center crop instead of random). Build two composes, one for each mode, in the same file so the delta is obvious. The capstone will make this mistake easy to avoid by having you instantiate pipelines explicitly.
+
+<details>
+<summary>Click to expand: why not just write a function?</summary>
+
+Nothing is stopping you. `def train_transform(x): ...` works and for simple cases may be clearer. The moment you want to *swap* a step (replace `RandomHorizontalFlip` with `RandomVerticalFlip` from a config file), or *inspect* the pipeline (print it, serialize it, hash it for caching), or *compose dynamically* (prepend a decoder only when the input is bytes), the declarative list representation wins. The overhead is one class and one extra indirection; the payoff is that the pipeline becomes a value instead of a closed block of code.
+
+</details>

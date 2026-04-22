@@ -1,0 +1,576 @@
+- id: q01
+  type: mcq
+  question: "In the data-pipeline model from this module, what is the minimal contract a 'transform' has to satisfy?"
+  choices:
+    - "It must inherit from `torch.nn.Module` so it can be registered and moved to a device."
+    - "It must be decorated with `@transform` so the pipeline knows to include it."
+    - "It must be a callable whose signature maps a sample to a sample (`Callable[[Sample], Sample]`)."
+    - "It must be a subclass of `torchvision.transforms.Transform` and implement `forward`."
+  answer: 2
+  explanation: "The entire abstraction is 'a callable that maps a sample to a sample.' Functions, lambdas, `functools.partial`s, classes with `__call__`, and `nn.Module` instances all satisfy it — the pipeline does not care which concrete form you used. There is no required base class."
+  section: "1-transform-as-callable"
+  sectionTitle: "Transform as callable"
+
+- id: q02
+  type: mcq
+  question: "Why is normalization almost always the LAST transform in an image augmentation pipeline?"
+  choices:
+    - "Because torchvision refuses to apply `Normalize` before other transforms."
+    - "Because geometric and photometric augmentations expect unnormalized inputs; flipping a mean-centered image is fine, but `ColorJitter` on an already-centered tensor changes the meaning of 'brightness'."
+    - "Because normalization requires the tensor to be contiguous, and only the last transform can ensure that."
+    - "Because `Normalize` can only run on the GPU, and later transforms stay on CPU."
+  answer: 1
+  explanation: "Augmentations like `ColorJitter`, `AddNoise(sigma)`, or clipping to `[0, 1]` are defined in the original value space. Normalizing first shifts the mean to 0 and rescales by std, after which a 'brightness shift of 0.3' no longer means what the author intended and clipping destroys half the distribution. Geometric augmentations (flip, crop) are invariant to normalization order, but the full pipeline has to assume the worst, so normalize is last."
+  section: "2-compose"
+  sectionTitle: "Compose"
+
+- id: q03
+  type: mcq
+  question: "Why should augmentation fire during training but not during evaluation?"
+  choices:
+    - "Because evaluation batches are typically smaller, and augmentation would overflow memory."
+    - "Because stochastic transforms at eval time make results irreproducible, introduce variance that hides true model performance, and measure something other than 'what would this model predict on the real sample'."
+    - "Because `torch.no_grad()` disables `random.random()` and the augmentation would silently become a no-op."
+    - "Because `Compose` raises a `RuntimeError` when run in `eval()` mode."
+  answer: 1
+  explanation: "Eval must be deterministic so you can compare runs and models; augmentation injects variance that makes comparisons unreliable and noisier (you need more samples for the same statistical power). Operationally the model's job at test time is to classify the sample you hand it, not a random crop of it. The usual fix is to build two composes, one for each mode."
+  section: "3-augmentation"
+  sectionTitle: "Augmentation"
+
+- id: q04
+  type: mcq
+  question: "You have a 400GB text corpus on disk. You want to stream it through a transform pipeline without ever holding it all in memory. Which Python construct is the natural fit for each stage of the pipeline?"
+  choices:
+    - "A list comprehension, because comprehensions are lazy by default."
+    - "A generator — a function that `yield`s one sample at a time and keeps its state suspended between calls, so only one sample is in flight at any moment."
+    - "A coroutine using `async def`, because async is required for large-file I/O."
+    - "A `multiprocessing.Pool`, because streaming requires parallelism to work at all."
+  answer: 1
+  explanation: "Generators are pull-based and lazy: nothing is read from disk until the consumer asks for the next sample, and no value lives past one iteration of the outer loop. Comprehensions materialize a list; async is orthogonal (useful for I/O concurrency but not for laziness); multiprocessing is a parallelism tool, not a streaming one. The streaming discipline is that nothing in the middle of the pipeline is ever fully materialized."
+  section: "4-streaming-pipelines"
+  sectionTitle: "Streaming pipelines"
+
+- id: q05
+  type: mcq
+  question: "Which of these transforms is a SAFE candidate to cache to disk (run once, reuse on every epoch)?"
+  choices:
+    - "`RandomHorizontalFlip(p=0.5)` — we want every epoch to see roughly half the samples flipped, so caching is fine."
+    - "`RandomCrop(224)` — the crop coordinates are random but deterministic once chosen, so caching one crop per sample is correct."
+    - "Tokenizing a fixed text corpus with a fixed BPE vocabulary — the output is a pure function of the input, so we run it once and memory-map the resulting token IDs on every subsequent run."
+    - "`ColorJitter(brightness=0.3)` — caching is fine because the jitter per-sample is small."
+  answer: 2
+  explanation: "You cache transforms that are deterministic and input-only — load, decode, tokenize, maybe resize. Anything stochastic (random crop, flip, jitter) must NOT be cached, or every epoch sees the identical augmented output and you've turned a regularizer into a constant. Pre-tokenized corpora are the canonical example of a cacheable transform and are the reason `.bin` files of token IDs are ubiquitous in LM training."
+  section: "5-caching-prefetching"
+  sectionTitle: "Caching and prefetching"
+
+- id: q06
+  type: mcq
+  question: "To make a PyTorch training run with `num_workers=4` fully deterministic, which of the following are necessary? (Pick the most complete answer.)"
+  choices:
+    - "Call `torch.manual_seed(seed)` once at startup. That's sufficient because `torch.manual_seed` also seeds `random` and `numpy`."
+    - "Seed `random`, `numpy`, `torch` (CPU), and `torch.cuda` in the main process, and pass a `worker_init_fn` that reseeds `random` and `numpy` inside each DataLoader worker using `torch.initial_seed()`."
+    - "Seed only `torch`; Python's `random` and NumPy don't affect training reproducibility."
+    - "Set `PYTHONHASHSEED=0` and nothing else — that covers all RNGs."
+  answer: 1
+  explanation: "`torch.manual_seed` does NOT seed `random` or `numpy`; they have separate state. Each DataLoader worker is a separate process with its own generator state, so you need `worker_init_fn` to seed `random` and NumPy inside each worker — `torch.initial_seed()` returns a per-worker PyTorch-derived seed you can relay. Without `worker_init_fn`, workers produce duplicate samples (fork) or unreproducible ones (spawn)."
+  section: "6-reproducibility"
+  sectionTitle: "Reproducibility"
+
+- id: q07
+  type: mcq
+  question: "What does `torch.use_deterministic_algorithms(True)` primarily trade off?"
+  choices:
+    - "Memory, in exchange for slightly lower peak RAM."
+    - "Numerical precision — it switches from fp32 to fp64 internally."
+    - "Speed — it forces ops onto deterministic code paths, disables some cuDNN autotuning, and will raise (or warn) on ops that have no deterministic implementation. The overhead on a typical conv net is 10-50%."
+    - "Portability — it disables GPU execution entirely."
+  answer: 2
+  explanation: "Determinism costs you speed. Several PyTorch ops have non-deterministic fast paths (certain convolutions, reductions, scatters); `use_deterministic_algorithms(True)` forces them onto slower deterministic paths and refuses to run ops that have no deterministic implementation at all. You also typically set `cudnn.deterministic=True, cudnn.benchmark=False`, losing the autotuning. You pay this price for bit-exact reproducibility — debugging a diverging run, a research paper, or a regression test."
+  section: "6-reproducibility"
+  sectionTitle: "Reproducibility"
+
+- id: q08
+  type: mcq
+  question: "Why is `__repr__` on a stateful transform (e.g. one that stores `mean` and `std`) worth writing, even though it's 'just debugging output'?"
+  choices:
+    - "`Compose` calls `__repr__` to decide execution order."
+    - "Pipelines grow long and get printed for inspection. Without good `__repr__`s, `Compose(Resize(224), Normalize(mean=0.5, std=2.0))` shows as `Compose(<function resize at 0x7f...>, <Normalize object at 0x7f...>)`, which is useless during experimentation and config-file debugging."
+    - "It's required by the `typing.Protocol` for transforms."
+    - "`__repr__` is necessary for pickling, and without it `DataLoader` workers can't be started."
+  answer: 1
+  explanation: "The reason is entirely pragmatic. When you print a `Compose` to check what your pipeline is actually doing (which you will, many times), the default `<Foo object at 0x...>` representation tells you nothing about the configuration. A three-line `__repr__` showing the constructor arguments pays itself back many times over during experimentation. None of the other answers are true — `Compose` doesn't introspect transforms, there's no pipeline Protocol enforcing repr, and pickling uses `__reduce__`/`__getstate__`, not `__repr__`."
+  section: "1-transform-as-callable"
+  sectionTitle: "Transform as callable"
+
+- id: q09
+  type: mcq
+  question: "For a segmentation dataset (image + mask pair), what's the problem with running geometric augmentation on the image and mask separately?"
+  choices:
+    - "It's twice as slow because the same transform runs twice."
+    - "A random crop that slices the image at `(y0, x0)` must slice the mask at the SAME `(y0, x0)` or the labels no longer align with the pixels — two independent calls sample two different random crops and the pair is corrupted."
+    - "Masks are not tensors in torchvision v2 and can't be augmented at all."
+    - "`RandomHorizontalFlip` is actually deterministic on masks, so only the image gets flipped."
+  answer: 1
+  explanation: "Geometric transforms with per-sample randomness (random crop, rotation, flip) must apply the SAME random parameters to both image and mask; otherwise the target pixels no longer correspond to the input pixels and the loss is computed against garbage. The v2 API handles this by taking a sample dict (`{'image': ..., 'mask': ...}`) so the transform draws the crop coords once and applies to both keys. Appearance transforms (`ColorJitter`) only touch the image."
+  section: "2-compose"
+  sectionTitle: "Compose"
+
+- id: q10
+  type: mcq
+  question: "What does `DataLoader(prefetch_factor=2, num_workers=4)` do for throughput?"
+  choices:
+    - "It doubles the training throughput by running the optimizer step twice."
+    - "It hides batch-preparation latency behind the training step — while the GPU runs step N, up to 8 batches (4 workers x 2 each) are being prepared. It does NOT add throughput beyond whatever the workers can produce — it only hides the latency."
+    - "It shuffles the dataset using a 2-sample reservoir."
+    - "It enables deterministic seeding across workers."
+  answer: 1
+  explanation: "Prefetching is a latency-hiding knob: while the training step runs, workers prepare the next batches in parallel. If prep is faster than the step, the training loop never waits. If prep is slower than the step, prefetching gains you nothing — you're CPU-bound and the fix is elsewhere (more workers, cheaper transforms, GPU-side preprocessing). `prefetch_factor=2` is the default and usually the right value; the knob you actually tune is `num_workers`."
+  section: "5-caching-prefetching"
+  sectionTitle: "Caching and prefetching"
+
+- id: q11
+  type: predict-output
+  code: |
+    class AddOne:
+        def __call__(self, x):
+            return x + 1
+
+    class Double:
+        def __call__(self, x):
+            return x * 2
+
+    class Compose:
+        def __init__(self, transforms):
+            self.transforms = list(transforms)
+        def __call__(self, x):
+            for t in self.transforms:
+                x = t(x)
+            return x
+
+    p1 = Compose([AddOne(), Double()])
+    p2 = Compose([Double(), AddOne()])
+    print(p1(3))
+    print(p2(3))
+  accepted:
+    - "8\n7"
+    - "8\n7\n"
+  explanation: "`p1` is `Double(AddOne(3)) = Double(4) = 8`. `p2` is `AddOne(Double(3)) = AddOne(6) = 7`. Same two transforms, different composition order, different result — which is precisely why the order of transforms in a pipeline is a load-bearing decision, not a style choice."
+  section: "2-compose"
+  sectionTitle: "Compose"
+
+- id: q12
+  type: predict-output
+  code: |
+    import random
+
+    class RandomApply:
+        def __init__(self, transform, p):
+            self.transform = transform
+            self.p = p
+        def __call__(self, x):
+            if random.random() < self.p:
+                return self.transform(x)
+            return x
+
+    random.seed(0)
+    neg = RandomApply(lambda v: -v, p=0.5)
+    out = [neg(1) for _ in range(6)]
+    print(out)
+  accepted:
+    - "[1, 1, -1, -1, 1, -1]"
+    - "[1, 1, -1, -1, 1, -1]\n"
+  explanation: "With `random.seed(0)`, Python's `random.random()` produces a deterministic sequence — some values are less than 0.5 (transform fires, negating 1 to -1), some are not (pass-through, stays 1). The exact pattern for this seed is `[1, 1, -1, -1, 1, -1]`. The key takeaway is that fixing the seed makes a stochastic transform reproducible — the same seed produces the same trajectory. Without `random.seed(0)` you'd get a different sequence on every run."
+  section: "3-augmentation"
+  sectionTitle: "Augmentation"
+
+- id: q13
+  type: predict-output
+  code: |
+    def gen_numbers(n):
+        for i in range(n):
+            yield i
+
+    def double(stream):
+        for x in stream:
+            yield x * 2
+
+    def drop_zero(stream):
+        for x in stream:
+            if x != 0:
+                yield x
+
+    pipeline = drop_zero(double(gen_numbers(4)))
+    print(list(pipeline))
+  accepted:
+    - "[2, 4, 6]"
+    - "[2, 4, 6]\n"
+  explanation: "`gen_numbers(4)` yields 0, 1, 2, 3. `double` yields 0, 2, 4, 6. `drop_zero` filters out the 0, leaving 2, 4, 6. Only one value is in flight at a time through the pipeline — `list(...)` at the end is the only place that materializes. If you were streaming a huge corpus you would NOT call `list()`; you'd iterate instead."
+  section: "4-streaming-pipelines"
+  sectionTitle: "Streaming pipelines"
+
+- id: q14
+  type: predict-output
+  code: |
+    from itertools import islice
+
+    def infinite_counter():
+        i = 0
+        while True:
+            yield i
+            i += 1
+
+    first_three = list(islice(infinite_counter(), 3))
+    print(first_three)
+    # ask again, fresh generator
+    first_five = list(islice(infinite_counter(), 5))
+    print(first_five)
+  accepted:
+    - "[0, 1, 2]\n[0, 1, 2, 3, 4]"
+    - "[0, 1, 2]\n[0, 1, 2, 3, 4]\n"
+  explanation: "`islice` pulls the first N values from a generator without consuming the rest, which is the safe way to peek into an infinite or huge stream. Each call to `infinite_counter()` creates a FRESH generator with its own state starting at 0, so the two prints are independent — they don't share an iterator. This is exactly how you would debug a streaming pipeline: `for sample in islice(pipeline, 5): print(sample)`."
+  section: "4-streaming-pipelines"
+  sectionTitle: "Streaming pipelines"
+
+- id: q15
+  type: predict-output
+  code: |
+    class Normalize:
+        def __init__(self, mean, std):
+            self.mean = mean
+            self.std = std
+        def __call__(self, x):
+            return (x - self.mean) / self.std
+        def __repr__(self):
+            return f"Normalize(mean={self.mean}, std={self.std})"
+
+    class Compose:
+        def __init__(self, transforms):
+            self.transforms = list(transforms)
+        def __call__(self, x):
+            for t in self.transforms:
+                x = t(x)
+            return x
+        def __repr__(self):
+            body = ",\n  ".join(repr(t) for t in self.transforms)
+            return f"Compose(\n  {body}\n)"
+
+    p = Compose([Normalize(0.5, 2.0), Normalize(0.0, 1.0)])
+    print(p)
+  accepted:
+    - "Compose(\n  Normalize(mean=0.5, std=2.0),\n  Normalize(mean=0.0, std=1.0)\n)"
+    - "Compose(\n  Normalize(mean=0.5, std=2.0),\n  Normalize(mean=0.0, std=1.0)\n)\n"
+  explanation: "Because both `Normalize` and `Compose` define `__repr__`, printing the pipeline produces a readable multi-line description. Container `__repr__`s work by calling `repr()` on their elements — exactly like `list.__repr__` formats each item with `repr()`. This is why it's worth giving every stateful transform a `__repr__`: it composes automatically and gives you a one-glance view of any nested pipeline."
+  section: "1-transform-as-callable"
+  sectionTitle: "Transform as callable"
+
+- id: q16
+  type: predict-output
+  code: |
+    from functools import lru_cache
+
+    call_count = [0]
+
+    @lru_cache(maxsize=16)
+    def expensive(x):
+        call_count[0] += 1
+        return x * x
+
+    expensive(3)
+    expensive(3)
+    expensive(4)
+    expensive(3)
+    expensive(5)
+    print(call_count[0])
+  accepted:
+    - "3"
+    - "3\n"
+  explanation: "`lru_cache` returns the cached output when called with the same arguments. The unique inputs are 3, 4, and 5 — three real invocations — and the repeat calls to `expensive(3)` hit the cache. This is exactly the pattern used for caching deterministic transforms like `decode_image(path)` in a DataLoader: same input, same output, skip the work."
+  section: "5-caching-prefetching"
+  sectionTitle: "Caching and prefetching"
+
+- id: q17
+  type: predict-output
+  code: |
+    import random
+
+    random.seed(42)
+    a = [random.random() for _ in range(3)]
+
+    random.seed(42)
+    b = [random.random() for _ in range(3)]
+
+    print(a == b)
+    c = [random.random() for _ in range(3)]
+    print(a == c)
+  accepted:
+    - "True\nFalse"
+    - "True\nFalse\n"
+  explanation: "Seeding the generator with the same seed produces the same sequence, so `a == b`. After that, the generator state is past those three values — `c` draws the NEXT three, which are different, so `a != c`. This is the whole reason seeding works for pipeline reproducibility: seed at the start of training, and the entire trajectory of random draws is fixed."
+  section: "6-reproducibility"
+  sectionTitle: "Reproducibility"
+
+- id: q18
+  type: predict-output
+  code: |
+    class Pipeline:
+        def __init__(self, *transforms):
+            self.transforms = transforms
+        def __call__(self, sample):
+            for t in self.transforms:
+                sample = t(sample)
+            return sample
+
+    def clip(lo, hi):
+        return lambda x: max(lo, min(hi, x))
+
+    def shift(k):
+        return lambda x: x + k
+
+    p = Pipeline(shift(5), clip(0, 10))
+    print(p(-10))
+    print(p(3))
+    print(p(20))
+  accepted:
+    - "0\n8\n10"
+    - "0\n8\n10\n"
+  explanation: "`shift(5)` adds 5, then `clip(0, 10)` bounds. `-10 + 5 = -5`, clipped to 0. `3 + 5 = 8`, in range. `20 + 5 = 25`, clipped to 10. Closures returned from factory functions are full citizens of the pipeline because they satisfy the callable-as-transform protocol — no class needed when state is just a captured constant."
+  section: "1-transform-as-callable"
+  sectionTitle: "Transform as callable"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Compose` is supposed to thread each sample through the transforms in order, but it returns the original input every time. Fix the bug."
+  starter: |
+    class Compose:
+        def __init__(self, transforms):
+            self.transforms = list(transforms)
+
+        def __call__(self, sample):
+            for t in self.transforms:
+                t(sample)  # output is thrown away
+            return sample
+  tests: |
+    def test_single_transform():
+        p = Compose([lambda x: x + 1])
+        assert p(3) == 4
+    def test_two_transforms_in_order():
+        p = Compose([lambda x: x + 1, lambda x: x * 2])
+        assert p(3) == 8
+    def test_empty_compose_is_identity():
+        p = Compose([])
+        assert p(7) == 7
+    def test_ordering_matters():
+        p1 = Compose([lambda x: x + 1, lambda x: x * 2])
+        p2 = Compose([lambda x: x * 2, lambda x: x + 1])
+        assert p1(3) != p2(3)
+  explanation: "The loop calls each transform but discards the return value, so `sample` never changes. The fix is to reassign: `sample = t(sample)`. This is the canonical 'thread state through a loop' pattern — same shape as `functools.reduce(lambda s, t: t(s), self.transforms, sample)`. Either works; explicit reassignment is usually clearer."
+  section: "2-compose"
+  sectionTitle: "Compose"
+
+- id: q20
+  type: fix-bug
+  prompt: "`RandomApply` is supposed to apply `transform` with probability `p`. Fix the bugs so the tests pass. Stdlib-only (no torch)."
+  starter: |
+    import random
+
+    class RandomApply:
+        def __init__(self, transform, p):
+            self.transform = transform
+            self.p = p
+
+        def __call__(self, x):
+            # always applies, probability is ignored
+            return self.transform(x)
+  tests: |
+    import random
+
+    def test_p_zero_never_applies():
+        random.seed(0)
+        r = RandomApply(lambda v: v + 100, p=0.0)
+        # over many calls, output must always equal input
+        assert all(r(5) == 5 for _ in range(50))
+
+    def test_p_one_always_applies():
+        random.seed(0)
+        r = RandomApply(lambda v: v + 100, p=1.0)
+        assert all(r(5) == 105 for _ in range(50))
+
+    def test_p_half_mixes():
+        random.seed(0)
+        r = RandomApply(lambda v: v + 100, p=0.5)
+        outs = [r(5) for _ in range(200)]
+        # rough check: some applied, some not
+        applied = sum(1 for o in outs if o == 105)
+        not_applied = sum(1 for o in outs if o == 5)
+        assert applied > 50
+        assert not_applied > 50
+        assert applied + not_applied == 200
+  explanation: "The starter ignores `self.p` entirely. The fix: compare a fresh uniform draw to `p`, and only apply the transform if `random.random() < self.p`. Full body: `return self.transform(x) if random.random() < self.p else x`. The distribution test passes because for `p=0.5` across 200 trials, Chebyshev gives you a tight bound well inside the 50/150 thresholds."
+  section: "3-augmentation"
+  sectionTitle: "Augmentation"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Cache` is supposed to memoize transform outputs by their input, but it always recomputes. Fix the bug. Stdlib-only."
+  starter: |
+    class Cache:
+        def __init__(self, transform):
+            self.transform = transform
+            self.store = {}
+
+        def __call__(self, x):
+            # computes every call, never consults the store
+            return self.transform(x)
+  tests: |
+    def test_caches_on_second_call():
+        calls = [0]
+        def expensive(x):
+            calls[0] += 1
+            return x * x
+        c = Cache(expensive)
+        c(3)
+        c(3)
+        c(3)
+        assert calls[0] == 1
+
+    def test_different_keys_compute_once_each():
+        calls = [0]
+        def expensive(x):
+            calls[0] += 1
+            return x * x
+        c = Cache(expensive)
+        c(2); c(3); c(4); c(2); c(3); c(4)
+        assert calls[0] == 3
+
+    def test_returns_same_value():
+        c = Cache(lambda x: x + 1)
+        assert c(5) == 6
+        assert c(5) == 6
+  explanation: "The starter stores `self.store` but never reads it. The fix: check the cache first, compute-and-store on miss, return the cached value on hit. Idiomatic body: `if x not in self.store: self.store[x] = self.transform(x)` then `return self.store[x]`. For unhashable inputs you'd need a different key, but the tests all use ints. This is exactly the pattern that `functools.lru_cache` implements for free — when it applies, prefer that to rolling your own."
+  section: "5-caching-prefetching"
+  sectionTitle: "Caching and prefetching"
+
+- id: q22
+  type: fix-bug
+  prompt: "`set_seed` is supposed to make a run reproducible, but two calls with the same seed produce different sequences. Fix it. Stdlib-only (no torch/numpy)."
+  starter: |
+    import random
+
+    def set_seed(seed):
+        pass  # does nothing
+
+    def draw_three():
+        return [random.random() for _ in range(3)]
+  tests: |
+    def test_same_seed_produces_same_sequence():
+        set_seed(42)
+        a = draw_three()
+        set_seed(42)
+        b = draw_three()
+        assert a == b
+
+    def test_different_seeds_produce_different_sequences():
+        set_seed(1)
+        a = draw_three()
+        set_seed(2)
+        b = draw_three()
+        assert a != b
+
+    def test_reseed_resets():
+        set_seed(100)
+        first = draw_three()
+        more = draw_three()  # advances state
+        assert first != more
+        set_seed(100)
+        again = draw_three()
+        assert again == first
+  explanation: "The body is empty, so `random`'s state is whatever Python initialized at interpreter startup, which is the same across the two calls in test 1 only by accident (actually it's because draw_three() doesn't re-seed, so after the first draw the state has advanced and the second call sees different numbers — test 1 fails). The fix: `random.seed(seed)` in the body. In real training you seed `random`, `numpy.random`, `torch.manual_seed`, AND `torch.cuda.manual_seed_all` — one per RNG — but for this stdlib-only test just `random.seed(seed)` is enough."
+  section: "6-reproducibility"
+  sectionTitle: "Reproducibility"
+
+- id: q23
+  type: refactor
+  prompt: "The training setup below uses one giant `if/elif` to choose between train and eval transforms, with augmentation hidden behind a boolean flag that has to be passed through by every caller. Refactor it into two separate `Compose`-like pipelines that can be chosen at the call site, with no flag threading. All tests must continue to pass."
+  starter: |
+    import random
+
+    def resize(x):
+        return f"resized({x})"
+
+    def center_crop(x):
+        return f"center({x})"
+
+    def random_crop(x):
+        return f"random({x})"
+
+    def flip(x):
+        return f"flipped({x})"
+
+    def normalize(x):
+        return f"norm({x})"
+
+    def pipeline(sample, mode):
+        if mode == "train":
+            x = resize(sample)
+            x = random_crop(x)
+            # flip is stochastic but we always apply it in this mode
+            x = flip(x)
+            x = normalize(x)
+            return x
+        elif mode == "eval":
+            x = resize(sample)
+            x = center_crop(x)
+            x = normalize(x)
+            return x
+        else:
+            raise ValueError(mode)
+  tests: |
+    def test_train_result():
+        assert pipeline("img", "train") == "norm(flipped(random(resized(img))))"
+    def test_eval_result():
+        assert pipeline("img", "eval") == "norm(center(resized(img)))"
+  explanation: "The idiomatic refactor is to express each mode as a `Compose` value and drop the flag. Roughly:\n\n```python\nclass Compose:\n    def __init__(self, transforms):\n        self.transforms = list(transforms)\n    def __call__(self, x):\n        for t in self.transforms:\n            x = t(x)\n        return x\n\ntrain_pipeline = Compose([resize, random_crop, flip, normalize])\neval_pipeline  = Compose([resize, center_crop,       normalize])\n\ndef pipeline(sample, mode):\n    return {'train': train_pipeline, 'eval': eval_pipeline}[mode](sample)\n```\n\nThe payoff: swapping a transform touches one line, adding a new mode is one entry in the dict, the pipeline itself becomes a printable value. The flag-threading form pushes the 'am I training' concern into every caller; the Compose form isolates it."
+  section: "2-compose"
+  sectionTitle: "Compose"
+
+- id: q24
+  type: refactor
+  prompt: "`load_and_process` materializes the entire dataset as a list, which fails for large corpora. Refactor it to a streaming generator pipeline that processes one line at a time and lets the caller consume with `next()` or `for`. Keep the same per-sample behavior: strip whitespace, drop empty lines, uppercase, yield. All tests must pass. Stdlib-only."
+  starter: |
+    def load_and_process(lines):
+        # lines is any iterable of strings
+        result = []
+        all_lines = list(lines)         # materializes everything
+        stripped = [l.strip() for l in all_lines]   # materializes again
+        nonempty = [l for l in stripped if l]       # and again
+        upper = [l.upper() for l in nonempty]       # and again
+        return upper
+  tests: |
+    def test_basic_pipeline():
+        out = list(load_and_process(["hello", "  world  ", "", "x"]))
+        assert out == ["HELLO", "WORLD", "X"]
+
+    def test_is_lazy():
+        # the key test: the input iterable may be infinite
+        def endless():
+            n = 0
+            while True:
+                yield f"line{n}"
+                n += 1
+        import itertools
+        result = list(itertools.islice(load_and_process(endless()), 3))
+        assert result == ["LINE0", "LINE1", "LINE2"]
+
+    def test_empty_input():
+        assert list(load_and_process([])) == []
+  explanation: "Replace each intermediate list with a single pass that yields. One idiomatic form:\n\n```python\ndef load_and_process(lines):\n    for raw in lines:\n        stripped = raw.strip()\n        if stripped:\n            yield stripped.upper()\n```\n\nOnly one line is in memory at a time, and the pipeline works on infinite streams — the `test_is_lazy` test (using `islice` on an endless generator) would hang forever against the list-based starter because `list(lines)` never returns. This is the streaming discipline from Section 4: nothing in the middle of the pipeline is ever fully materialized. You could also chain three generators (`_strip`, `_drop_empty`, `_upper`) — equivalent semantics, same laziness, more readable if the steps are complex."
+  section: "4-streaming-pipelines"
+  sectionTitle: "Streaming pipelines"
+
+- id: q25
+  type: short-answer
+  question: "A colleague reports that two training runs with the same `set_seed(0)` at startup produce different trajectories. They're using `DataLoader(num_workers=4, shuffle=True)` on a standard image pipeline with random crops and flips. What's the most likely cause, and what's the fix?"
+  reference: "The most likely cause is that the DataLoader workers are not being seeded deterministically. The main-process `set_seed(0)` only seeds the main process's `random`, `numpy`, and `torch` generators. When `num_workers>0`, each worker is a separate process with its own copy of those generators, and without a `worker_init_fn` their states are determined by the OS (fork inherits, spawn starts fresh) in a way that is not reproducible across runs. Since the augmentation transforms (random crop, random flip) run inside workers, the sequence of augmented samples differs across runs, which drives the trajectory divergence. The fix is to pass a `worker_init_fn` that reseeds `random` and `numpy` inside each worker using `torch.initial_seed()` (which PyTorch has already set to a deterministic per-worker value), e.g. `def worker_init_fn(wid): base = torch.initial_seed(); random.seed(base); np.random.seed(base % 2**32)`. Additional contributors that may need to be addressed on top of this: `torch.backends.cudnn.benchmark=False` and `torch.use_deterministic_algorithms(True)` for bit-exact GPU kernels, and `CUBLAS_WORKSPACE_CONFIG=:4096:8` in the environment."
+  explanation: "Points the answer should hit: (1) main-process seeding does not reach worker processes — each worker has independent generator state; (2) `random` and `numpy` specifically need reseeding because `torch.manual_seed` doesn't cover them; (3) `worker_init_fn` is the hook, and `torch.initial_seed()` inside a worker returns a per-worker deterministic seed derived from the main seed; (4) optionally: cuDNN/determinism flags and `CUBLAS_WORKSPACE_CONFIG` for full bit-exactness. An answer that blames non-deterministic GPU kernels alone misses the much-more-common root cause."
+  section: "6-reproducibility"
+  sectionTitle: "Reproducibility"

@@ -1,0 +1,65 @@
+---
+kind: section
+title: "TypeVar and generic functions"
+order: 1
+moduleSlug: "23-generics-variance"
+---
+
+A `TypeVar` is a placeholder for "some type — the same one throughout this signature." You declare it once and then use it in annotations to *link* positions together. The classic example is a function that returns whatever type it took in:
+
+```python
+from typing import TypeVar
+
+T = TypeVar("T")
+
+def first(xs: list[T]) -> T:
+    return xs[0]
+```
+
+The body is trivial; the signature is the whole point. `T` links the element type of the input list to the return type. Call `first([1, 2, 3])` and the checker infers `T = int`, so the return type is `int`. Call `first(["a", "b"])` and it's `str`. Write `first([1, 2]) + "x"` and the checker tells you that you can't add an `int` to a `str`. Without `T`, you'd have to either annotate the return as `Any` (losing all safety) or write two functions (losing all reuse).
+
+Nothing runs at runtime here. `TypeVar("T")` is a plain object; it doesn't check anything when Python executes `first([1, 2, 3])`. The checks happen statically, in your type checker (mypy, pyright, etc.). Python is happy to call `first(42)` and explode at runtime — the types are annotations, not contracts.
+
+## Bounds
+
+A plain `T` can be any type. If you want to restrict it — say, "any type that supports `<`" — use `bound=`:
+
+```python
+from typing import TypeVar
+
+class Number:
+    def __lt__(self, other) -> bool: ...
+
+N = TypeVar("N", bound=Number)
+
+def smaller(a: N, b: N) -> N:
+    return a if a < b else b
+```
+
+Now `N` can be `Number` or any subclass of it, but not `str` or a raw `object`. The checker uses the bound for two things: it rejects calls with types outside the bound, and it tells the body what methods are available on an `N` (here, `__lt__`).
+
+`bound` is usually a class, but it can also be a Protocol — which is how you express "any type with a `__len__`" without needing an ABC.
+
+## Constrained TypeVars
+
+A different flavor: "exactly one of these specific types." Use positional arguments to `TypeVar`:
+
+```python
+AnyStr = TypeVar("AnyStr", bytes, str)
+
+def concat(a: AnyStr, b: AnyStr) -> AnyStr:
+    return a + b
+```
+
+`AnyStr` must resolve to *exactly* `bytes` or *exactly* `str` — not a subclass, not a union, not anything else. `concat("hi", "there")` works with `AnyStr = str`; `concat(b"hi", b"there")` works with `AnyStr = bytes`; `concat("hi", b"there")` is an error (the two arguments must agree on `AnyStr`).
+
+> **Note:** The standard library's `AnyStr` is a constrained TypeVar defined exactly this way. You'll see it in `os.path` and similar modules where a function works uniformly on `str` *or* `bytes` paths but won't let you mix them.
+
+The difference in one line: **`bound=X`** means "X or a subclass of X." **Constraints** mean "exactly one of this closed list." Use bounds for open-world polymorphism, constraints when you really do have a fixed set.
+
+<details>
+<summary>Click to expand: why two `T`s can't drift apart</summary>
+
+Every use of `T` in a single function signature refers to the *same* type variable. Once the first `T` is inferred, the others are pinned. So `def pair(a: T, b: T) -> tuple[T, T]` called as `pair(1, "x")` isn't ambiguous — it's an error, because `T` can't be both `int` and `str` at once. If you want two independent type parameters, declare two: `def pair(a: T, b: U) -> tuple[T, U]`.
+
+</details>

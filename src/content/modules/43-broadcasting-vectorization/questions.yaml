@@ -1,0 +1,557 @@
+- id: q01
+  type: mcq
+  question: "Which statement best summarizes PyTorch's broadcasting rule for combining two tensors with different shapes?"
+  choices:
+    - "Left-align the shapes and pad the shorter one with 1s on the right; any mismatch is always an error."
+    - "Right-align the shapes, pad the shorter one with 1s on the left, and treat dimensions as compatible when they are equal or one of them is 1."
+    - "Broadcast only works when both tensors have the same number of dimensions; otherwise you must reshape explicitly."
+    - "Broadcasting uses the tensor with more dimensions as the template and copies the other's data to match."
+  answer: 1
+  explanation: "Broadcasting right-aligns shapes, pads missing leading dimensions with 1, and requires each dimension pair to be either equal or contain a 1. Any size-1 dimension is logically (not physically) stretched to the other tensor's size along that axis."
+  section: "1-rules"
+  sectionTitle: "The broadcasting rules"
+
+- id: q02
+  type: mcq
+  question: "A tensor `x` has shape `(8, 3, 32, 32)` (batch, channels, height, width) and you want to add a per-channel bias `b` of shape `(3,)`. Which is correct?"
+  choices:
+    - "`x + b` — broadcasting handles the alignment automatically."
+    - "`x + b.view(1, 3, 1, 1)` — so the 3 lands on the channel axis."
+    - "`x + b.view(3, 1, 1, 1)` — to add one bias per sample."
+    - "`x + b.unsqueeze(0)` — this reshapes to `(1, 3)` which broadcasts correctly."
+  answer: 1
+  explanation: "Right-aligning `(3,)` against `(8, 3, 32, 32)` gives `(1, 1, 1, 3)`, which tries to broadcast 3 against the width axis (32) — shape error, or worse, silent bug if width happens to be 3. Reshape to `(1, 3, 1, 1)` so the 3 explicitly lines up with the channel axis. `b[None, :, None, None]` is the idiomatic alternative."
+  section: "2-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q03
+  type: mcq
+  question: "You compute `x / x.sum(dim=1)` on a tensor `x` of shape `(N, D)` hoping to divide each row by its row sum. What actually happens?"
+  choices:
+    - "Each row is divided by its sum — the default behavior of `sum` along `dim=1`."
+    - "A shape error, because the divisor has shape `(N,)` which does not match `(N, D)`."
+    - "If `N != D`, a shape error; if `N == D`, it runs and silently divides the *columns* by the row sums, giving wrong numbers."
+    - "The `dim=1` argument is ignored when the reducer result is 1-D."
+  answer: 2
+  explanation: "`x.sum(dim=1)` drops the reduced axis, producing shape `(N,)`, which right-aligns to `(1, N)` against `(N, D)`. If `D != N`, you get a shape error; if `D == N` (square tensor), it runs and divides the wrong axis. Use `keepdim=True` so the divisor stays `(N, 1)` and broadcasts correctly."
+  section: "3-keepdim"
+  sectionTitle: "keepdim for broadcasting"
+
+- id: q04
+  type: mcq
+  question: "What is the main runtime difference between `t.expand(4, 3)` and `t.repeat(4, 1)` when `t` has shape `(1, 3)`?"
+  choices:
+    - "They are identical — both allocate new memory for a `(4, 3)` tensor."
+    - "`expand` returns a zero-copy view sharing storage with `t`; `repeat` allocates a new `(4, 3)` tensor with real copies."
+    - "`expand` allocates; `repeat` returns a view."
+    - "`expand` works only on 1-D tensors; `repeat` works on any rank."
+  answer: 1
+  explanation: "`expand` sets the stride to 0 along replicated axes and shares the underlying storage — no allocation. `repeat` materializes actual copies. In forward code where you only read the expanded tensor, `expand` is free; `repeat` costs `4 * 3` floats of allocation every call."
+  section: "5-expand-vs-repeat"
+  sectionTitle: "expand vs repeat"
+
+- id: q05
+  type: mcq
+  question: "What is the shape of the tensor returned by `torch.randn(5, 3).mean(dim=0, keepdim=True)`?"
+  choices:
+    - "`(5,)`"
+    - "`(3,)`"
+    - "`(1, 3)`"
+    - "`(5, 1)`"
+  answer: 2
+  explanation: "`dim=0` reduces along the first axis (size 5), and `keepdim=True` preserves that axis as size 1 instead of dropping it. Result shape is `(1, 3)`, which broadcasts cleanly against the original `(5, 3)` tensor."
+  section: "3-keepdim"
+  sectionTitle: "keepdim for broadcasting"
+
+- id: q06
+  type: mcq
+  question: "Given `a` of shape `(N, D)` and `b` of shape `(M, D)`, which expression produces an `(N, M, D)` tensor of all pairwise differences?"
+  choices:
+    - "`a - b`"
+    - "`a[:, None, :] - b[None, :, :]`"
+    - "`a.unsqueeze(0) - b.unsqueeze(1)`"
+    - "`a[None, :, :] - b[:, None, :]`"
+  answer: 1
+  explanation: "To broadcast into shape `(N, M, D)`, `a` needs shape `(N, 1, D)` and `b` needs shape `(1, M, D)`. `a[:, None, :]` inserts a size-1 axis in position 1, and `b[None, :, :]` inserts one in position 0. The other options either fail to broadcast, produce the transposed shape `(M, N, D)`, or require matching N and M."
+  section: "2-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q07
+  type: mcq
+  question: "You have `scores` of shape `(B, T, T)` and a causal mask `mask` of shape `(T, T)`. You write `scores.masked_fill(mask, -float('inf'))`. How does the mask align?"
+  choices:
+    - "It errors — masks must match the full shape of the tensor."
+    - "`(T, T)` right-aligns to `(1, T, T)` and broadcasts across the batch axis; the same mask is applied to every element of the batch."
+    - "The mask is repeated `B` times in memory, so the op allocates `B * T * T` extra bytes."
+    - "Only the first batch element gets masked; the rest are untouched."
+  answer: 1
+  explanation: "Right-align `(T, T)` against `(B, T, T)` — padded to `(1, T, T)`. Pairs from the right: `T`/`T`, `T`/`T`, `1`/`B`. The leading 1 stretches to B at no memory cost. This is the standard way to apply the same causal mask to every element of a batched attention tensor."
+  section: "2-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q08
+  type: mcq
+  question: "What happens when you call `t.expand(6)` on a tensor `t` with shape `(3,)`?"
+  choices:
+    - "It returns a tensor of shape `(6,)` by zero-copy broadcasting."
+    - "It returns a tensor of shape `(6,)` by repeating `t` twice."
+    - "It raises `RuntimeError` — `expand` can only replicate along size-1 axes."
+    - "It returns a tensor of shape `(3, 6)` with the extra axis broadcast."
+  answer: 2
+  explanation: "`expand` only works along axes that are already size 1 — it cannot extend a 3-long axis to 6. For that you'd need `repeat(2)`, which allocates a new `(6,)` tensor. `expand`'s zero-copy guarantee depends on just re-interpreting strides, which only works on singleton axes."
+  section: "5-expand-vs-repeat"
+  sectionTitle: "expand vs repeat"
+
+- id: q09
+  type: mcq
+  question: "In PyTorch, what is the key risk of using `t.repeat(B, 1, 1, 1)` on every forward pass instead of letting broadcasting handle the replication?"
+  choices:
+    - "`repeat` produces incorrect results compared to broadcasting."
+    - "`repeat` cannot be differentiated through."
+    - "`repeat` allocates and copies data every call, wasting memory and time that broadcasting would avoid."
+    - "`repeat` only works on CPU, not on CUDA."
+  answer: 2
+  explanation: "Broadcasting costs nothing — PyTorch reads the small tensor with stride 0 along broadcast axes. `repeat` materializes the replicated tensor into fresh storage every time, which on a `(B, C, H, W)` size can be tens or hundreds of megabytes per step. Common performance bug when translating NumPy-ish code literally into PyTorch."
+  section: "5-expand-vs-repeat"
+  sectionTitle: "expand vs repeat"
+
+- id: q10
+  type: mcq
+  question: "Why is a loop like `for i in range(B): out[i] = f(pred[i], target[i])` usually a mistake in PyTorch?"
+  choices:
+    - "It is not a mistake — manual loops are always the fastest way."
+    - "Python-level loops over batch elements bypass the fact that PyTorch ops are already batched: they treat the leading axis as 'apply to each element' for free, so one batched op runs as a single kernel."
+    - "`range(B)` is not supported for tensor shapes."
+    - "You must use `torch.arange` instead of `range` for indexing."
+  answer: 1
+  explanation: "Nearly every PyTorch op broadcasts and reduces over leading axes without you writing a loop. Writing the loop in Python forces the kernel to launch `B` times with tiny slice inputs, which on GPU is catastrophically slow and on CPU still an order of magnitude worse than the batched equivalent. The batched op is both faster and shorter code."
+  section: "6-vectorizing-loops"
+  sectionTitle: "Vectorizing explicit loops"
+
+- id: q11
+  type: predict-output
+  code: |
+    import torch
+    a = torch.ones(3, 1)
+    b = torch.ones(1, 4)
+    c = torch.ones(4)
+    print((a + b).shape)
+    print((a + c).shape)
+  accepted:
+    - "torch.Size([3, 4])\ntorch.Size([3, 4])"
+    - "torch.Size([3, 4])\ntorch.Size([3, 4])\n"
+  explanation: "First: `(3, 1)` vs `(1, 4)` — last pair `1`/`4` stretches to 4, next pair `3`/`1` stretches to 3. Output `(3, 4)`. Second: `c` has shape `(4,)` which right-aligns to `(1, 4)` against `(3, 1)`. Same pairs as the first case, same output `(3, 4)`. Both are the classic column-plus-row-makes-matrix broadcast."
+  section: "1-rules"
+  sectionTitle: "The broadcasting rules"
+
+- id: q12
+  type: predict-output
+  code: |
+    import torch
+    a = torch.arange(6).view(2, 3)
+    b = torch.arange(3)
+    c = a + b
+    print(c.shape)
+    print(c)
+  accepted:
+    - "torch.Size([2, 3])\ntensor([[0, 2, 4],\n        [3, 5, 7]])"
+    - "torch.Size([2, 3])\ntensor([[0, 2, 4],\n        [3, 5, 7]])\n"
+  explanation: "`a` has shape `(2, 3)`, `b` has shape `(3,)` which right-aligns to `(1, 3)`. Pairs from the right: `3`/`3` (equal), `1`/`2` (stretch). Output shape `(2, 3)`. Values: `b = [0, 1, 2]` adds to each row. Row 0 is `[0, 1, 2] + [0, 1, 2]` = `[0, 2, 4]`. Row 1 is `[3, 4, 5] + [0, 1, 2]` = `[3, 5, 7]`."
+  section: "1-rules"
+  sectionTitle: "The broadcasting rules"
+
+- id: q13
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(12).float().view(3, 4)
+    m1 = x.mean(dim=1).shape
+    m2 = x.mean(dim=1, keepdim=True).shape
+    m3 = x.mean(dim=(0, 1), keepdim=True).shape
+    print(m1)
+    print(m2)
+    print(m3)
+  accepted:
+    - "torch.Size([3])\ntorch.Size([3, 1])\ntorch.Size([1, 1])"
+    - "torch.Size([3])\ntorch.Size([3, 1])\ntorch.Size([1, 1])\n"
+  explanation: "Default `mean(dim=1)` drops the reduced axis, giving `(3,)`. With `keepdim=True`, the reduced axis stays as size 1, giving `(3, 1)`. Reducing over both axes with `keepdim=True` preserves both as size 1, giving `(1, 1)` — a fully-broadcastable 2-D scalar."
+  section: "3-keepdim"
+  sectionTitle: "keepdim for broadcasting"
+
+- id: q14
+  type: predict-output
+  code: |
+    import torch
+    a = torch.randn(5, 3)
+    b = torch.randn(7, 3)
+    diff = a[:, None, :] - b[None, :, :]
+    print(diff.shape)
+    dists = diff.pow(2).sum(dim=-1)
+    print(dists.shape)
+    nearest = dists.argmin(dim=-1)
+    print(nearest.shape)
+  accepted:
+    - "torch.Size([5, 7, 3])\ntorch.Size([5, 7])\ntorch.Size([5])"
+    - "torch.Size([5, 7, 3])\ntorch.Size([5, 7])\ntorch.Size([5])\n"
+  explanation: "`a[:, None, :]` has shape `(5, 1, 3)`; `b[None, :, :]` has shape `(1, 7, 3)`. Broadcasting gives `(5, 7, 3)`. Squaring is elementwise, preserving shape. `sum(dim=-1)` reduces the trailing feature axis, giving `(5, 7)`. `argmin(dim=-1)` reduces the second axis, giving `(5,)` — one reference index per query. This is the vectorized nearest-neighbor pattern."
+  section: "6-vectorizing-loops"
+  sectionTitle: "Vectorizing explicit loops"
+
+- id: q15
+  type: predict-output
+  code: |
+    import torch
+    t = torch.tensor([1, 2, 3])
+    e = t.expand(4, 3)
+    print(e.shape)
+    print(e.stride())
+    r = t.repeat(4, 1)
+    print(r.shape)
+    print(r.data_ptr() == t.data_ptr())
+    print(e.data_ptr() == t.data_ptr())
+  accepted:
+    - "torch.Size([4, 3])\n(0, 1)\ntorch.Size([4, 3])\nFalse\nTrue"
+    - "torch.Size([4, 3])\n(0, 1)\ntorch.Size([4, 3])\nFalse\nTrue\n"
+  explanation: "`expand` shares storage with the source — stride along the replicated axis is 0 (re-reads the same memory), and the `data_ptr` matches. `repeat` allocates a new tensor, so its `data_ptr` is different. Both produce shape `(4, 3)`, but only `expand` is zero-copy."
+  section: "5-expand-vs-repeat"
+  sectionTitle: "expand vs repeat"
+
+- id: q16
+  type: predict-output
+  code: |
+    import torch
+    v = torch.tensor([10.0, 20.0, 30.0])
+    m = torch.ones(3, 3)
+    r1 = m * v
+    r2 = m * v[:, None]
+    print(r1)
+    print(r2)
+  accepted:
+    - "tensor([[10., 20., 30.],\n        [10., 20., 30.],\n        [10., 20., 30.]])\ntensor([[10., 10., 10.],\n        [20., 20., 20.],\n        [30., 30., 30.]])"
+    - "tensor([[10., 20., 30.],\n        [10., 20., 30.],\n        [10., 20., 30.]])\ntensor([[10., 10., 10.],\n        [20., 20., 20.],\n        [30., 30., 30.]])\n"
+  explanation: "`v` has shape `(3,)` and right-aligns as `(1, 3)` — a row — so `m * v` scales each column. `v[:, None]` has shape `(3, 1)` — a column — so `m * v[:, None]` scales each row. This is the classic `[N] * [N, 1]` vs `[N] * [1, N]` trap: same shapes on the output, different semantics, no error to tell you which one you meant."
+  section: "4-broadcast-gotchas"
+  sectionTitle: "Broadcasting gotchas"
+
+- id: q17
+  type: predict-output
+  code: |
+    import torch
+    q = torch.randn(2, 4, 8)
+    k = torch.randn(2, 4, 8)
+    scores = (q @ k.transpose(-2, -1)) / (8 ** 0.5)
+    print(scores.shape)
+    print(q.shape[-1])
+  accepted:
+    - "torch.Size([2, 4, 4])\n8"
+    - "torch.Size([2, 4, 4])\n8\n"
+  explanation: "`k.transpose(-2, -1)` swaps the last two axes of `k`, giving `(2, 8, 4)`. Batched matmul: `(2, 4, 8) @ (2, 8, 4)` contracts the 8-axis, producing `(2, 4, 4)` — the attention-score matrix for each batch element. The scale `sqrt(D) = sqrt(8)` is a scalar, preserves shape. This is scaled dot-product attention in two lines."
+  section: "6-vectorizing-loops"
+  sectionTitle: "Vectorizing explicit loops"
+
+- id: q18
+  type: predict-output
+  code: |
+    import torch
+    x = torch.tensor([1.0, 2.0, 3.0, 4.0])
+    s = torch.tensor(5.0)
+    z = torch.tensor([5.0])
+    print(s.dim(), s.shape)
+    print(z.dim(), z.shape)
+    print((x + s).shape)
+    print((x + z).shape)
+  accepted:
+    - "0 torch.Size([])\n1 torch.Size([1])\ntorch.Size([4])\ntorch.Size([4])"
+    - "0 torch.Size([])\n1 torch.Size([1])\ntorch.Size([4])\ntorch.Size([4])\n"
+  explanation: "`s` is a 0-d tensor: `dim()` is 0 and `shape` is `torch.Size([])`. `z` is 1-d with one element: `dim()` is 1 and `shape` is `torch.Size([1])`. Both broadcast the same way when added to `x`, producing `(4,)`, but they differ in indexing: `s[0]` raises `IndexError`, `z[0]` works. The scalar-vs-0-d edge is a common source of confusion."
+  section: "4-broadcast-gotchas"
+  sectionTitle: "Broadcasting gotchas"
+
+- id: q19
+  type: fix-bug
+  prompt: "`row_normalize` is supposed to divide each row of a 2-D input by its row sum, so every output row sums to 1.0. On square inputs it runs without error but produces wrong numbers; on rectangular inputs it either crashes with an `IndexError` or produces wrong values. Fix it without using any tensor library (the function takes and returns a list-of-lists, implemented with pure Python)."
+  starter: |
+    def row_normalize(matrix):
+        # sum each row, then divide each element by the sum of its row
+        row_sums = []
+        for row in matrix:
+            total = 0.0
+            for x in row:
+                total += x
+            row_sums.append(total)
+        result = []
+        for i, row in enumerate(matrix):
+            new_row = []
+            for j, val in enumerate(row):
+                # BUG: indexes row_sums by j (column), not i (row)
+                new_row.append(val / row_sums[j])
+            result.append(new_row)
+        return result
+  tests: |
+    def test_rectangular_input():
+        m = [[1.0, 2.0, 3.0, 4.0], [10.0, 10.0, 10.0, 10.0]]
+        out = row_normalize(m)
+        assert abs(sum(out[0]) - 1.0) < 1e-9
+        assert abs(sum(out[1]) - 1.0) < 1e-9
+    def test_every_row_sums_to_one():
+        m = [[1.0, 1.0, 1.0], [2.0, 3.0, 5.0], [7.0, 0.0, 3.0]]
+        out = row_normalize(m)
+        for r in out:
+            assert abs(sum(r) - 1.0) < 1e-9
+    def test_single_row():
+        m = [[2.0, 3.0, 5.0]]
+        out = row_normalize(m)
+        assert abs(sum(out[0]) - 1.0) < 1e-9
+    def test_single_column():
+        m = [[5.0], [7.0], [9.0]]
+        out = row_normalize(m)
+        assert out == [[1.0], [1.0], [1.0]]
+  explanation: "The buggy code indexes `row_sums[j]` where `j` is the *column* index — it divides by a row-sum indexed by column, which is the wrong direction entirely. On square matrices `(N, N)` the bug stays within bounds and runs silently with wrong numbers; on rectangular matrices it either crashes with `IndexError` (if num_cols > num_rows) or produces silently wrong numbers. Fix: `new_row.append(val / row_sums[i])`. This is the pure-Python mirror of the `x / x.sum(dim=1)` broadcasting bug: the 'wrong axis' divide that `keepdim=True` exists to prevent in tensor code."
+  section: "3-keepdim"
+  sectionTitle: "keepdim for broadcasting"
+
+- id: q20
+  type: fix-bug
+  prompt: "`broadcast_add` should implement PyTorch-style broadcasting for two list-of-lists shapes: right-align shapes, pad the shorter on the left with 1, require each dimension pair to be either equal or contain a 1, otherwise raise `ValueError`. The function currently left-aligns instead. Fix it (pure Python — no tensor library)."
+  starter: |
+    def shapes_broadcast(shape_a, shape_b):
+        # Return the broadcast output shape, or raise ValueError if
+        # the shapes are incompatible.
+        n = max(len(shape_a), len(shape_b))
+        # BUG: left-align by padding the right with 1s instead of the left
+        a = list(shape_a) + [1] * (n - len(shape_a))
+        b = list(shape_b) + [1] * (n - len(shape_b))
+        out = []
+        for x, y in zip(a, b):
+            if x == y:
+                out.append(x)
+            elif x == 1:
+                out.append(y)
+            elif y == 1:
+                out.append(x)
+            else:
+                raise ValueError(f"cannot broadcast {shape_a} and {shape_b}")
+        return tuple(out)
+  tests: |
+    def test_scalar_and_matrix():
+        assert shapes_broadcast((), (3, 4)) == (3, 4)
+    def test_row_and_matrix():
+        assert shapes_broadcast((4,), (3, 4)) == (3, 4)
+    def test_column_and_row():
+        assert shapes_broadcast((3, 1), (1, 4)) == (3, 4)
+    def test_incompatible_raises():
+        import pytest
+        with pytest.raises(ValueError):
+            shapes_broadcast((2,), (3, 4))
+    def test_channel_bias_needs_reshape():
+        # (3,) against (8, 3, 32, 32) must FAIL: right-aligning puts the
+        # 3 against the trailing axis (32), which is incompatible.
+        # To add a per-channel bias you must reshape to (1, 3, 1, 1).
+        import pytest
+        with pytest.raises(ValueError):
+            shapes_broadcast((3,), (8, 3, 32, 32))
+        assert shapes_broadcast((1, 3, 1, 1), (8, 3, 32, 32)) == (8, 3, 32, 32)
+  explanation: "The bug is `[1] * (n - len(shape_a))` appended on the *right*: that pads the trailing axes instead of the leading ones, breaking right-alignment. For example, with `shape_a=(4,)` and `shape_b=(3, 4)` the buggy code pads `a` to `(4, 1)` instead of `(1, 4)`, and then `(4, 1)` vs `(3, 4)` fails at axis 0. The fix is `[1] * (n - len(shape_a)) + list(shape_a)` (and the same for `b`) — pad the *left* with ones. This mirrors exactly how PyTorch right-aligns tensors in its broadcast algorithm."
+  section: "1-rules"
+  sectionTitle: "The broadcasting rules"
+
+- id: q21
+  type: fix-bug
+  prompt: "`pairwise_squared_distances` should return a 2-D list `d` where `d[i][j]` is the squared Euclidean distance between `a[i]` and `b[j]`. The implementation runs but returns wrong numbers for non-square input pairs. Fix it (pure Python — no tensor library)."
+  starter: |
+    def pairwise_squared_distances(a, b):
+        # a: list of N points, each a list of D floats
+        # b: list of M points, each a list of D floats
+        # returns: 2D list of shape (N, M)
+        N = len(a)
+        M = len(b)
+        D = len(a[0]) if a else 0
+        result = []
+        for i in range(N):
+            row = []
+            for j in range(M):
+                total = 0.0
+                # BUG: iterates over range(N) instead of range(D)
+                for k in range(N):
+                    diff = a[i][k] - b[j][k]
+                    total += diff * diff
+                row.append(total)
+            result.append(row)
+        return result
+  tests: |
+    def test_square_N_equals_D_accidentally_works():
+        # N=M=D=2, so the bug cannot be detected here
+        a = [[0.0, 0.0], [3.0, 4.0]]
+        b = [[0.0, 0.0], [3.0, 4.0]]
+        out = pairwise_squared_distances(a, b)
+        assert out == [[0.0, 25.0], [25.0, 0.0]]
+    def test_3_points_2d():
+        a = [[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]]
+        b = [[0.0, 0.0], [1.0, 1.0]]
+        out = pairwise_squared_distances(a, b)
+        assert out[0][0] == 0.0
+        assert out[1][1] == 0.0
+        assert abs(out[2][1] - 2.0) < 1e-9
+    def test_asymmetric_N_and_M():
+        a = [[0.0], [1.0], [2.0], [3.0]]
+        b = [[10.0]]
+        out = pairwise_squared_distances(a, b)
+        assert out == [[100.0], [81.0], [64.0], [49.0]]
+    def test_3d_coords():
+        a = [[1.0, 2.0, 3.0]]
+        b = [[4.0, 5.0, 6.0]]
+        out = pairwise_squared_distances(a, b)
+        assert abs(out[0][0] - 27.0) < 1e-9
+  explanation: "The inner loop walks `k` over `range(N)` — the number of points in `a` — instead of `range(D)` — the number of dimensions per point. When `N == D` (the first test) the bug happens to index within bounds and give the right answer; any other shape either crashes with `IndexError` or produces wrong numbers. Fix: `for k in range(D):`. This mirrors a common tensor-broadcasting confusion: reducing over the wrong axis. The vectorized fix is `(a[:, None, :] - b[None, :, :]).pow(2).sum(dim=-1)` — the axis labels are literally the three ranges, and specifying the reduction axis as `-1` picks the D axis unambiguously."
+  section: "2-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q22
+  type: fix-bug
+  prompt: "`apply_row_bias` should add a bias vector of length `C` to each row of a 2-D matrix of shape `(N, C)` — element `j` of each row gets `bias[j]` added to it. The function currently adds the whole bias to each element. Fix it (pure Python — no tensor library)."
+  starter: |
+    def apply_row_bias(matrix, bias):
+        # matrix: list of N rows, each a list of C floats
+        # bias: list of C floats
+        # returns: a new 2D list of same shape with bias added element-wise across the C axis
+        result = []
+        for row in matrix:
+            new_row = []
+            # BUG: adds sum(bias) to every element instead of bias[j] to element j
+            total_bias = 0.0
+            for b in bias:
+                total_bias += b
+            for val in row:
+                new_row.append(val + total_bias)
+            result.append(new_row)
+        return result
+  tests: |
+    def test_zero_bias_is_identity():
+        m = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
+        b = [0.0, 0.0, 0.0]
+        assert apply_row_bias(m, b) == m
+    def test_per_column_bias():
+        m = [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]
+        b = [10.0, 20.0, 30.0]
+        assert apply_row_bias(m, b) == [[10.0, 20.0, 30.0], [11.0, 21.0, 31.0]]
+    def test_preserves_shape():
+        m = [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]]
+        b = [100.0, 200.0]
+        out = apply_row_bias(m, b)
+        assert len(out) == 3
+        assert all(len(r) == 2 for r in out)
+        assert out[0] == [101.0, 202.0]
+    def test_different_C_from_N():
+        # (2, 4) matrix with a length-4 bias
+        m = [[0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]]
+        b = [1.0, 2.0, 3.0, 4.0]
+        assert apply_row_bias(m, b) == [[1.0, 2.0, 3.0, 4.0], [2.0, 3.0, 4.0, 5.0]]
+  explanation: "The buggy version sums the whole bias into one scalar and adds it to every element — which, for a zero bias, accidentally passes the first test, masking the bug until you look at a non-zero bias. The fix: use `enumerate` or a parallel index so element `j` of the row gets added to `bias[j]`. For example: `for j, val in enumerate(row): new_row.append(val + bias[j])`. This is the loop form of the tensor expression `matrix + bias` where `bias` has shape `(C,)` and broadcasts against the trailing C-axis of `matrix`. PyTorch does the per-column add in a single kernel; the Python version makes the per-column structure explicit."
+  section: "2-common-patterns"
+  sectionTitle: "Common patterns"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `mean_squared_error_per_row` to remove the triply-nested loop structure. Implement it with a single loop over rows (zipping element pairs), and keep the function a pure-Python implementation that takes and returns lists-of-lists/lists. All tests must continue to pass."
+  starter: |
+    def mean_squared_error_per_row(pred, target):
+        # pred, target: each a list of N rows, each a list of D floats
+        # returns: list of N floats, one MSE per row
+        N = len(pred)
+        D = len(pred[0]) if N > 0 else 0
+        result = []
+        i = 0
+        while i < N:
+            j = 0
+            total = 0.0
+            while j < D:
+                diff = pred[i][j] - target[i][j]
+                total = total + diff * diff
+                j = j + 1
+            result.append(total / D)
+            i = i + 1
+        return result
+  tests: |
+    def test_zero_error():
+        p = [[1.0, 2.0], [3.0, 4.0]]
+        t = [[1.0, 2.0], [3.0, 4.0]]
+        assert mean_squared_error_per_row(p, t) == [0.0, 0.0]
+    def test_known_values():
+        p = [[1.0, 2.0, 3.0]]
+        t = [[1.0, 2.0, 6.0]]
+        out = mean_squared_error_per_row(p, t)
+        assert abs(out[0] - 3.0) < 1e-9
+    def test_per_row_independent():
+        p = [[0.0, 0.0], [0.0, 0.0]]
+        t = [[2.0, 0.0], [0.0, 4.0]]
+        out = mean_squared_error_per_row(p, t)
+        assert abs(out[0] - 2.0) < 1e-9
+        assert abs(out[1] - 8.0) < 1e-9
+    def test_single_row():
+        p = [[1.0, 2.0, 3.0, 4.0]]
+        t = [[2.0, 3.0, 4.0, 5.0]]
+        out = mean_squared_error_per_row(p, t)
+        assert abs(out[0] - 1.0) < 1e-9
+  explanation: "The refactor replaces the manual while-loops with Python iteration and a generator expression. A clean version: `return [sum((a - b) ** 2 for a, b in zip(pr, tr)) / len(pr) for pr, tr in zip(pred, target)]`. Or, slightly more readable: `return [sum((a - b) ** 2 for a, b in zip(pr, tr)) / len(pr) for pr, tr in zip(pred, target)]`. The point the refactor illustrates: the double-loop structure maps onto tensor code as `(pred - target).pow(2).mean(dim=-1)` — one expression, no explicit iteration. In pure Python we still loop (we have no broadcasting), but we loop through list comprehensions instead of manual indexing, which brings the pure-Python code closer to the tensor version in structure."
+  section: "6-vectorizing-loops"
+  sectionTitle: "Vectorizing explicit loops"
+
+- id: q24
+  type: refactor
+  prompt: "`nearest_index` finds, for each query point, the index of the nearest reference point under squared Euclidean distance. Refactor the manual while-loop nearest-tracking into a cleaner form using Python built-ins. Keep it pure Python (no tensor library). The structure should read close to 'for each query, find the argmin of the distances to all references.' All tests must continue to pass."
+  starter: |
+    def nearest_index(queries, refs):
+        # queries: list of Q points, each a list of D floats
+        # refs: list of R points, each a list of D floats
+        # returns: list of Q ints, where out[i] is the index of the ref closest to query i
+        result = []
+        qi = 0
+        while qi < len(queries):
+            best_d = None
+            best_j = -1
+            rj = 0
+            while rj < len(refs):
+                total = 0.0
+                k = 0
+                while k < len(queries[qi]):
+                    diff = queries[qi][k] - refs[rj][k]
+                    total = total + diff * diff
+                    k = k + 1
+                if best_d is None or total < best_d:
+                    best_d = total
+                    best_j = rj
+                rj = rj + 1
+            result.append(best_j)
+            qi = qi + 1
+        return result
+  tests: |
+    def test_identical_sets():
+        a = [[0.0, 0.0], [1.0, 1.0], [5.0, 5.0]]
+        out = nearest_index(a, a)
+        assert out == [0, 1, 2]
+    def test_simple_1d():
+        q = [[0.4], [3.7], [-100.0]]
+        r = [[0.0], [1.0], [3.0], [4.0]]
+        out = nearest_index(q, r)
+        assert out == [0, 3, 0]
+    def test_2d_known():
+        q = [[0.0, 0.0]]
+        r = [[5.0, 0.0], [0.0, 0.1], [10.0, 10.0]]
+        out = nearest_index(q, r)
+        assert out == [1]
+    def test_multiple_queries():
+        q = [[1.0, 1.0], [9.0, 9.0]]
+        r = [[0.0, 0.0], [10.0, 10.0]]
+        out = nearest_index(q, r)
+        assert out == [0, 1]
+  explanation: "A clean refactor uses `min` with a key function, or a generator producing `(distance, index)` pairs. Something like:\n\n```\ndef nearest_index(queries, refs):\n    def sq_dist(p, q):\n        return sum((a - b) ** 2 for a, b in zip(p, q))\n    return [min(range(len(refs)), key=lambda j: sq_dist(q, refs[j]))\n            for q in queries]\n```\n\nThe `min(range(len(refs)), key=...)` idiom is Python's equivalent of `argmin`. In tensor code this whole function is three lines:\n\n```\ndiff = queries[:, None, :] - refs[None, :, :]     # (Q, R, D)\ndists = diff.pow(2).sum(dim=-1)                    # (Q, R)\nnearest = dists.argmin(dim=-1)                     # (Q,)\n```\n\nThe structural parallel is exact: 'for each query, compute distances to all refs, take argmin.' Whether you write it with broadcasts or with Python loops, shape-first thinking produces cleaner code."
+  section: "6-vectorizing-loops"
+  sectionTitle: "Vectorizing explicit loops"
+
+- id: q25
+  type: short-answer
+  question: "You have a batched input `x` of shape `(B, C, H, W)` and a per-channel scale factor `s` of shape `(C,)`. Explain what `x * s` does, why it's usually a bug, and the idiomatic fix."
+  reference: "PyTorch's broadcasting right-aligns shapes and pads missing dimensions with 1 on the left. `s` has shape `(C,)`, which right-aligns against `(B, C, H, W)` as `(1, 1, 1, C)`. The broadcast algorithm then tries to match `C` against the *last* dimension of `x` (which is the width axis `W`, not the channel axis). One of two things happens: if `C != W`, PyTorch raises `RuntimeError: The size of tensor a (W) must match the size of tensor b (C) at non-singleton dimension 3`, which is a clear failure that tells you to fix it. If `C == W` by coincidence, the operation runs without an error but scales along the wrong axis entirely — the 'scale factor for channel c' ends up applied to every position with width index c, mixing channels and spatial axes in a way that is silent and nearly impossible to debug from metrics. The idiomatic fix is to insert size-1 axes on the right side of `s` so the C-axis aligns with the channel axis of `x`: `x * s.view(1, C, 1, 1)` or, equivalently, `x * s[None, :, None, None]`. Both produce a `(1, C, 1, 1)` tensor that right-aligns cleanly against `(B, C, H, W)`, and broadcasting stretches the singleton axes to `B`, `H`, and `W` respectively at no memory cost."
+  explanation: "Key points the answer should hit: (1) broadcasting right-aligns and pads on the left, so `(C,)` tries to broadcast against the *last* axis of the 4-D tensor, not the channel axis; (2) if `C != W` you get a shape error, but if `C == W` you get a silently-wrong result; (3) the fix is to reshape `s` to `(1, C, 1, 1)` (or `s[None, :, None, None]`) so the C-axis explicitly lines up with the channel axis. A partial answer that just says 'use `s.view(1, C, 1, 1)`' without explaining *why* — the right-alignment mechanic and the silent-wrong case — is missing the mental model the question is testing."
+  section: "4-broadcast-gotchas"
+  sectionTitle: "Broadcasting gotchas"

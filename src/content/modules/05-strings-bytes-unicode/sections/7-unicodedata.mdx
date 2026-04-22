@@ -1,0 +1,87 @@
+---
+kind: section
+title: "unicodedata and normalization"
+order: 7
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+Section 2 showed that the character `é` can be written as either one code point or two — `"caf\u00e9"` or `"cafe\u0301"` — and that Python's `==` treats these as different strings. The fix is **normalization**: converting both sides to a canonical form before comparing.
+
+The standard library tool is `unicodedata.normalize`:
+
+```python
+>>> import unicodedata
+>>> a = "caf\u00e9"          # é as one code point
+>>> b = "cafe\u0301"         # e + combining acute
+>>> a == b
+False
+>>> unicodedata.normalize("NFC", a) == unicodedata.normalize("NFC", b)
+True
+```
+
+It takes a form name and a string, and returns a new string in that form. There are four forms, split along two axes.
+
+### Compose vs decompose
+
+- **NFC** — "composed." Prefers single-code-point forms: `é` stays as U+00E9 (or gets combined from `e` + `\u0301`).
+- **NFD** — "decomposed." Prefers separate combining marks: any `é` gets split into `e` + U+0301.
+
+For most equality, deduplication, and hashing work you want NFC. It's the most common form on the web, in databases, and in user input on non-Mac systems. macOS's filesystem is a notable NFD holdout — reading filenames from an external drive formatted on a Mac will give you decomposed strings even though users typed them composed.
+
+### Compatibility vs canonical
+
+NFC/NFD are *canonical* — the two forms are "the same text" in every sense. NFKC/NFKD are *compatibility* — they go further and fold visually-related characters together even when they mean something different:
+
+- The ligature `ﬁ` (U+FB01, "fi" as one glyph) becomes two characters `fi` under NFKC.
+- Superscript `²` becomes `2` under NFKC.
+- Fullwidth `Ａ` (U+FF21) becomes regular `A`.
+
+```python
+>>> unicodedata.normalize("NFC",  "ﬁ")
+'ﬁ'                          # canonical form: unchanged, it's its own character
+>>> unicodedata.normalize("NFKC", "ﬁ")
+'fi'                          # compatibility: folded into two letters
+>>> unicodedata.normalize("NFKC", "２３")    # fullwidth 23
+'23'
+>>> unicodedata.normalize("NFKC", "x²")
+'x2'                          # superscript 2 becomes regular 2 — often wrong!
+```
+
+Compatibility normalization is a *lossy* operation: it throws away information about whether the original author wrote `x²` or `x2`. Only use NFKC/NFKD when you want that loss — typically for search indexing, deduplication of messy user input, or ASCII-folding pipelines. Never use it on data you need to round-trip.
+
+### When you need it
+
+The test is simple: **if two strings can come from different sources and you want to treat them as the same when they look the same, normalize before comparing.**
+
+Concretely:
+
+- Deduplicating user input (form submissions, search queries, usernames).
+- Comparing filenames that might have crossed filesystem boundaries.
+- Storing strings as dict/set keys when the inputs come from a mix of producers.
+- Any caseless comparison across Unicode — combine `casefold` with NFC.
+
+```python
+>>> def same_text(a: str, b: str) -> bool:
+...     norm = lambda s: unicodedata.normalize("NFC", s).casefold()
+...     return norm(a) == norm(b)
+>>> same_text("Café", "caf\u0065\u0301")
+True
+```
+
+For a stricter "same word regardless of accents" check — useful for search — use NFKD and then strip combining marks:
+
+```python
+>>> def ascii_fold(s: str) -> str:
+...     d = unicodedata.normalize("NFKD", s)
+...     return "".join(c for c in d if not unicodedata.combining(c))
+>>> ascii_fold("résumé naïve café")
+'resume naive cafe'
+```
+
+`unicodedata.combining(c)` returns a non-zero number for combining marks (accents, diacritics) and zero otherwise, so filtering them out after NFKD gives you the "base letters only" form. Great for search indexes; wrong for anything user-facing.
+
+> **Note:** Normalize at the boundary, not in the middle. Decide where user-supplied strings enter your system (a web handler, a file reader, a CSV parser) and normalize there, once. Then the rest of your code can assume NFC and compare with `==`. Normalizing lazily inside every function is both slower and easier to get wrong.
+
+### What's next
+
+Module 6 is **Sets and Mappings in Depth**: the `dict` and `set` types viewed through the lens of hashing you now understand, plus `collections.OrderedDict`, `defaultdict`, `Counter`, `ChainMap`, dict views, and the reasons dict ordering became a language guarantee in 3.7. The hashing material from Module 1 and the string-equality subtleties from this module both show up there — normalization bugs are, disproportionately, dict-key bugs.

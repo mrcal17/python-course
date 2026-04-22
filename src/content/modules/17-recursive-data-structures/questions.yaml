@@ -1,0 +1,613 @@
+- id: q01
+  type: mcq
+  question: "You need a container that supports O(1) append, O(1) pop-from-front, and iteration. Which is the most appropriate choice in Python?"
+  choices:
+    - "A hand-rolled singly-linked list with a head pointer."
+    - "`collections.deque`, which is internally a doubly-linked list of fixed-size blocks and outperforms a hand-rolled `Node` chain."
+    - "A regular `list`, using `list.pop(0)` for pop-from-front."
+    - "A `dict` keyed by integer positions."
+  answer: 1
+  explanation: "`deque` gives you O(1) append-and-pop at both ends with much better cache behavior than a per-element linked list of Python objects. Rolling your own linked list is rarely worth it in Python: each `Node` instance costs ~56 bytes of overhead plus the payload, and traversal suffers cache misses on every `.next` dereference. `list.pop(0)` is O(n) because it shifts every remaining element."
+  section: "1-linked-lists"
+  sectionTitle: "Linked lists"
+
+- id: q02
+  type: mcq
+  question: "What is the fundamental recursive structure of a binary tree node?"
+  choices:
+    - "A value and a list of any number of child nodes."
+    - "A value, a pointer to its parent, and a pointer to its sibling."
+    - "A value and references to up to two child nodes of the same type (typically called `left` and `right`), either of which may be `None`."
+    - "A dict mapping child names to child nodes."
+  answer: 2
+  explanation: "A binary tree node is 'a value plus a left subtree plus a right subtree', where each subtree is itself a binary tree (possibly empty, represented as `None`). The recursive self-reference — `Node.left: Node | None` — is what makes it a recursive data structure. N-ary trees use a list of children; filesystems often use a dict. Parents and siblings are optional add-ons, not the core definition."
+  section: "2-binary-trees"
+  sectionTitle: "Binary trees"
+
+- id: q03
+  type: mcq
+  question: "For a filesystem-like tree where each directory contains named entries (files and subdirectories), which children container is most natural?"
+  choices:
+    - "A `list[Entry]` — order is always meaningful."
+    - "A `dict[str, Entry]` — names are unique within a directory and you want O(1) name lookup."
+    - "A `set[Entry]` — duplicates aren't allowed."
+    - "Two parallel lists, one of names and one of entries."
+  answer: 1
+  explanation: "A directory's children are uniquely named (you can't have two files with the same name in one directory) and almost always looked up by name, not by position. That's the semantics a `dict` gives for free. A list is better when order matters and duplicates are allowed (DOM siblings, command-line arguments); a set loses insertion order and doesn't support name lookup."
+  section: "3-nary-trees"
+  sectionTitle: "N-ary trees"
+
+- id: q04
+  type: mcq
+  question: "Why does storing `self.parent = parent_node` on every tree node create a reference cycle?"
+  choices:
+    - "It doesn't — Python always detects parent-child relationships and treats them as non-cyclic."
+    - "Because `parent.children` holds a strong reference to `child`, and `child.parent` holds a strong reference back to `parent`. Neither's refcount can drop to zero by itself, so refcounting alone can't free them."
+    - "Because classes in Python always have cyclic `__dict__` references."
+    - "Only if you also define `__del__` — without it, there's no cycle."
+  answer: 1
+  explanation: "A plain attribute assignment is a strong reference. With `parent.children.append(child)` and `child.parent = parent`, each node's refcount is held up by the other. External references can go away and the refcounts still don't reach zero — the pair is 'isolated' from the live roots but still alive in memory, waiting for the cyclic GC to sweep it. Using `weakref.ref` for the parent direction breaks the cycle."
+  section: "4-parent-pointers"
+  sectionTitle: "Parent pointers"
+
+- id: q05
+  type: mcq
+  question: "What is the recommended way to release a resource (a file handle, a socket) tied to an object's lifetime, if you want the cleanup to fire even when the object is part of a reference cycle?"
+  choices:
+    - "Define `__del__` on the class and do the cleanup there."
+    - "Use `weakref.finalize(obj, cleanup_fn, *args)` — it fires exactly once when the object is collected, handles cycles correctly, and has predictable exception behavior."
+    - "Call `gc.collect()` manually at the end of every function."
+    - "Disable the cyclic garbage collector and rely purely on refcounting."
+  answer: 1
+  explanation: "`__del__` has been fragile historically — exceptions get silenced, ordering in cycles is undefined, and it can block GC optimizations. `weakref.finalize` is strictly better for lifecycle hooks: it runs on both refcount-to-zero collection and on cyclic-GC cleanup, fires exactly once, and its errors aren't silenced. Disabling the cyclic GC is dangerous (any cycle will leak forever), and manual `gc.collect()` in every function is not a cleanup strategy."
+  section: "5-cycles-and-gc"
+  sectionTitle: "Cycles and GC"
+
+- id: q06
+  type: mcq
+  question: "You're writing a small recursive expression evaluator. The tree is built, evaluated once, and discarded. Which node representation is the most idiomatic in Python?"
+  choices:
+    - "A full class with `__init__`, `__repr__`, `__eq__`, `__hash__`, and methods for every operation."
+    - "A plain `tuple` like `('+', left, right)` — cheap, immutable, hashable, and destructures cleanly."
+    - "A `dict` with string keys for every field."
+    - "A linked list of operator symbols."
+  answer: 1
+  explanation: "For a transient, algorithmic tree the tuple form is dramatically cheaper and perfectly readable at the point of use. It's hashable (so you can memoize on it), immutable, and allocates in a single step. A class is overkill — you pay the memory and boilerplate cost for features (methods, identity, mutability) you don't need. A dict is the worst of both worlds here: slow and error-prone (`node['lft']` typo, `KeyError` at runtime). Module 9's `ExprTree` uses exactly this pattern."
+  section: "6-choosing-representation"
+  sectionTitle: "Choosing a representation"
+
+- id: q07
+  type: mcq
+  question: "Your class uses `__slots__` and you try to call `weakref.ref(instance)`. It raises `TypeError: cannot create weak reference to 'Foo' object`. Why, and how do you fix it?"
+  choices:
+    - "Weakrefs only work on built-in types; user-defined classes never support them."
+    - "`__slots__` without `'__weakref__'` removes the hidden `__weakref__` slot that weak references need. Add `'__weakref__'` to your slots tuple to restore weakref support."
+    - "Weakrefs require the class to define `__del__`."
+    - "This is a bug in CPython that was fixed in 3.11 — upgrade Python."
+  answer: 1
+  explanation: "By default a class has a `__weakref__` slot which weakrefs use to track their target. Defining `__slots__` removes any slot you don't list, including `__weakref__`. The fix is to include it: `__slots__ = ('x', 'y', '__weakref__')`. Built-in types like `int`, `tuple`, and `str` also lack the slot, which is why you can't weakref them."
+  section: "4-parent-pointers"
+  sectionTitle: "Parent pointers"
+
+- id: q08
+  type: mcq
+  question: "You have a binary tree node stored as a plain `tuple(value, left, right)` where `left`/`right` are subtree tuples or `None`. Two separate tree-tuples happen to contain all the same values in the same positions. What does `==` between them return?"
+  choices:
+    - "`False` — tuples compare by identity, like default class instances."
+    - "`True` — tuples compare element-wise, and two tuples with equal elements are equal. This is the loss-of-identity trade-off of tuple-based trees."
+    - "Undefined — depends on the Python version."
+    - "`True`, but only if both tuples were created by the same function call."
+  answer: 1
+  explanation: "`tuple` defines structural equality: two tuples are equal iff they have the same length and their corresponding elements are equal (recursively). That's often exactly what you want for expression trees, but it means you lose identity — two distinct leaves that both hold `7` are indistinguishable with tuples, whereas two `Node(7)` instances are distinct class instances. If you need to tell otherwise-equal nodes apart, use a class."
+  section: "6-choosing-representation"
+  sectionTitle: "Choosing a representation"
+
+- id: q09
+  type: mcq
+  question: "When is it *incorrect* to reach for `weakref` as a 'defensive' measure for tree parent pointers?"
+  choices:
+    - "When the tree is short-lived, small, and the program isn't in a tight-memory regime — the cyclic GC handles the cycles transparently and `weakref`'s overhead isn't justified."
+    - "When the parent pointer is read frequently."
+    - "`weakref` is never incorrect — always use it for all pointers."
+    - "Only when running on PyPy, which handles cycles differently."
+  answer: 0
+  explanation: "`weakref` isn't free — each weak reference is an extra allocation and each dereference is a function call. For a small tree with a lifetime measured in milliseconds, the cycle is harmless and the cyclic GC cleans up eventually. `weakref` earns its keep when cleanup timing matters (resource release, many short-lived trees, long-running processes), or when the parent conceptually shouldn't keep the child alive (observers, caches). 'Defensive' use without a concrete reason is premature optimization."
+  section: "4-parent-pointers"
+  sectionTitle: "Parent pointers"
+
+- id: q10
+  type: mcq
+  question: "Which invariant defines a Binary Search Tree (BST)?"
+  choices:
+    - "The tree is balanced — for every node, the heights of its left and right subtrees differ by at most one."
+    - "Every node has either zero or two children."
+    - "For every node, all values in its left subtree are less than the node's value, and all values in its right subtree are greater."
+    - "The tree is complete — every level is fully filled except possibly the last."
+  answer: 2
+  explanation: "The BST invariant is the ordering rule: left-descendants < node < right-descendants. It's what makes lookup O(log n) on a balanced BST — at each node you halve the search space by comparing to the node's value. Balance and completeness are additional properties that some BSTs maintain (AVL trees, red-black trees, complete binary heaps) but they aren't part of the base BST definition. An in-order traversal of a BST yields its values in sorted order — a useful sanity check."
+  section: "2-binary-trees"
+  sectionTitle: "Binary trees"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Node:
+        def __init__(self, value, next=None):
+            self.value = value
+            self.next = next
+
+    head = None
+    for x in [1, 2, 3]:
+        head = Node(x, next=head)
+
+    out = []
+    node = head
+    while node is not None:
+        out.append(node.value)
+        node = node.next
+    print(out)
+  accepted:
+    - "[3, 2, 1]"
+    - "[3, 2, 1]\n"
+  explanation: "`push_front` reverses insertion order: the newest element is always at the head. After pushing 1, head is `[1]`. After pushing 2, head is `[2 -> 1]`. After pushing 3, head is `[3 -> 2 -> 1]`. Walking from head to tail yields `[3, 2, 1]`. This is exactly why linked lists earn their keep in head-insertion workloads — O(1) per push."
+  section: "1-linked-lists"
+  sectionTitle: "Linked lists"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Node:
+        def __init__(self, v, left=None, right=None):
+            self.v, self.left, self.right = v, left, right
+
+    root = Node(1,
+                left=Node(2, left=Node(4), right=Node(5)),
+                right=Node(3))
+
+    # count leaves (nodes with no children)
+    def count_leaves(node):
+        if node is None:
+            return 0
+        if node.left is None and node.right is None:
+            return 1
+        return count_leaves(node.left) + count_leaves(node.right)
+
+    print(count_leaves(root))
+    print(count_leaves(None))
+    print(count_leaves(Node(42)))
+  accepted:
+    - "3\n0\n1"
+    - "3\n0\n1\n"
+  explanation: "Two base cases: an empty tree has 0 leaves; a node with no children is itself a leaf (return 1). The tree `root` has leaves 4, 5, and 3 — three leaves. `None` has 0. `Node(42)` is a single node with no children, so it's a leaf — 1. The two base cases are important: forgetting the `None` case causes `AttributeError` on leaves."
+  section: "2-binary-trees"
+  sectionTitle: "Binary trees"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Dir:
+        def __init__(self, name):
+            self.name = name
+            self.children = {}
+
+    root = Dir("root")
+    root.children["src"] = Dir("src")
+    root.children["src"].children["main.py"] = "FILE_MARKER"
+    root.children["README.md"] = "FILE_MARKER"
+
+    def count_files(node):
+        if not isinstance(node, Dir):
+            return 1
+        return sum(count_files(c) for c in node.children.values())
+
+    print(count_files(root))
+    print(count_files(Dir("empty")))
+  accepted:
+    - "2\n0"
+    - "2\n0\n"
+  explanation: "`count_files` recurses into every `Dir` and counts non-`Dir` values as files. The tree has `main.py` (in `src`) and `README.md` — two files. An empty directory has no children, so the sum over an empty iterable is 0. The fact that `sum(... for ... in [])` is 0 is the base case for free — no explicit `if` needed on an empty-children dict."
+  section: "3-nary-trees"
+  sectionTitle: "N-ary trees"
+
+- id: q14
+  type: predict-output
+  code: |
+    import weakref, gc
+
+    class Node:
+        def __init__(self, name):
+            self.name = name
+
+    a = Node("alive")
+    ref = weakref.ref(a)
+    print(ref() is a)
+    del a
+    gc.collect()
+    print(ref() is None)
+  accepted:
+    - "True\nTrue"
+    - "True\nTrue\n"
+  explanation: "`weakref.ref(a)` holds a weak reference — it does not add to `a`'s refcount. While `a` is alive, `ref()` returns it. After `del a` there are no strong references left; refcounting frees `a` immediately (the `gc.collect()` is belt-and-braces). Calling the now-dead weakref returns `None`, so `ref() is None` is `True`. That's the core API of weakrefs: call them to dereference; compare to `None` to check aliveness."
+  section: "4-parent-pointers"
+  sectionTitle: "Parent pointers"
+
+- id: q15
+  type: predict-output
+  code: |
+    import weakref, gc
+
+    class Node:
+        def __init__(self, name):
+            self.name = name
+            self.ref = None
+
+    a = Node("a")
+    b = Node("b")
+    wa, wb = weakref.ref(a), weakref.ref(b)
+    a.ref = b
+    b.ref = a
+    # With the cyclic GC disabled, refcounting alone cannot break a->b->a.
+    gc.disable()
+    try:
+        del a, b
+        print(wa() is not None, wb() is not None)
+    finally:
+        gc.enable()
+    # With GC re-enabled and an explicit sweep, the isolated cycle is reclaimed.
+    gc.collect()
+    print(wa() is None, wb() is None)
+  accepted:
+    - "True True\nTrue True"
+    - "True True\nTrue True\n"
+  explanation: "`a.ref = b; b.ref = a` forms a mutual cycle. After `del a, b` with cyclic GC disabled, each node's refcount is still 1 (the other holds it), so refcounting alone cannot free them — the weakrefs confirm both are still alive. After re-enabling GC and running a sweep, the cyclic collector detects the isolated cycle and reclaims both; the weakrefs go dead. This is exactly the scenario `weakref` avoids: with a weak back-reference, `a`'s refcount would drop to zero on `del a` and refcounting alone would be enough."
+  section: "5-cycles-and-gc"
+  sectionTitle: "Cycles and GC"
+
+- id: q16
+  type: predict-output
+  code: |
+    import weakref, gc
+
+    freed = []
+
+    class Node:
+        def __init__(self, name):
+            self.name = name
+            weakref.finalize(self, freed.append, name)
+
+    root = Node("root")
+    child = Node("child")
+    # no parent pointer here — just a simple parent->child reference
+    root.child = child
+    del child           # still held alive by root.child, NOT freed yet
+    print(freed)
+
+    del root            # drops root; refcount on child now hits 0 too
+    gc.collect()
+    print(sorted(freed))
+  accepted:
+    - "[]\n['child', 'root']"
+    - "[]\n['child', 'root']\n"
+  explanation: "`weakref.finalize(self, freed.append, name)` registers a callback that fires exactly once, when the object is about to be collected. `del child` is a no-op for cleanup because `root.child` still holds a strong reference; `freed` is still empty. Dropping `root` releases it, which drops the last reference to `child`, and both finalizers fire. The order isn't guaranteed — we sort for determinism — but both names end up in `freed`."
+  section: "5-cycles-and-gc"
+  sectionTitle: "Cycles and GC"
+
+- id: q17
+  type: predict-output
+  code: |
+    def total_size(node):
+        if node["type"] == "file":
+            return node["size"]
+        return sum(total_size(c) for c in node["children"].values())
+
+    tree = {
+        "type": "dir",
+        "children": {
+            "a.txt": {"type": "file", "size": 100},
+            "sub": {
+                "type": "dir",
+                "children": {
+                    "b.txt": {"type": "file", "size": 250},
+                    "c.txt": {"type": "file", "size": 50},
+                },
+            },
+        },
+    }
+    print(total_size(tree))
+  accepted:
+    - "400"
+    - "400\n"
+  explanation: "The 'JSON pattern' — a nested `dict` used directly as a tree. `total_size` is a plain recursive function with a base case (file) and a recursive case (directory: sum over children). 100 + 250 + 50 = 400. No classes required: for many real tasks (walking a JSON tree from an API, for instance) this shape is all you need."
+  section: "6-choosing-representation"
+  sectionTitle: "Choosing a representation"
+
+- id: q18
+  type: predict-output
+  code: |
+    from dataclasses import dataclass
+
+    @dataclass(frozen=True)
+    class Node:
+        value: int
+        left: "Node | None" = None
+        right: "Node | None" = None
+
+    a = Node(1, left=Node(2), right=Node(3))
+    b = Node(1, left=Node(2), right=Node(3))
+    print(a == b)
+    print(hash(a) == hash(b))
+    print(len({a, b}))
+  accepted:
+    - "True\nTrue\n1"
+    - "True\nTrue\n1\n"
+  explanation: "`@dataclass(frozen=True)` generates `__eq__` (field-by-field) and `__hash__` (on the same fields), and refuses to let you mutate fields. Two trees with identical structure and values are equal and hash the same; putting them in a set deduplicates to one element. This is the representation you want when your tree is immutable and you'd like to use it as a `dict` key or cache key — exactly the memoization scenario from Module 9."
+  section: "6-choosing-representation"
+  sectionTitle: "Choosing a representation"
+
+- id: q19
+  type: fix-bug
+  prompt: "`LinkedList.push_front` is supposed to add a node at the front in O(1). Tests fail because iteration produces the values in the wrong order. Find and fix the bug."
+  starter: |
+    class Node:
+        def __init__(self, value, next=None):
+            self.value = value
+            self.next = next
+
+    class LinkedList:
+        def __init__(self):
+            self.head = None
+
+        def push_front(self, value):
+            # BUG: this doesn't actually link the new node to the existing head
+            self.head = Node(value)
+
+        def __iter__(self):
+            node = self.head
+            while node is not None:
+                yield node.value
+                node = node.next
+  tests: |
+    def test_single_push():
+        ll = LinkedList()
+        ll.push_front(1)
+        assert list(ll) == [1]
+    def test_multiple_pushes():
+        ll = LinkedList()
+        for x in [1, 2, 3]:
+            ll.push_front(x)
+        assert list(ll) == [3, 2, 1]
+    def test_empty():
+        ll = LinkedList()
+        assert list(ll) == []
+  explanation: "The starter's `push_front` creates a new node but throws away the existing head — the new node's `next` defaults to `None`, so the old chain is orphaned. Every call effectively resets the list to a single element. Fix: `self.head = Node(value, next=self.head)`. This is the defining move of `push_front`: the new node's `next` becomes the old head, and `self.head` is rebound to the new node. Both happen in O(1)."
+  section: "1-linked-lists"
+  sectionTitle: "Linked lists"
+
+- id: q20
+  type: fix-bug
+  prompt: "`depth` should return the depth of a binary tree (a `None` tree is depth 0, a single node is depth 1). It returns wrong values — find and fix the bug."
+  starter: |
+    class Node:
+        def __init__(self, v, left=None, right=None):
+            self.v, self.left, self.right = v, left, right
+
+    def depth(node):
+        if node is None:
+            return 1   # BUG
+        return 1 + max(depth(node.left), depth(node.right))
+  tests: |
+    def test_empty():
+        assert depth(None) == 0
+    def test_single():
+        assert depth(Node(1)) == 1
+    def test_two_level():
+        t = Node(1, left=Node(2), right=Node(3))
+        assert depth(t) == 2
+    def test_skewed():
+        t = Node(1, left=Node(2, left=Node(3, left=Node(4))))
+        assert depth(t) == 4
+  explanation: "The base case is wrong: an empty tree (`None`) has depth 0, not 1. With the starter's `return 1`, every leaf is counted as depth 2 and every `None` gap adds 1 extra. Change `return 1` to `return 0`. This is 'base case off-by-one' — the canonical bug in recursive tree code. The rule: what should the function return for the *empty* case that makes the recursive case's arithmetic correct?"
+  section: "2-binary-trees"
+  sectionTitle: "Binary trees"
+
+- id: q21
+  type: fix-bug
+  prompt: "The filesystem tree's `total_size` is supposed to return the recursive size of a directory (sum of all file sizes below it). It's returning wrong numbers — find and fix the bug."
+  starter: |
+    class File:
+        def __init__(self, name, size):
+            self.name = name
+            self.size = size
+
+    class Directory:
+        def __init__(self, name):
+            self.name = name
+            self.children = {}
+
+    def total_size(node):
+        if isinstance(node, File):
+            return node.size
+        # BUG: iterating over the dict gives keys (strings), not values
+        return sum(total_size(c) for c in node.children)
+  tests: |
+    def test_single_file():
+        assert total_size(File("a.txt", 100)) == 100
+    def test_empty_dir():
+        d = Directory("empty")
+        assert total_size(d) == 0
+    def test_flat_dir():
+        d = Directory("root")
+        d.children["a.txt"] = File("a.txt", 100)
+        d.children["b.txt"] = File("b.txt", 200)
+        assert total_size(d) == 300
+    def test_nested():
+        root = Directory("root")
+        sub = Directory("sub")
+        sub.children["b.txt"] = File("b.txt", 250)
+        root.children["a.txt"] = File("a.txt", 100)
+        root.children["sub"] = sub
+        assert total_size(root) == 350
+  explanation: "Iterating over a `dict` yields its *keys*, not its values. So the starter recurses into string names (`'a.txt'`), which then fails `isinstance(node, File)`, `isinstance(node, Directory)`, and asks `node.children` on a `str` — either `AttributeError` at runtime or, depending on how the caller handles it, incorrect totals. Fix: iterate over `node.children.values()` to get the actual `File`/`Directory` instances. This is a common dict-iteration trap and worth burning into muscle memory: `for x in d` iterates keys, `for x in d.values()` iterates values, `for k, v in d.items()` iterates both."
+  section: "3-nary-trees"
+  sectionTitle: "N-ary trees"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Node` uses `weakref` for its parent pointer to avoid cycles, but tests fail because `node.parent` returns a `weakref.ref` object instead of the node itself. Fix it so `node.parent` returns the parent `Node` (or `None` if no parent)."
+  starter: |
+    import weakref
+
+    class Node:
+        def __init__(self, value):
+            self.value = value
+            self._parent_ref = None
+            self.children = []
+
+        @property
+        def parent(self):
+            return self._parent_ref   # BUG
+
+        @parent.setter
+        def parent(self, value):
+            self._parent_ref = weakref.ref(value) if value is not None else None
+
+        def add_child(self, child):
+            child.parent = self
+            self.children.append(child)
+  tests: |
+    def test_root_parent_is_none():
+        root = Node("root")
+        assert root.parent is None
+    def test_child_parent_is_node():
+        root = Node("root")
+        child = Node("child")
+        root.add_child(child)
+        assert child.parent is root
+    def test_parent_value_accessible():
+        root = Node("root")
+        child = Node("child")
+        root.add_child(child)
+        assert child.parent.value == "root"
+    def test_grandchild_parent_chain():
+        root = Node("root")
+        mid = Node("mid")
+        leaf = Node("leaf")
+        root.add_child(mid)
+        mid.add_child(leaf)
+        assert leaf.parent.value == "mid"
+        assert leaf.parent.parent.value == "root"
+  explanation: "`weakref.ref(x)` is a callable — to dereference it and get the original object, you have to *call* it: `self._parent_ref()`. The starter returns the weakref object itself, which is a different type from the original `Node`, so `child.parent is root` is `False`. Fix the getter to dereference:\n\n```python\n@property\ndef parent(self):\n    if self._parent_ref is None:\n        return None\n    return self._parent_ref()\n```\n\nThis pattern — weakref for the parent, strong ref for the children — is exactly what the capstone uses. The user of the class never sees the weakref; they see a `Node` or `None`."
+  section: "4-parent-pointers"
+  sectionTitle: "Parent pointers"
+
+- id: q23
+  type: refactor
+  prompt: "`Node` stores a strong reference to its parent (`self.parent = parent_node`), which creates a reference cycle between parents and children. Refactor `Node` to use `weakref.ref` for the parent pointer so the cycle is broken, while keeping the public API `node.parent` returning the parent `Node` or `None`. The `add_child` method and all tests must continue to pass, and dropping the root of the tree must allow every node to be freed by refcounting alone (the test uses `weakref.finalize` to observe this)."
+  starter: |
+    import weakref
+
+    class Node:
+        def __init__(self, value):
+            self.value = value
+            self.parent = None
+            self.children = []
+
+        def add_child(self, child):
+            child.parent = self
+            self.children.append(child)
+  tests: |
+    def test_add_child_sets_parent():
+        root = Node("root")
+        child = Node("child")
+        root.add_child(child)
+        assert child.parent is root
+    def test_root_parent_is_none():
+        root = Node("root")
+        assert root.parent is None
+    def test_grandchild_parent_chain():
+        root = Node("root")
+        mid = Node("mid")
+        leaf = Node("leaf")
+        root.add_child(mid)
+        mid.add_child(leaf)
+        assert leaf.parent is mid
+        assert leaf.parent.parent is root
+    def test_no_cycle_deterministic_cleanup():
+        import gc
+        freed = []
+        # Disable the cyclic GC so only refcounting can free these nodes.
+        gc.disable()
+        try:
+            root = Node("root")
+            child = Node("child")
+            weakref.finalize(root, freed.append, "root")
+            weakref.finalize(child, freed.append, "child")
+            root.add_child(child)
+            del root, child
+            # Without weakref, the parent->children cycle would keep both alive
+            # here. With weakref, refcounting alone frees them.
+            assert sorted(freed) == ["child", "root"]
+        finally:
+            gc.enable()
+  explanation: "Store the parent as a `weakref.ref` and expose it via a property that dereferences:\n\n```python\nimport weakref\n\nclass Node:\n    def __init__(self, value):\n        self.value = value\n        self._parent_ref = None\n        self.children = []\n\n    @property\n    def parent(self):\n        if self._parent_ref is None:\n            return None\n        return self._parent_ref()\n\n    @parent.setter\n    def parent(self, value):\n        self._parent_ref = weakref.ref(value) if value is not None else None\n\n    def add_child(self, child):\n        child.parent = self\n        self.children.append(child)\n```\n\nThe public API is unchanged — `child.parent is root` still works, because the getter dereferences the weakref. What changed is that the back-edge no longer counts toward the parent's refcount, so the parent→child edges are the only strong references in the tree. Dropping the root releases it immediately, which drops the last strong reference to each child in turn, and everything collapses under refcounting alone — no cyclic GC needed. That's what the last test verifies with `gc.disable()` in scope."
+  section: "4-parent-pointers"
+  sectionTitle: "Parent pointers"
+
+- id: q24
+  type: refactor
+  prompt: "`tree_size` is supposed to return the total size (recursive sum of all file sizes) of a filesystem directory tree. The starter is correct but constructs intermediate lists for every directory it walks, and on large trees this is wasteful. Refactor it to use a generator expression inside `sum` so no intermediate list is built, while keeping the recursive structure. Behavior must match on all inputs."
+  starter: |
+    class File:
+        def __init__(self, name, size):
+            self.name = name
+            self.size = size
+
+    class Directory:
+        def __init__(self, name):
+            self.name = name
+            self.children = {}
+
+    def tree_size(node):
+        if isinstance(node, File):
+            return node.size
+        sizes = []
+        for child in node.children.values():
+            sizes.append(tree_size(child))
+        return sum(sizes)
+  tests: |
+    def test_file():
+        assert tree_size(File("a.txt", 100)) == 100
+    def test_empty_dir():
+        assert tree_size(Directory("empty")) == 0
+    def test_flat():
+        d = Directory("root")
+        d.children["a"] = File("a", 10)
+        d.children["b"] = File("b", 20)
+        assert tree_size(d) == 30
+    def test_nested():
+        root = Directory("root")
+        sub = Directory("sub")
+        sub.children["x"] = File("x", 5)
+        root.children["sub"] = sub
+        root.children["y"] = File("y", 7)
+        assert tree_size(root) == 12
+    def test_deep():
+        root = Directory("root")
+        here = root
+        for i in range(100):
+            nxt = Directory(f"d{i}")
+            here.children[f"d{i}"] = nxt
+            here = nxt
+        here.children["leaf"] = File("leaf", 42)
+        assert tree_size(root) == 42
+  explanation: "Replace the manual `sizes` list with a generator expression passed directly to `sum`:\n\n```python\ndef tree_size(node):\n    if isinstance(node, File):\n        return node.size\n    return sum(tree_size(child) for child in node.children.values())\n```\n\n`sum(gen)` iterates the generator one item at a time and accumulates into a single running total — no intermediate list is constructed. For a tree with N nodes the memory difference is O(max_fanout) vs O(total_nodes), which doesn't matter on small trees but adds up on large ones. The base case `isinstance(node, File)` is unchanged; the recursive case is the same logic expressed without the intermediate container. This is a classic 'list comprehension, but for aggregates' refactor — `sum([...])` becomes `sum(...)`."
+  section: "3-nary-trees"
+  sectionTitle: "N-ary trees"
+
+- id: q25
+  type: short-answer
+  question: "You're choosing a node representation for a long-lived tree that models a mutable document (think an in-memory DOM). You want (a) type-safe access to child references with editor autocomplete, (b) methods on the node, (c) the ability to mutate children and attributes in place, and (d) no surprise `TypeError` when you hold one node in a `set` as a sentinel. Which representation fits, and why do the others not?"
+  reference: "A plain class (not frozen, not a tuple, not a dict) is the right fit. It gives you: (a) named fields with type hints that IDEs and mypy can check; (b) methods defined directly on the node; (c) mutability by default — you can reassign children and edit attributes freely; (d) default `__hash__` is identity-based and `__eq__` is identity-based, so holding a node in a set always works and each node is a distinct sentinel.\n\nThe others fail one or more criteria:\n\n- **`tuple`** is immutable (fails c) and has structural equality (two nodes with the same contents collide in a set, which defeats using one as a sentinel — fails d). You also have no methods (fails b) and no named fields (fails a).\n- **`namedtuple` / `@dataclass(frozen=True)`** are immutable (fails c). They're great for value-like nodes but wrong for a mutable DOM.\n- **`@dataclass` (mutable)** is close — it gives you named typed fields, methods, and mutability. The gotcha is `eq=True` (the default): two dataclass instances with identical fields compare equal and raise `TypeError: unhashable type` if you try to put them in a set (because defining `__eq__` nulls `__hash__`). You'd need `@dataclass(eq=False)` to keep identity semantics, at which point a plain class is equally ergonomic.\n- **`dict`** fails (a) — no type safety, typos turn into `KeyError` at runtime — and (b) — no methods. It's fine for throwaway or wire-format trees, not for a long-lived mutable DOM.\n\nTen years of Python idioms have converged on this: use a plain class (or `@dataclass(eq=False)` if you want the boilerplate reduction) for mutable object-like nodes; use `tuple`, `namedtuple`, or `frozen=True` dataclass for value-like, hashable, immutable nodes."
+  explanation: "Key points the answer should hit: (1) plain class is the fit, because it checks all four boxes; (2) awareness that `@dataclass` with `eq=True` nulls `__hash__`, which is relevant for criterion (d); (3) `tuple`/`namedtuple`/`frozen=True` are rejected because the tree is mutable; (4) `dict` is rejected because of type safety (a) and method placement (b). A strong answer explains *why* `eq`+default-`__hash__` interact the way they do and mentions that identity-based equality is what makes a node usable as a set sentinel. A weaker answer just says 'use a class' without engaging with the four criteria."
+  section: "6-choosing-representation"
+  sectionTitle: "Choosing a representation"

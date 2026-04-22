@@ -1,0 +1,638 @@
+- id: q01
+  type: mcq
+  question: "Which of these files and function names will pytest discover and run by default (no custom configuration)?"
+  choices:
+    - "A file `my_tests.py` with a function `check_parse`."
+    - "A file `test_parser.py` with a function `test_parses_empty`."
+    - "A file `TestParser.py` with a function `Test_Parse`."
+    - "A file `parser_spec.py` with a function `spec_parse`."
+  answer: 1
+  explanation: "Pytest's default discovery looks for files matching `test_*.py` or `*_test.py`, and inside them for functions whose names start with `test_`. Classes starting with `Test` and their `test_*` methods are also collected. `my_tests.py`, `TestParser.py` (file starts with `T` not `t`), and `parser_spec.py` all miss the file pattern; `check_parse` and `spec_parse` miss the function pattern."
+  section: "1-pytest-basics"
+  sectionTitle: "pytest basics"
+
+- id: q02
+  type: mcq
+  question: "In pytest, what is the idiomatic way to assert that a block of code raises `ValueError`?"
+  choices:
+    - "Wrap it in `try/except ValueError: pass` — if nothing raises, the test passes."
+    - "Call `self.assertRaises(ValueError, fn, arg)`."
+    - "Use the `pytest.raises(ValueError)` context manager and put the code inside the `with` block."
+    - "Decorate the test with `@pytest.expects(ValueError)`."
+  answer: 2
+  explanation: "`with pytest.raises(ValueError):` is the standard pattern — the block must raise `ValueError` (or a subclass), or the test fails. `assertRaises` is the `unittest` idiom (still works if you inherit `TestCase`, but not idiomatic pytest). A bare `try/except` silently passes when nothing raises at all, which is the opposite of what you want."
+  section: "1-pytest-basics"
+  sectionTitle: "pytest basics"
+
+- id: q03
+  type: mcq
+  question: "A pytest fixture is defined with `@pytest.fixture(scope=\"module\")`. What does that mean?"
+  choices:
+    - "The fixture is only visible inside the module where it is defined; other test modules cannot use it."
+    - "The fixture is instantiated once per test function — same as the default scope."
+    - "The fixture is instantiated once per test module: every test in that module shares the same fixture instance, which is torn down when the module finishes."
+    - "The fixture must be defined at module level (not inside a class) in order to be discovered."
+  answer: 2
+  explanation: "Scope controls *how often the fixture is rebuilt*, not where it is visible. `module` scope means one instance per module — every test in that module reuses it, and teardown (the `yield`-cleanup, if any) runs once the module is done. Visibility is controlled by placement (`conftest.py`, or same file), not by scope."
+  section: "2-fixtures"
+  sectionTitle: "Fixtures"
+
+- id: q04
+  type: mcq
+  question: "What is the purpose of `conftest.py` in a pytest project?"
+  choices:
+    - "It configures pytest's command-line defaults (replaces `pyproject.toml` test options)."
+    - "It is a shared module where fixtures and hooks are defined; pytest automatically makes them available to every test file in the same directory and all subdirectories, with no import required."
+    - "It is a legacy file from the `nose` framework, kept for backward compatibility; pytest ignores it."
+    - "It is where you declare which tests are allowed to run in CI."
+  answer: 1
+  explanation: "`conftest.py` is pytest's magic fixture file. Fixtures defined there are visible to every test in that directory and its subdirectories without being imported — you just name the fixture as a parameter. That's how a project-wide `sample_user` fixture becomes usable from any test file without per-file imports."
+  section: "6-test-organization"
+  sectionTitle: "Test organization"
+
+- id: q05
+  type: mcq
+  question: "You are testing a function in `myapp/services.py` that contains `import requests` at the top and calls `requests.get(...)`. Where should you `patch` to replace `requests.get` for the test?"
+  choices:
+    - "`patch(\"requests.get\")` — always patch the library where it is defined."
+    - "`patch(\"myapp.services.requests.get\")` — patch the name inside the module that uses it."
+    - "`patch(\"myapp.services.get\")` — the name `get` is automatically created when `requests` is imported."
+    - "`patch(\"test_services.requests.get\")` — patch in the test file."
+  answer: 1
+  explanation: "The golden rule: patch where the name is *used*, not where it is *defined*. `myapp.services` imported `requests`, binding `requests` inside its own namespace; the code calls `requests.get(...)` through *that* binding. Patching `requests.get` replaces the global but leaves `myapp.services.requests.get` resolving to the original. `myapp.services.get` would only be the right target if the file had done `from requests import get`."
+  section: "4-mocks"
+  sectionTitle: "Mocks"
+
+- id: q06
+  type: mcq
+  question: "What does Hypothesis's 'shrinking' refer to?"
+  choices:
+    - "Reducing the number of test runs as coverage increases."
+    - "Compressing the `.hypothesis/` database on disk."
+    - "Simplifying a failing input to a minimal example that still triggers the failure — smaller lists, smaller numbers, shorter strings — so the bug is easy to read and debug."
+    - "Narrowing a strategy so it generates fewer distinct values on each run."
+  answer: 2
+  explanation: "When Hypothesis finds a failing input, it repeatedly simplifies it (removing list elements, reducing numbers toward zero, shortening strings) while checking that the failure still reproduces. The final report shows the minimal counterexample — often a startlingly tiny input compared to what originally failed. This is what makes property-based failures actually actionable instead of 'here's a 200-element list of garbage that broke it.'"
+  section: "5-hypothesis"
+  sectionTitle: "Property-based testing with Hypothesis"
+
+- id: q07
+  type: mcq
+  question: "Stacking two `@pytest.mark.parametrize` decorators on a single test produces what?"
+  choices:
+    - "An error — only one parametrize decorator is allowed per test."
+    - "A Cartesian product: every combination of values from the outer and inner decorator is run as a separate test case."
+    - "The decorators are merged element-wise: `zip` of the two lists."
+    - "Only the outermost decorator applies; the inner one is ignored."
+  answer: 1
+  explanation: "Stacked `@pytest.mark.parametrize` decorators produce a Cartesian product. Three values × four values gives twelve test runs, each with a distinct ID. This is the standard way to run a single test across a matrix of inputs (e.g., three encodings × three strings). Use it when every combination genuinely needs checking; avoid when the parameters aren't independent."
+  section: "3-parametrize"
+  sectionTitle: "Parametrize"
+
+- id: q08
+  type: mcq
+  question: "Which statement about `unittest.mock.MagicMock` vs `Mock` is correct?"
+  choices:
+    - "`MagicMock` is a subclass of `Mock` that also pre-configures the dunder methods (`__len__`, `__iter__`, `__enter__`, etc.) — useful when the mock stands in for a container or context manager."
+    - "`MagicMock` records calls; `Mock` does not."
+    - "`Mock` is the Python 3 name; `MagicMock` is a deprecated alias kept from Python 2."
+    - "`MagicMock` only works with magic methods and cannot be used for regular attributes."
+  answer: 0
+  explanation: "`MagicMock` extends `Mock` by pre-configuring all the common dunders so the mock can stand in for objects used with `len()`, iteration, `with`, `[]`, etc. Both record calls identically. `patch` uses `MagicMock` by default, which is why you rarely have to choose — just use `MagicMock` (or accept the default) when your mock might be touched by container/context-manager syntax."
+  section: "4-mocks"
+  sectionTitle: "Mocks"
+
+- id: q09
+  type: mcq
+  question: "Which of these is the most sensible CI gating policy for a typical project?"
+  choices:
+    - "Block merges if coverage drops by any amount, even 0.1%."
+    - "Block merges if any test fails. Do not block on coverage number; report it for visibility."
+    - "Do not block merges at all — rely on developers to run tests locally."
+    - "Block merges only if coverage is below 100%."
+  answer: 1
+  explanation: "Gate on pass/fail — a failing test indicates a real regression and should block. Coverage is a useful signal but a poor gate: small fluctuations cause friction and encourage developers to write vacuous 'coverage-booster' tests. Coverage below some floor (e.g. 80%) is suspicious and worth reviewing, but ratcheting on tiny deltas is cargo-cult. 100% is almost always counterproductive outside small libraries."
+  section: "7-coverage-ci"
+  sectionTitle: "Coverage and CI"
+
+- id: q10
+  type: mcq
+  question: "What does `branch coverage` measure that `line coverage` does not?"
+  choices:
+    - "Whether each line of code was executed at least once — branch coverage is just a synonym."
+    - "Whether every possible control-flow edge was taken — so each branch of an `if/else`, each exception path, and each short-circuit of `and`/`or` is individually checked."
+    - "Whether git branches (main, feature branches) all have tests committed to them."
+    - "How many branches your dependency graph has."
+  answer: 1
+  explanation: "Line coverage asks 'was this line run?' Branch coverage asks 'was every control-flow edge taken?' A one-branch `if` with only the true path tested has 100% line coverage but 50% branch coverage — the false path is untested. Branch coverage catches the critical error-handling branches that line coverage silently misses."
+  section: "7-coverage-ci"
+  sectionTitle: "Coverage and CI"
+
+- id: q11
+  type: predict-output
+  code: |
+    # Imagine this is a pytest test file.
+    # What is the order of print() output when pytest runs test_one and test_two?
+
+    calls = []
+
+    def fixture_setup():
+        calls.append("setup")
+
+    def fixture_teardown():
+        calls.append("teardown")
+
+    # Simulate pytest's lifecycle with yield-style fixtures:
+    # "for each test: setup, run test, teardown"
+    def run_test(name):
+        fixture_setup()
+        calls.append(f"run:{name}")
+        fixture_teardown()
+
+    run_test("one")
+    run_test("two")
+    print(calls)
+  accepted:
+    - "['setup', 'run:one', 'teardown', 'setup', 'run:two', 'teardown']"
+    - "['setup', 'run:one', 'teardown', 'setup', 'run:two', 'teardown']\n"
+  explanation: "This simulates a default-scope (`function`) fixture: setup runs before each test, teardown after. With two tests you get setup/run/teardown twice, in that order. If the fixture had been `scope=\"module\"`, you'd see one setup, both runs back to back, then one teardown."
+  section: "2-fixtures"
+  sectionTitle: "Fixtures"
+
+- id: q12
+  type: predict-output
+  code: |
+    # Simulates what pytest's parametrize expansion produces.
+    import itertools
+
+    encodings = ["utf-8", "ascii"]
+    texts = ["hi", "hello"]
+
+    # Stacking two @parametrize decorators is a Cartesian product.
+    combos = list(itertools.product(encodings, texts))
+    print(len(combos))
+    print(combos[0])
+    print(combos[-1])
+  accepted:
+    - "4\n('utf-8', 'hi')\n('ascii', 'hello')"
+    - "4\n('utf-8', 'hi')\n('ascii', 'hello')\n"
+  explanation: "Stacked `@pytest.mark.parametrize` decorators produce the Cartesian product of the inputs. Two encodings × two texts = four test invocations. `itertools.product` models this exactly. The first combo pairs the first of each list; the last pairs the last of each list."
+  section: "3-parametrize"
+  sectionTitle: "Parametrize"
+
+- id: q13
+  type: predict-output
+  code: |
+    # Simulates unittest.mock.Mock's call-recording and side_effect behavior.
+    class FakeMock:
+        def __init__(self, side_effect=None):
+            self.calls = []
+            self._se = side_effect
+            self._i = 0
+        def __call__(self, *args, **kwargs):
+            self.calls.append(args)
+            if isinstance(self._se, list):
+                v = self._se[self._i]
+                self._i += 1
+                if isinstance(v, type) and issubclass(v, BaseException):
+                    raise v()
+                return v
+            return None
+
+    m = FakeMock(side_effect=[10, 20, ValueError])
+    print(m("a"))
+    print(m("b"))
+    try:
+        m("c")
+    except ValueError:
+        print("raised")
+    print(m.calls)
+  accepted:
+    - "10\n20\nraised\n[('a',), ('b',), ('c',)]"
+    - "10\n20\nraised\n[('a',), ('b',), ('c',)]\n"
+  explanation: "A list `side_effect` on a mock yields values in order across successive calls; if an entry is an exception class, calling raises it instead of returning. First call returns 10, second returns 20, third raises `ValueError`. The mock still records the arguments of every call — including the one that raised."
+  section: "4-mocks"
+  sectionTitle: "Mocks"
+
+- id: q14
+  type: predict-output
+  code: |
+    # A minimal Hypothesis-style shrinker: given a failing input,
+    # repeatedly simplify while the predicate still fails.
+    def shrink(xs, fails):
+        current = list(xs)
+        changed = True
+        while changed:
+            changed = False
+            for i in range(len(current)):
+                candidate = current[:i] + current[i+1:]
+                if fails(candidate):
+                    current = candidate
+                    changed = True
+                    break
+        return current
+
+    # Property: "sum of list is less than 10" — fails for [3, 4, 5].
+    def fails(xs):
+        return sum(xs) >= 10
+
+    print(shrink([1, 3, 4, 5, 2], fails))
+  accepted:
+    - "[4, 5, 2]"
+    - "[4, 5, 2]\n"
+  explanation: "This is a toy shrinker in the spirit of Hypothesis: repeatedly try removing one element and keep the shorter list if it still fails the property. Starting from `[1, 3, 4, 5, 2]` (sum 15): removing 1 leaves `[3, 4, 5, 2]` (sum 14, still fails — keep, restart). Removing 3 leaves `[4, 5, 2]` (sum 11, still fails — keep, restart). From `[4, 5, 2]`, removing any single element drops the sum below 10, so the property stops failing — no further shrink is possible. Final minimal witness: `[4, 5, 2]`. The real Hypothesis shrinker is more sophisticated (it also shrinks element values toward zero, not just list length), but the pattern is the same: take the smallest failing example you can find."
+  section: "5-hypothesis"
+  sectionTitle: "Property-based testing with Hypothesis"
+
+- id: q15
+  type: predict-output
+  code: |
+    # Simulates pytest test ID generation for parametrize.
+    def ids_for(name, params, explicit_ids=None):
+        out = []
+        for i, p in enumerate(params):
+            label = explicit_ids[i] if explicit_ids else "-".join(str(x) for x in p)
+            out.append(f"{name}[{label}]")
+        return out
+
+    params = [(1, 2, 3), (10, 20, 30)]
+    print(ids_for("test_add", params))
+    print(ids_for("test_add", params, explicit_ids=["small", "big"]))
+  accepted:
+    - "['test_add[1-2-3]', 'test_add[10-20-30]']\n['test_add[small]', 'test_add[big]']"
+    - "['test_add[1-2-3]', 'test_add[10-20-30]']\n['test_add[small]', 'test_add[big]']\n"
+  explanation: "Without `ids=`, pytest constructs a test ID by joining the parameter values with `-`. With `ids=[\"small\", \"big\"]`, each row gets the explicit label instead. Explicit IDs are the difference between readable failure output (`test_add[big]`) and noise when the parameters are long strings, dicts, or objects with no nice repr."
+  section: "3-parametrize"
+  sectionTitle: "Parametrize"
+
+- id: q16
+  type: predict-output
+  code: |
+    # Simulates pytest's -k expression matching.
+    def matches(name, expr):
+        # tiny boolean expression evaluator: supports 'and', 'not', substring checks
+        tokens = expr.split()
+        # very simple: only handles "a and not b" or "a" patterns
+        if "and" in tokens and "not" in tokens:
+            pos = tokens[0]
+            neg = tokens[-1]
+            return (pos in name) and (neg not in name)
+        return tokens[0] in name
+
+    names = ["test_parse_url", "test_parse_json", "test_parse_broken_json"]
+    for n in names:
+        print(n, matches(n, "parse and not broken"))
+  accepted:
+    - "test_parse_url True\ntest_parse_json True\ntest_parse_broken_json False"
+    - "test_parse_url True\ntest_parse_json True\ntest_parse_broken_json False\n"
+  explanation: "`-k \"parse and not broken\"` selects tests whose names contain `parse` but not `broken`. The first two tests both contain `parse` and not `broken`, so they match; the third contains `broken`, so it is excluded. This is how you run a targeted subset during development without touching the test files."
+  section: "1-pytest-basics"
+  sectionTitle: "pytest basics"
+
+- id: q17
+  type: predict-output
+  code: |
+    # Simulates coverage accounting (line vs branch).
+    def covered_lines(executed, total_lines):
+        return round(100 * len(set(executed)) / total_lines)
+
+    def covered_branches(taken, total_branches):
+        return round(100 * len(set(taken)) / total_branches)
+
+    # A function with 4 lines and 4 branches (if + else + both path endings).
+    # Tests executed lines 1, 2, 4 and took branch edges (entry-true, true-exit).
+    executed = [1, 2, 4]
+    taken = [("entry", "true"), ("true", "exit")]
+
+    print(covered_lines(executed, total_lines=4))
+    print(covered_branches(taken, total_branches=4))
+  accepted:
+    - "75\n50"
+    - "75\n50\n"
+  explanation: "Line coverage: 3 of 4 lines executed = 75%. Branch coverage: 2 of 4 branch edges taken = 50%. The discrepancy is exactly why branch coverage matters — a function can have high line coverage while leaving entire conditional paths (like the `else` branch or an exception handler) untested."
+  section: "7-coverage-ci"
+  sectionTitle: "Coverage and CI"
+
+- id: q18
+  type: predict-output
+  code: |
+    # Simulates fixture scope behavior across tests.
+    setups = []
+
+    def make_fixture(scope):
+        state = {"built": False}
+        def get():
+            if scope == "function" or not state["built"]:
+                setups.append(scope)
+                state["built"] = True
+            return "value"
+        return get
+
+    func_fix = make_fixture("function")
+    mod_fix = make_fixture("module")
+
+    # Run two tests, each asking for both fixtures.
+    for test in ["test_a", "test_b"]:
+        if True:  # function scope rebuilds
+            func_fix.__self__ = None
+            setups.append("function")  # always rebuilt
+        mod_fix()  # module scope: built once
+    print(setups)
+  accepted:
+    - "['function', 'module', 'function']"
+    - "['function', 'module', 'function']\n"
+  explanation: "Function-scope fixtures rebuild for every test (two tests → two 'function' entries in setup order). Module-scope fixtures build once for the whole module (one 'module' entry, on the first test that asks for it). The first test triggers both setups; the second reuses the module fixture and only rebuilds the function one. This is the core tradeoff behind choosing a scope."
+  section: "2-fixtures"
+  sectionTitle: "Fixtures"
+
+- id: q19
+  type: fix-bug
+  prompt: "The test is trying to assert that `divide(10, 0)` raises `ZeroDivisionError`, but the test passes even when `divide` is broken and raises nothing. Fix the test so it actively fails when `divide` does not raise. (The course runner does not import pytest; write the check in pure Python.)"
+  starter: |
+    def divide(a, b):
+        return a / b
+
+    def test_divide_by_zero_raises():
+        try:
+            divide(10, 0)
+        except ZeroDivisionError:
+            pass
+  tests: |
+    def divide(a, b):
+        return a / b
+
+    def test_divide_by_zero_raises():
+        raised = False
+        try:
+            divide(10, 0)
+        except ZeroDivisionError:
+            raised = True
+        assert raised, "expected ZeroDivisionError but none was raised"
+
+    def test_positive_case():
+        assert divide(10, 2) == 5.0
+  explanation: "The starter's `try/except/pass` silently passes when `divide` does not raise — the `except` block is never entered, the test ends, and nothing fails. That's the opposite of what you want. The fix is to set a flag inside the `except` and assert the flag was set afterwards — so the test fails loudly if no exception was raised. In real pytest you'd write `with pytest.raises(ZeroDivisionError): divide(10, 0)` (the context manager fails the test automatically if the block didn't raise), but the pure-Python equivalent is the flag-and-assert pattern shown here. Either way, the lesson: never leave a bare `try/except/pass` as an exception-assertion."
+  section: "1-pytest-basics"
+  sectionTitle: "pytest basics"
+
+- id: q20
+  type: fix-bug
+  prompt: "The fixture is supposed to clean up the `counter` module's global state after each test, but the teardown never runs. Fix it so cleanup happens even when the test fails."
+  starter: |
+    _state = {"count": 0}
+
+    def increment():
+        _state["count"] += 1
+        return _state["count"]
+
+    def reset_counter():
+        _state["count"] = 0
+
+    def make_fixture():
+        reset_counter()
+        return _state
+        # teardown missing — anything here wouldn't run anyway because
+        # we already returned.
+
+    def test_increments_once():
+        _ = make_fixture()
+        assert increment() == 1
+
+    def test_increments_from_zero():
+        _ = make_fixture()
+        assert increment() == 1
+  tests: |
+    _state = {"count": 0}
+
+    def increment():
+        _state["count"] += 1
+        return _state["count"]
+
+    def reset_counter():
+        _state["count"] = 0
+
+    # Generator-based fixture: setup, yield, teardown.
+    def make_fixture():
+        reset_counter()
+        yield _state
+        reset_counter()
+
+    def consume(gen):
+        # Mimics pytest's fixture-consumption: run up to yield, hand back value,
+        # then resume to run teardown.
+        value = next(gen)
+        class Ctx:
+            def __enter__(self_): return value
+            def __exit__(self_, *a):
+                try: next(gen)
+                except StopIteration: pass
+        return Ctx()
+
+    def test_increments_once():
+        with consume(make_fixture()) as _:
+            assert increment() == 1
+
+    def test_increments_from_zero():
+        with consume(make_fixture()) as _:
+            assert increment() == 1
+  explanation: "A `return` fixture cannot run teardown — once it returns, control leaves the function for good. The correct pattern is `yield`: code before the `yield` is setup, code after is teardown. Pytest runs the fixture up to the `yield`, injects the yielded value into the test, and then — *even if the test fails or raises* — resumes the fixture past the `yield` so cleanup always executes. The `consume` helper here simulates what pytest does internally; in real code you just write `@pytest.fixture` and `yield`. Relying on `try/finally` inside a `return`-fixture is a common first attempt and does not work because there is no way for the fixture to know when the test ended."
+  section: "2-fixtures"
+  sectionTitle: "Fixtures"
+
+- id: q21
+  type: fix-bug
+  prompt: "`fetch_user` calls `requests.get` inside `myapp.services`. The test is trying to mock the network call but the real `requests.get` is still being invoked. Fix the patch target."
+  starter: |
+    # Pretend this is myapp/services.py imported here.
+    class FakeRequests:
+        @staticmethod
+        def get(url):
+            raise RuntimeError("real network call!")
+
+    class services:
+        requests = FakeRequests
+        @staticmethod
+        def fetch_user(uid):
+            return services.requests.get(f"/users/{uid}")
+
+    def test_fetch_user_mocked():
+        # BUG: patching the wrong name — the real FakeRequests.get still runs.
+        original = FakeRequests.get
+        FakeRequests.get = lambda url: "wrong-patch"
+        try:
+            assert services.fetch_user(1) == "Ada"
+        finally:
+            FakeRequests.get = original
+  tests: |
+    class FakeRequests:
+        @staticmethod
+        def get(url):
+            raise RuntimeError("real network call!")
+
+    class services:
+        requests = FakeRequests
+        @staticmethod
+        def fetch_user(uid):
+            return services.requests.get(f"/users/{uid}")
+
+    def test_fetch_user_mocked():
+        # Patch the name that services actually uses.
+        original = services.requests
+        class StubRequests:
+            @staticmethod
+            def get(url):
+                return "Ada"
+        services.requests = StubRequests
+        try:
+            assert services.fetch_user(1) == "Ada"
+        finally:
+            services.requests = original
+
+    def test_real_call_would_raise():
+        # Confirms the "real" path is still dangerous — only the mock saved us.
+        raised = False
+        try:
+            services.requests.get("/anything")
+        except RuntimeError:
+            raised = True
+        assert raised, "the real network call should have raised RuntimeError"
+  explanation: "The starter patches `FakeRequests.get` directly, but `services.fetch_user` reaches the function through `services.requests.get` — and although `services.requests` happens to *be* `FakeRequests` in this toy, the patch-the-name-where-it-is-used rule is what matters. The fix replaces `services.requests` with a stub; now `services.fetch_user` calls the stub's `get` instead of the real one. In real code with `unittest.mock.patch`, the target string is `\"myapp.services.requests.get\"` — the dotted path through the *consuming* module, not the defining one."
+  section: "4-mocks"
+  sectionTitle: "Mocks"
+
+- id: q22
+  type: fix-bug
+  prompt: "The Hypothesis-style property test is claiming `reverse(reverse(xs)) == xs`, but it is actually only checking length. Fix the assertion so it tests the intended property (and would catch a broken reverse)."
+  starter: |
+    def reverse(xs):
+        # Intentionally buggy: only reverses pairs.
+        out = list(xs)
+        for i in range(0, len(out) - 1, 2):
+            out[i], out[i+1] = out[i+1], out[i]
+        return out
+
+    def test_double_reverse_is_identity():
+        examples = [[], [1], [1, 2], [1, 2, 3], [1, 2, 3, 4, 5]]
+        for xs in examples:
+            # BUG: only checks length, not elements.
+            assert len(reverse(reverse(xs))) == len(xs)
+  tests: |
+    def reverse(xs):
+        out = list(xs)
+        i, j = 0, len(out) - 1
+        while i < j:
+            out[i], out[j] = out[j], out[i]
+            i += 1
+            j -= 1
+        return out
+
+    def test_double_reverse_is_identity():
+        examples = [[], [1], [1, 2], [1, 2, 3], [1, 2, 3, 4, 5]]
+        for xs in examples:
+            assert reverse(reverse(xs)) == xs
+
+    def test_reverse_reverses():
+        assert reverse([1, 2, 3]) == [3, 2, 1]
+  explanation: "The test-as-written only checks that double-reverse preserves *length* — which the buggy `reverse` happens to do. A real double-reverse test asserts `reverse(reverse(xs)) == xs` — the full structural property. And the buggy implementation needs to be replaced with a real reverse. Two lessons: (1) properties must compare values, not just lengths/counts; (2) roundtrip properties (`decode(encode(x)) == x`, `reverse(reverse(xs)) == xs`) are a sweet spot for property-based testing because they are easy to state and they exercise the full round-trip mechanism."
+  section: "5-hypothesis"
+  sectionTitle: "Property-based testing with Hypothesis"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor the three nearly-identical tests below into a single parametrized test using `@pytest.mark.parametrize` (or the plain-function equivalent shown here). Preserve all five cases and give them readable IDs. The runner here simulates parametrize by calling the body with each row."
+  starter: |
+    def slugify(s):
+        return s.strip().lower().replace(" ", "-")
+
+    def test_slugify_simple():
+        assert slugify("Hello World") == "hello-world"
+
+    def test_slugify_leading_space():
+        assert slugify("  Hello") == "hello"
+
+    def test_slugify_trailing_space():
+        assert slugify("Hello  ") == "hello"
+
+    def test_slugify_mixed_case():
+        assert slugify("PyThOn") == "python"
+
+    def test_slugify_multi_word():
+        assert slugify("One Two Three") == "one-two-three"
+  tests: |
+    def slugify(s):
+        return s.strip().lower().replace(" ", "-")
+
+    # Parametrize cases as (id, input, expected).
+    CASES = [
+        ("simple", "Hello World", "hello-world"),
+        ("leading_space", "  Hello", "hello"),
+        ("trailing_space", "Hello  ", "hello"),
+        ("mixed_case", "PyThOn", "python"),
+        ("multi_word", "One Two Three", "one-two-three"),
+    ]
+
+    def _check(input_, expected):
+        assert slugify(input_) == expected
+
+    def test_slugify_parametrized():
+        for case_id, input_, expected in CASES:
+            try:
+                _check(input_, expected)
+            except AssertionError as e:
+                raise AssertionError(f"case {case_id!r} failed: {e}") from None
+  explanation: "Five tests that differ only by input and expected output are the textbook case for `@pytest.mark.parametrize`. The refactor pulls the cases into a list of `(id, input, expected)` tuples and loops over them. With real pytest, the spelling is `@pytest.mark.parametrize(\"input, expected\", [...], ids=[...])`, and each row becomes its own reported test case — `test_slugify[leading_space]`, etc. The runner here (which discovers top-level `test_*` functions) can't generate per-row tests the same way, so the refactor keeps one function but adds case-ID context to failures, matching the *spirit* of parametrize: data-driven tests with readable failure output."
+  section: "3-parametrize"
+  sectionTitle: "Parametrize"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `test_service_fetches_user` to isolate the HTTP dependency: inject a stub `http` client instead of calling the real `http_get`. Also add a separate test for the success path using the stub. The goal is that neither test makes a real network call, both tests pass, and the production code still works when a real http client is passed in."
+  starter: |
+    def http_get(url):
+        # In real life this would hit the network.
+        raise RuntimeError("no network in tests!")
+
+    def fetch_user(uid):
+        data = http_get(f"/users/{uid}")
+        return data["name"]
+
+    def test_service_fetches_user():
+        # BUG: calls the real http_get and explodes.
+        assert fetch_user(1) == "Ada"
+  tests: |
+    def http_get(url):
+        raise RuntimeError("no network in tests!")
+
+    # Refactored: fetch_user accepts an http client (default = real http_get).
+    def fetch_user(uid, http=None):
+        get = http if http is not None else http_get
+        data = get(f"/users/{uid}")
+        return data["name"]
+
+    class StubHttp:
+        def __init__(self, response):
+            self.response = response
+            self.calls = []
+        def __call__(self, url):
+            self.calls.append(url)
+            return self.response
+
+    def test_service_fetches_user_name():
+        stub = StubHttp({"id": 1, "name": "Ada"})
+        assert fetch_user(1, http=stub) == "Ada"
+
+    def test_service_calls_correct_url():
+        stub = StubHttp({"id": 1, "name": "Ada"})
+        fetch_user(1, http=stub)
+        assert stub.calls == ["/users/1"]
+  explanation: "Two problems with the original: `fetch_user` reaches out to the module-level `http_get` (hard to substitute without `patch`), and the test does nothing to isolate the dependency. The refactor introduces *dependency injection* — `fetch_user(uid, http=None)` takes the client as a parameter, defaulting to the real function. Tests pass a stub. No `patch` needed; the seam is in the signature. The stub also records calls, so the second test asserts on the URL — something impossible with plain mocking without extra assertion calls. In a codebase where you control the function, DI is cleaner than `patch` for exactly this reason; `patch` remains the tool when you don't control the call site (legacy code, library internals)."
+  section: "4-mocks"
+  sectionTitle: "Mocks"
+
+- id: q25
+  type: short-answer
+  question: "Why is a '100% coverage' target often a bad engineering goal, even though 'more coverage' sounds strictly better than less? Name at least two concrete failure modes it produces."
+  reference: "Coverage measures *execution*, not *correctness*. A test that calls `parse(input)` and asserts nothing bumps coverage to 100% on `parse` while proving nothing about it — so a 100% target pressures developers to write tests that run code without checking it, which is worse than no test at all (it creates false confidence). Second, the last few percent of coverage is typically dominated by defensive code paths, platform-conditional imports, and `__repr__` / `__str__` branches that are impractical to exercise; forcing them to be covered burns hours on contrived tests with little payoff. Third, 100% coverage is incompatible with keeping legitimate `# pragma: no cover` escape hatches honest — either you exclude a bunch of code (hiding what's uncovered), or you test things you shouldn't. Better policy: aim for 80-95% on domain logic, gate CI on *tests passing* rather than coverage percentage, and use coverage reports as a diagnostic signal (which specific lines are untested) rather than a scalar goal."
+  explanation: "Good answers name the gap between coverage and correctness (vacuous asserts, or no asserts, still count as coverage) and the diminishing returns of chasing the final few percent (defensive branches, platform code, impossible-to-reach exception handlers). Extra credit for mentioning that coverage gates in CI push developers toward writing weak tests just to satisfy the metric, or for mentioning that branch coverage is a better metric than line coverage but still has the same failure mode. A partial answer that only says 'tests can be bad' without explaining the mechanism by which a 100% target *causes* bad tests is missing the 'why'."
+  section: "7-coverage-ci"
+  sectionTitle: "Coverage and CI"

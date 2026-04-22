@@ -1,0 +1,76 @@
+---
+kind: section
+title: "Representations"
+order: 1
+moduleSlug: "19-graphs"
+---
+
+Before any algorithm, pick a representation. The three common ones are adjacency list, adjacency matrix, and edge list. They're all the same information arranged differently, and the arrangement determines what's cheap and what's expensive.
+
+### Adjacency list
+
+A mapping from each node to its neighbors. The Pythonic form is a `dict[node, set[node]]`:
+
+```python
+graph = {
+    "A": {"B", "C"},
+    "B": {"A", "D"},
+    "C": {"A"},
+    "D": {"B"},
+}
+```
+
+This says: A connects to B and C; B connects to A and D; and so on. "Am I a neighbor of X?" is `node in graph[x]` — O(1) expected because it's a set. "Who are X's neighbors?" is `graph[x]` — also O(1). Iterating all edges is proportional to the number of edges. Memory is O(V + E) where V is nodes and E is edges.
+
+Adjacency lists are the default for almost everything in Python. They're cheap for sparse graphs (few edges relative to V²), which is what most real graphs are. Web links, social networks, dependency graphs, road networks — all sparse.
+
+### Adjacency matrix
+
+A 2-D array where `matrix[i][j]` tells you whether there's an edge from node `i` to node `j`. Either a list of lists:
+
+```python
+nodes = ["A", "B", "C", "D"]
+matrix = [
+    [0, 1, 1, 0],   # A -> B, A -> C
+    [1, 0, 0, 1],   # B -> A, B -> D
+    [1, 0, 0, 0],
+    [0, 1, 0, 0],
+]
+```
+
+...or a NumPy array for performance. Edge lookup is O(1) indexing. But *iterating neighbors of node i* costs O(V), because you have to scan the whole row even if the node only has two neighbors. Memory is O(V²) whether or not most of it is zero.
+
+Matrices win for dense graphs (E close to V²) and for problems that need a lot of "is there an edge between X and Y?" checks with small V. They also compose with linear algebra: `A @ A` is the two-hop reachability matrix, and `A^k` counts length-k paths. For big sparse graphs, matrices waste memory catastrophically.
+
+### Edge list
+
+Just a list of pairs:
+
+```python
+edges = [("A", "B"), ("A", "C"), ("B", "D")]
+```
+
+Minimal. No neighbor lookup without scanning everything. Useful as an input format (a CSV of edges becomes an edge list directly), and for algorithms that sort edges globally — Kruskal's minimum spanning tree, for example. You usually convert it to an adjacency list before doing real work.
+
+### Weighted edges
+
+A weight is a number attached to an edge — a distance, cost, latency, capacity. In an adjacency list, store `(neighbor, weight)` pairs instead of bare neighbors. The natural form is `dict[node, dict[neighbor, weight]]`:
+
+```python
+weighted = {
+    "A": {"B": 4, "C": 2},
+    "B": {"D": 1},
+    "C": {"B": 3, "D": 7},
+    "D": {},
+}
+```
+
+`weighted[u][v]` is the weight of edge u-v. In a matrix representation, cells hold weights directly (often with `math.inf` for "no edge").
+
+Unweighted graphs are really just weighted graphs where every weight is 1. When you later run Dijkstra on an unweighted graph it degenerates into BFS, which is a nice sanity check.
+
+### Directed vs undirected
+
+A directed graph stores `B` in `graph["A"]` but not necessarily `A` in `graph["B"]` — the edge has a direction. An undirected graph stores both sides every time you add an edge. Code-wise it's the same data structure; the difference is in the `add_edge` function and in what the algorithms mean. Cycle detection, for instance, needs different logic in the two cases (we'll see this in section 4).
+
+> **Note:** "Graph" with no qualifier usually means directed these days, especially in CS contexts — undirected is a special case where every edge has its mirror. The capstone at the end of this module is directed.

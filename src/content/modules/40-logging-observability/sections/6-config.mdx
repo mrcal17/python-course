@@ -1,0 +1,108 @@
+---
+kind: section
+title: "Configuration"
+order: 6
+moduleSlug: "40-logging-observability"
+---
+
+Two ways to configure logging in an application. Use the right one for the scale of program you're writing.
+
+### `basicConfig` — for scripts
+
+For a one-file script or a quick tool, `logging.basicConfig` is the one-liner:
+
+```python
+import logging
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+    datefmt="%Y-%m-%dT%H:%M:%S",
+)
+```
+
+This sets up a single `StreamHandler` on the root logger writing to stderr, with a formatter, and sets the root's level. That's it. If your script has one or two modules and one output stream, you're done.
+
+`basicConfig` has two famous gotchas:
+
+**It silently does nothing after the first successful call.** `basicConfig` checks whether the root logger already has handlers, and if so, returns without doing anything. Call it twice, and the second call is a no-op. This is the single most common reason people write "I changed my logging config and nothing happens" — something else already initialized the root logger (often an imported library that ignored the "libraries don't configure" rule, or `pytest` itself, or a previous call you forgot about).
+
+Two escape hatches:
+
+```python
+logging.basicConfig(level=logging.DEBUG, force=True)  # Python 3.8+: clears existing handlers first
+```
+
+or, manually:
+
+```python
+logging.getLogger().handlers.clear()
+logging.basicConfig(level=logging.DEBUG)
+```
+
+**The second gotcha:** the level you pass is *the root logger's* level. If you also want to set a specific library quieter (`urllib3` is famously chatty at `DEBUG`), you do that separately:
+
+```python
+logging.basicConfig(level=logging.DEBUG)
+logging.getLogger("urllib3").setLevel(logging.WARNING)  # quiet the library down
+```
+
+### `dictConfig` — for applications
+
+Anything beyond a single script should use `logging.config.dictConfig`. It takes a dict describing the entire configuration — formatters, handlers, loggers, root — in one declarative shape. Because it's a dict, you can load it from YAML, TOML, or JSON and keep it out of code.
+
+```python
+import logging.config
+
+CONFIG = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {
+            "format": "%(asctime)s %(levelname)-8s %(name)s: %(message)s",
+        },
+        "json": {
+            "()": "myapp.logging_utils.JsonFormatter",  # factory by dotted path
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "level": "INFO",
+            "formatter": "plain",
+        },
+        "file": {
+            "class": "logging.handlers.RotatingFileHandler",
+            "level": "WARNING",
+            "formatter": "json",
+            "filename": "app.log",
+            "maxBytes": 10_000_000,
+            "backupCount": 5,
+        },
+    },
+    "loggers": {
+        "urllib3": {"level": "WARNING"},
+    },
+    "root": {
+        "level": "DEBUG",
+        "handlers": ["console", "file"],
+    },
+}
+
+logging.config.dictConfig(CONFIG)
+```
+
+Call once at program startup. Call `dictConfig` again and it replaces the configuration — no accumulation, no stale handlers. That alone is worth the extra typing.
+
+Points worth knowing:
+
+- `"version": 1` is required. It's a schema version; only `1` is defined. Include it.
+- `"disable_existing_loggers": False` is almost always what you want. The default is `True`, which disables every logger that was created before this call — a footgun designed for a use case nobody actually has.
+- `"()"` (with parentheses) is a factory key: the value is a dotted path to a callable, and the remaining keys in the dict are passed as kwargs to it. This is how you plug in custom formatters.
+- `"root"` configures the root logger. `"loggers"` configures named loggers individually; each can have its own level and handlers.
+
+### Which to use
+
+Rule of thumb: `basicConfig` when the whole program is one file and you're the only caller. `dictConfig` when there's more than one module, when ops wants to change levels without a redeploy, when you need more than one handler, or when you're using structured logging. In practice this means: `basicConfig` for scripts, `dictConfig` for everything else.
+
+> **Note:** Half the Python tutorials you find online use `basicConfig` and then wonder why their "change the level" line doesn't work. The second call is a no-op. If you're reading a tutorial that shows `basicConfig(level=...)` being called more than once and claims it does something, close the tab.

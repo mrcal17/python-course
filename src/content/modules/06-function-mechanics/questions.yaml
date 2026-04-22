@@ -1,0 +1,410 @@
+- id: q01
+  type: mcq
+  question: "In `def f(*args, **kwargs):`, what is the type of `args` and the type of `kwargs` inside the function body?"
+  choices:
+    - "`args` is a list, `kwargs` is a dict."
+    - "`args` is a tuple, `kwargs` is a dict."
+    - "Both are lists."
+    - "`args` is a tuple, `kwargs` is a list of `(key, value)` pairs."
+  answer: 1
+  explanation: "Python packs the remaining positional arguments into a tuple (immutable) and the remaining keyword arguments into a dict. The names `args` and `kwargs` are convention; the `*` and `**` are what determine the packing."
+  section: "1-args-kwargs"
+  sectionTitle: "*args and **kwargs"
+
+- id: q02
+  type: mcq
+  question: "Given `def connect(host, port, *, timeout=10):`, which call is legal?"
+  choices:
+    - "`connect(\"localhost\", 5432, 5)`"
+    - "`connect(\"localhost\", 5432, timeout=5)`"
+    - "`connect(host=\"localhost\", 5432, timeout=5)`"
+    - "`connect(5432, \"localhost\", timeout=5)`"
+  answer: 1
+  explanation: "The bare `*` separator forces `timeout` to be keyword-only, so `connect(\"localhost\", 5432, 5)` fails (3 positional args, only 2 allowed). `connect(host=\"localhost\", 5432, ...)` fails because a positional argument follows a keyword argument. Only option B is legal."
+  section: "2-keyword-only"
+  sectionTitle: "Keyword-only arguments"
+
+- id: q03
+  type: mcq
+  question: "When are default argument values evaluated?"
+  choices:
+    - "Each time the function is called."
+    - "Once, at function-definition time — and the resulting object is shared across all calls that don't override it."
+    - "Lazily, the first time the function is called without a value for that argument."
+    - "Each time the function is imported."
+  answer: 1
+  explanation: "Defaults are evaluated once when `def` runs, and stored on the function object (in `__defaults__` / `__kwdefaults__`). That's why a mutable default like `def f(x=[])` gives every call the same list — they all share the single list object built at definition time. The `None`-sentinel idiom avoids this by evaluating the real default inside the body."
+  section: "4-default-args-trap"
+  sectionTitle: "Default arguments and the mutable-default trap"
+
+- id: q04
+  type: mcq
+  question: "What does `/` mean in `def f(a, b, /, c):`?"
+  choices:
+    - "A syntax error — `/` is not a valid parameter."
+    - "`a` and `b` are keyword-only; `c` can be positional or keyword."
+    - "`a` and `b` are positional-only; `c` can be passed positionally or by keyword."
+    - "`c` is deprecated."
+  answer: 2
+  explanation: "PEP 570 introduced `/` as the positional-only separator: everything before `/` must be passed positionally and cannot be passed by name. So `f(1, 2, 3)` and `f(1, 2, c=3)` work, but `f(a=1, b=2, c=3)` raises `TypeError`. The mirror of the `*` separator, which marks keyword-only."
+  section: "3-positional-only"
+  sectionTitle: "Positional-only arguments"
+
+- id: q05
+  type: mcq
+  question: "Which statement about `lambda` in Python is correct?"
+  choices:
+    - "Lambdas are faster than regular functions."
+    - "Lambda bodies must be a single expression — no statements, no assignments (except `:=`), no multiple lines."
+    - "Lambdas cannot be stored in variables or passed as arguments."
+    - "Lambdas automatically become methods when defined inside a class."
+  answer: 1
+  explanation: "A lambda is a function literal restricted to one expression. They aren't faster than `def` — they produce function objects of the same type. They can absolutely be stored, passed, and put in dicts. They just can't contain statements, so anything beyond a one-expression body needs `def`."
+  section: "5-function-as-object"
+  sectionTitle: "Functions as first-class objects"
+
+- id: q06
+  type: mcq
+  question: "Which of these does `functools.partial(f, 1, 2)` produce?"
+  choices:
+    - "A function that calls `f(1, 2)` with no further arguments allowed."
+    - "A callable that calls `f(1, 2, *later_args, **later_kwargs)` — positional args 1 and 2 are pinned, and the rest can be supplied at call time."
+    - "A new `def` that replaces `f` globally."
+    - "A single-argument curried version of `f`."
+  answer: 1
+  explanation: "`partial(f, 1, 2)` returns a `functools.partial` object that pins the first two positional args; calling the result adds more args on the right. Unlike curry, it doesn't force one-argument-at-a-time — you can supply zero or many additional args. It exposes `.func`, `.args`, and `.keywords` for introspection."
+  section: "6-partial-and-curry"
+  sectionTitle: "functools.partial and friends"
+
+- id: q07
+  type: mcq
+  question: "Which attribute of a function object holds its dict of type hints?"
+  choices:
+    - "`__types__`"
+    - "`__annotations__`"
+    - "`__hints__`"
+    - "`__signature__`"
+  answer: 1
+  explanation: "`f.__annotations__` is a dict mapping parameter names (and `'return'`) to their annotation objects. Python itself does nothing with annotations at runtime — they're metadata — but tools like type checkers, `dataclasses`, `pydantic`, and `inspect.signature` read them. `__signature__` is not a default attribute; `inspect.signature(f)` builds a `Signature` object on demand."
+  section: "5-function-as-object"
+  sectionTitle: "Functions as first-class objects"
+
+- id: q08
+  type: mcq
+  question: "You want to write a decorator that can wrap *any* function. What parameter list should your inner wrapper use?"
+  choices:
+    - "`def wrapper():` — decorators don't need to forward arguments."
+    - "`def wrapper(*args, **kwargs):` and then call the wrapped function with `*args, **kwargs`."
+    - "`def wrapper(args, kwargs):` — the wrapper takes the tuple and dict directly."
+    - "`def wrapper(func):` — the wrapper receives the wrapped function, not its arguments."
+  answer: 1
+  explanation: "A general-purpose wrapper has no way of knowing the wrapped function's signature, so it packs everything with `*args, **kwargs` and unpacks it back into the call: `return fn(*args, **kwargs)`. This is the canonical decorator shape and the reason `*args, **kwargs` is so ubiquitous in Python code."
+  section: "1-args-kwargs"
+  sectionTitle: "*args and **kwargs"
+
+- id: q09
+  type: mcq
+  question: "What does `inspect.signature(f).parameters` return?"
+  choices:
+    - "A list of parameter names as strings."
+    - "A `MappingProxyType` (read-only ordered dict) from parameter name to a `Parameter` object that carries the name, kind, default, and annotation."
+    - "The raw `__code__.co_varnames` tuple."
+    - "The function's docstring parsed into a dict."
+  answer: 1
+  explanation: "`Signature.parameters` is an ordered read-only mapping. Each value is an `inspect.Parameter` with `.name`, `.kind` (one of `POSITIONAL_ONLY`, `POSITIONAL_OR_KEYWORD`, `VAR_POSITIONAL`, `KEYWORD_ONLY`, `VAR_KEYWORD`), `.default` (or `Parameter.empty`), and `.annotation`. This is the structured view frameworks use to validate, coerce, or dispatch."
+  section: "7-introspection"
+  sectionTitle: "Introspection with inspect"
+
+- id: q10
+  type: mcq
+  question: "Which of these is a good reason to make an argument positional-only (via `/`)?"
+  choices:
+    - "The parameter has a descriptive name that callers should use at the call site."
+    - "The parameter is a boolean flag whose meaning is unclear without its name."
+    - "You want renaming freedom in a library — no caller will have written `my_func(param_name=...)` to lock in the name."
+    - "You want IDE autocomplete to suggest the parameter by name."
+  answer: 2
+  explanation: "Positional-only parameters have names that are internal implementation detail — the caller can't bind to them by name, so you're free to rename them later. That's the core library-author motivation, along with C-API parity and parameters whose names are meaningless at the call site. Options A, B, D all describe *keyword-friendly* parameters, the opposite of what `/` expresses."
+  section: "3-positional-only"
+  sectionTitle: "Positional-only arguments"
+
+- id: q11
+  type: predict-output
+  code: |
+    def make_list(item, target=[]):
+        target.append(item)
+        return target
+
+    print(make_list(1))
+    print(make_list(2))
+    print(make_list(3))
+  accepted:
+    - "[1]\n[1, 2]\n[1, 2, 3]"
+    - "[1]\n[1, 2]\n[1, 2, 3]\n"
+  explanation: "The classic mutable-default trap. `target=[]` creates one list at definition time; every call that doesn't override `target` mutates the same list. The fix is `target=None` with `if target is None: target = []` inside the body."
+  section: "4-default-args-trap"
+  sectionTitle: "Default arguments and the mutable-default trap"
+
+- id: q12
+  type: predict-output
+  code: |
+    def show(*args, **kwargs):
+        print("pos:", args)
+        print("kw:", kwargs)
+
+    show(1, 2, x=10, y=20)
+  accepted:
+    - "pos: (1, 2)\nkw: {'x': 10, 'y': 20}"
+    - "pos: (1, 2)\nkw: {'x': 10, 'y': 20}\n"
+  explanation: "`*args` packs positional arguments into the tuple `(1, 2)`; `**kwargs` packs keyword arguments into the dict `{'x': 10, 'y': 20}`. Note the tuple vs dict types and the single-quote style Python uses when printing a dict's string keys."
+  section: "1-args-kwargs"
+  sectionTitle: "*args and **kwargs"
+
+- id: q13
+  type: predict-output
+  code: |
+    from functools import partial
+
+    def op(a, b, c):
+        return (a, b, c)
+
+    f = partial(op, 1, c=30)
+    print(f(2))
+    print(f(b=20))
+  accepted:
+    - "(1, 2, 30)\n(1, 20, 30)"
+    - "(1, 2, 30)\n(1, 20, 30)\n"
+  explanation: "`partial(op, 1, c=30)` pins the first positional arg to 1 and the keyword `c` to 30. Calling `f(2)` fills `b=2`. Calling `f(b=20)` passes `b=20` by name. Either way, `op` receives `(a=1, b=..., c=30)`."
+  section: "6-partial-and-curry"
+  sectionTitle: "functools.partial and friends"
+
+- id: q14
+  type: predict-output
+  code: |
+    def f(a, b, /, c, *, d):
+        return (a, b, c, d)
+
+    print(f(1, 2, 3, d=4))
+    print(f(1, 2, c=3, d=4))
+  accepted:
+    - "(1, 2, 3, 4)\n(1, 2, 3, 4)"
+    - "(1, 2, 3, 4)\n(1, 2, 3, 4)\n"
+  explanation: "`a` and `b` are positional-only (before `/`), `c` is positional-or-keyword (between `/` and `*`), `d` is keyword-only (after `*`). Both calls supply `a=1, b=2` positionally, `d=4` as keyword, and `c=3` via either position or keyword — both forms are legal for `c`."
+  section: "3-positional-only"
+  sectionTitle: "Positional-only arguments"
+
+- id: q15
+  type: predict-output
+  code: |
+    def greet(name):
+        """Say hi."""
+        return f"Hi, {name}"
+
+    print(greet.__name__)
+    print(greet.__doc__)
+    print(type(greet).__name__)
+  accepted:
+    - "greet\nSay hi.\nfunction"
+    - "greet\nSay hi.\nfunction"
+    - "greet\nSay hi.\nfunction\n"
+  explanation: "Every function object carries `__name__` (the name used in `def`), `__doc__` (the docstring — the first string literal in the body), and its type is `function`. That's why `help(greet)` can print something useful: the data is right there on the object."
+  section: "5-function-as-object"
+  sectionTitle: "Functions as first-class objects"
+
+- id: q16
+  type: predict-output
+  code: |
+    import inspect
+
+    def f(a, b=2, *args, c, d=4, **kwargs):
+        pass
+
+    for name, p in inspect.signature(f).parameters.items():
+        print(name, p.kind.name)
+  accepted:
+    - "a POSITIONAL_OR_KEYWORD\nb POSITIONAL_OR_KEYWORD\nargs VAR_POSITIONAL\nc KEYWORD_ONLY\nd KEYWORD_ONLY\nkwargs VAR_KEYWORD"
+    - "a POSITIONAL_OR_KEYWORD\nb POSITIONAL_OR_KEYWORD\nargs VAR_POSITIONAL\nc KEYWORD_ONLY\nd KEYWORD_ONLY\nkwargs VAR_KEYWORD\n"
+  explanation: "`inspect.signature` exposes each parameter's kind. `a`, `b` are POSITIONAL_OR_KEYWORD (default zone, no separators yet). `*args` is VAR_POSITIONAL and also acts as the keyword-only separator, so `c` and `d` after it are KEYWORD_ONLY. `**kwargs` is VAR_KEYWORD. Frameworks use these kinds to adapt to user-supplied functions."
+  section: "7-introspection"
+  sectionTitle: "Introspection with inspect"
+
+- id: q17
+  type: predict-output
+  code: |
+    def add(a, b):
+        return a + b
+
+    args = (3, 4)
+    kw = {"a": 10, "b": 20}
+    print(add(*args))
+    print(add(**kw))
+  accepted:
+    - "7\n30"
+    - "7\n30\n"
+  explanation: "`*args` at the call site unpacks a tuple into positional arguments (`add(3, 4)`), `**kw` unpacks a dict into keyword arguments (`add(a=10, b=20)`). Same `*` / `**` syntax as the definition side, but doing the opposite — spreading instead of packing."
+  section: "1-args-kwargs"
+  sectionTitle: "*args and **kwargs"
+
+- id: q18
+  type: predict-output
+  code: |
+    handlers = {
+        "up":   lambda x: x + 1,
+        "down": lambda x: x - 1,
+        "zero": lambda x: 0,
+    }
+    for op in ["up", "zero", "down"]:
+        print(handlers[op](5))
+  accepted:
+    - "6\n0\n4"
+    - "6\n0\n4\n"
+  explanation: "Functions are first-class objects, so they can be stored as dict values. `handlers[op]` fetches the function; the trailing `(5)` calls it. This dispatch-table pattern replaces long `if/elif` chains on a string key."
+  section: "5-function-as-object"
+  sectionTitle: "Functions as first-class objects"
+
+- id: q19
+  type: fix-bug
+  prompt: "`new_note` is supposed to return a fresh dict with `title` and an empty `tags` list each call, but repeated calls share state. Fix it."
+  starter: |
+    def new_note(title, tags=[]):
+        return {"title": title, "tags": tags}
+  tests: |
+    def test_first_call_has_empty_tags():
+        assert new_note("one")["tags"] == []
+    def test_independent_calls_do_not_share_tags():
+        a = new_note("one")
+        b = new_note("two")
+        a["tags"].append("mutated")
+        assert b["tags"] == []
+    def test_passing_tags_still_works():
+        assert new_note("three", ["urgent"])["tags"] == ["urgent"]
+  explanation: "`tags=[]` is evaluated once at definition time and shared across calls. Mutating `a['tags']` mutates the same list that `b['tags']` points at. Use the `None` sentinel: `def new_note(title, tags=None): if tags is None: tags = []; return {...}`. Each call without `tags` now gets a fresh list, and the default stored on the function is the immutable `None`."
+  section: "4-default-args-trap"
+  sectionTitle: "Default arguments and the mutable-default trap"
+
+- id: q20
+  type: fix-bug
+  prompt: "`parse` is meant to force `strict` and `allow_nulls` to be passed by keyword so call sites are readable, but `parse(data, True, False)` currently works and produces a confusing call. Fix the signature so only keyword calls are accepted for those two flags — `parse(data, strict=True, allow_nulls=False)`."
+  starter: |
+    def parse(data, strict=False, allow_nulls=True):
+        return {"data": data, "strict": strict, "allow_nulls": allow_nulls}
+  tests: |
+    def test_keyword_call_works():
+        assert parse("x", strict=True, allow_nulls=False) == {"data": "x", "strict": True, "allow_nulls": False}
+    def test_default_values_applied():
+        assert parse("x") == {"data": "x", "strict": False, "allow_nulls": True}
+    def test_positional_flags_rejected():
+        import pytest
+        with pytest.raises(TypeError):
+            parse("x", True, False)
+  explanation: "Insert a bare `*` before `strict` to mark everything after it keyword-only: `def parse(data, *, strict=False, allow_nulls=True):`. Now `parse('x', True, False)` raises `TypeError` because only one positional argument is allowed, while `parse('x', strict=True, allow_nulls=False)` still works. This is the call-site-clarity argument for keyword-only parameters: it makes bad call sites impossible."
+  section: "2-keyword-only"
+  sectionTitle: "Keyword-only arguments"
+
+- id: q21
+  type: fix-bug
+  prompt: "`call_plugin` is supposed to pass all of `extra`'s items to the user-supplied `handler` as keyword arguments, and also forward `event` as the first positional argument. It currently passes `extra` as a single dict. Fix it."
+  starter: |
+    def call_plugin(handler, event, extra):
+        return handler(event, extra)
+  tests: |
+    def test_extra_passed_as_kwargs():
+        def h(event, **kwargs):
+            return (event, kwargs)
+        assert call_plugin(h, "click", {"x": 1, "y": 2}) == ("click", {"x": 1, "y": 2})
+    def test_handler_declaring_named_params_sees_them():
+        def h(event, x, y):
+            return (event, x, y)
+        assert call_plugin(h, "click", {"x": 10, "y": 20}) == ("click", 10, 20)
+    def test_empty_extra_just_forwards_event():
+        def h(event):
+            return event
+        assert call_plugin(h, "boot", {}) == "boot"
+  explanation: "Use `**` at the call site to unpack the dict into keyword arguments: `return handler(event, **extra)`. Without the `**`, the whole dict is passed as a single positional argument, which a handler like `def h(event, x, y):` can't accept. Same `**` syntax as the definition side, but doing the spread instead of the pack."
+  section: "1-args-kwargs"
+  sectionTitle: "*args and **kwargs"
+
+- id: q22
+  type: fix-bug
+  prompt: "`required_args` should return a list of names of parameters that have no default. The implementation almost works, but the check is wrong — it uses `param.default is None`, which incorrectly treats `param=None` as 'no default'. Fix it."
+  starter: |
+    import inspect
+
+    def required_args(fn):
+        sig = inspect.signature(fn)
+        out = []
+        for name, param in sig.parameters.items():
+            if param.default is None:
+                out.append(name)
+        return out
+  tests: |
+    def test_all_required():
+        def f(a, b, c): pass
+        assert required_args(f) == ["a", "b", "c"]
+    def test_some_defaults():
+        def f(a, b=1, c=2): pass
+        assert required_args(f) == ["a"]
+    def test_default_of_none_is_still_a_default():
+        def f(a, b=None): pass
+        assert required_args(f) == ["a"]
+    def test_no_params():
+        def f(): pass
+        assert required_args(f) == []
+  explanation: "`None` is a perfectly valid default value — the `None`-sentinel idiom is built on exactly that. The sentinel for 'no default was given' is `inspect.Parameter.empty`. Change the check to `if param.default is inspect.Parameter.empty:` (or equivalently `param.default is param.empty`). This is the canonical way to test for the absence of a default when introspecting signatures."
+  section: "7-introspection"
+  sectionTitle: "Introspection with inspect"
+
+- id: q23
+  type: short-answer
+  question: "Explain the mutable-default trap: what does `def f(x=[]): x.append(1); return x` do when called multiple times with no argument, and why?"
+  reference: "Default argument values are evaluated once, at function-definition time, and stored on the function object (in `__defaults__`). The list `[]` is created exactly once when `def` runs; every call to `f()` that doesn't supply `x` binds `x` to that same list. The first call appends 1 and returns `[1]`; the second call appends to the same list and returns `[1, 1]`; the third returns `[1, 1, 1]`. The bug is that 'a fresh empty list each call' — what most readers expect — is not what happens. The idiomatic fix is the `None` sentinel: `def f(x=None): if x is None: x = []; x.append(1); return x`. That stores the immutable `None` as the default and builds a fresh list inside the body on each call that omits the argument."
+  explanation: "Key points: (1) defaults are evaluated once at def time, not per call; (2) therefore a mutable default is shared across calls — the list grows; (3) the fix is the `None` sentinel with `if x is None: x = []` inside the body. A strong answer also mentions that defaults live on the function object (visible in `__defaults__`), and distinguishes this from the `@lru_cache`-style deliberate use of a shared default."
+  section: "4-default-args-trap"
+  sectionTitle: "Default arguments and the mutable-default trap"
+
+- id: q24
+  type: short-answer
+  question: "In what situations is `functools.partial` a better choice than a lambda, and when should you prefer a lambda (or a regular `def`)?"
+  reference: "Prefer `partial` when the *only* thing you're doing is fixing some of a function's arguments and the result is conceptually 'a preconfigured X.' `partial` reads as that intent, exposes `.func`, `.args`, and `.keywords` for introspection (useful for logging, debugging, framework code), and is pickle-able in many cases where a closure-capturing lambda isn't (matters for multiprocessing and some caches). Prefer a lambda or `def` when you need to do more than pin arguments: transform the result, catch an exception, call two functions in sequence, return something computed from the inputs, rebind variables in scope. Lambdas are fine for short one-expression adaptations, especially inline as a `key=` or `filter`/`map` argument; a full `def` is right when the body is multi-line, you want a docstring, or the function will be called from multiple places."
+  explanation: "A complete answer covers: (1) `partial` excels at pure argument-pinning and gives named, introspectable, pickle-friendly results; (2) lambdas/`def` handle anything beyond pinning — transformation, sequencing, control flow; (3) readability: `partial(sort, key=...)` documents intent more crisply than an equivalent lambda when the only operation is pinning, while a lambda documents intent more crisply when the body actually does work. Mentioning pickle-ability and `.func`/`.keywords` introspection is a signal of depth."
+  section: "6-partial-and-curry"
+  sectionTitle: "functools.partial and friends"
+
+- id: q25
+  type: refactor
+  prompt: "Refactor `log_event` to (a) make `level` and `stream` keyword-only, (b) fix the mutable-default trap on `tags`, and (c) forward `extra` to the underlying `_write` via `**`. Do not change the externally-observable behavior described by the tests."
+  starter: |
+    def _write(message, level, stream, **fields):
+        return {"message": message, "level": level, "stream": stream, **fields}
+
+    def log_event(message, level="INFO", stream="stdout", tags=[], extra={}):
+        tags.append("logged")
+        return _write(message, level, stream, tags=tags, extra=extra)
+  tests: |
+    def test_basic_call():
+        result = log_event("hi")
+        assert result["message"] == "hi"
+        assert result["level"] == "INFO"
+        assert result["stream"] == "stdout"
+        assert result["tags"] == ["logged"]
+    def test_calls_do_not_share_tags():
+        a = log_event("one")
+        b = log_event("two")
+        assert a["tags"] == ["logged"]
+        assert b["tags"] == ["logged"]  # not ["logged", "logged"]
+    def test_level_and_stream_must_be_keyword():
+        import pytest
+        with pytest.raises(TypeError):
+            log_event("hi", "DEBUG", "stderr")
+    def test_keyword_level_and_stream_work():
+        result = log_event("hi", level="DEBUG", stream="stderr")
+        assert result["level"] == "DEBUG"
+        assert result["stream"] == "stderr"
+    def test_extra_is_spread_into_fields():
+        result = log_event("hi", extra={"user": "ada", "session": 7})
+        assert result["user"] == "ada"
+        assert result["session"] == 7
+        assert "extra" not in result
+  explanation: "The refactored version combines three fixes. Introduce a `*` separator so `level` and `stream` are keyword-only: `def log_event(message, *, level='INFO', stream='stdout', tags=None, extra=None):`. Replace the mutable defaults on `tags` and `extra` with `None` and rebuild fresh values in the body: `if tags is None: tags = []` and `if extra is None: extra = {}`. Finally, spread `extra` into the `_write` call with `**extra` so its keys land as individual fields (matching the test that expects `user` and `session` at the top level, and `'extra'` not present). The `tags.append('logged')` now mutates a per-call list, so independent calls don't accumulate — that's what the `test_calls_do_not_share_tags` assertion enforces."
+  section: "2-keyword-only"
+  sectionTitle: "Keyword-only arguments"

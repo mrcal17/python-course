@@ -1,0 +1,43 @@
+---
+kind: section
+title: "line_profiler"
+order: 3
+moduleSlug: "33-profiling"
+---
+
+`cProfile` tells you which function is hot. That's usually enough. Sometimes it isn't — the function is a hundred lines of data wrangling, and "spent 4 seconds in `crunch()`" doesn't tell you which of the twelve things `crunch()` does is the actual cost. That's what `line_profiler` is for.
+
+`line_profiler` is a third-party package (`pip install line_profiler`). It is deterministic like `cProfile`, but it times each *line* of code rather than each function. You mark which functions to profile with a `@profile` decorator — which is not something you import, it's a name `line_profiler`'s driver injects into the global namespace when it runs your script:
+
+```python
+@profile
+def crunch(records):
+    results = []
+    for r in records:
+        if r["active"]:
+            parsed = parse(r["payload"])
+            results.append(score(parsed))
+    return sorted(results)
+```
+
+You run it with `kernprof -l -v script.py`, and you get output per decorated function that looks like:
+
+```
+Line #  Hits    Time    Per Hit  % Time  Line Contents
+=============================================================
+     3                                   def crunch(records):
+     4     1       2.1    2.10     0.0      results = []
+     5  10000    1520     0.15     0.1      for r in records:
+     6  10000    4200     0.42     0.2      if r["active"]:
+     7   8500 1894000   222.82    94.5          parsed = parse(r["payload"])
+     8   8500   98000    11.53     4.9          results.append(score(parsed))
+     9     1    6200  6200.00     0.3      return sorted(results)
+```
+
+The `% Time` column is the key. Here, 94.5% of the function's time is on line 7 — the `parse()` call — and `sorted` is basically free. If you had only been looking at `cProfile`, you'd know `crunch()` was slow; `line_profiler` tells you *which statement inside `crunch` is the slow one*.
+
+Why does this matter when `cProfile` already tells you `parse` is expensive? Because not every hot line is a function call. A plain `for r in records: results.append(r * 2)` does no callable work in `cProfile`'s eyes — it's all inside `crunch`'s `tottime`. If the bottleneck is the append pattern or a list comprehension or an in-place mutation, `cProfile` will point at `crunch` and stop there. `line_profiler` drills in.
+
+> **Note:** `line_profiler` overhead is *much* higher than `cProfile` — often 2-10x slowdown. Decorate only the function you're investigating, not your whole program. The workflow is: run `cProfile` on the whole program, find the hot function, add `@profile` to just that one, run `kernprof -l -v`, read the output, remove the decorator.
+
+A related workflow trick: when you are iterating on optimizations inside a single function, `line_profiler` lets you see which line's cost went down with each change. `cProfile` shows aggregate function time; that's harder to use as feedback when you're fiddling with the internals.

@@ -1,0 +1,84 @@
+---
+kind: section
+title: "expand vs repeat"
+order: 5
+moduleSlug: "43-broadcasting-vectorization"
+---
+
+There are two ways to turn a small tensor into a big one by replicating along a size-1 axis. They look interchangeable and behave very differently.
+
+`expand(...)` is a zero-copy view. It returns a tensor with the requested shape by setting the stride to `0` along the replicated axes — so the underlying storage is shared, and every "copy" along the expanded axis is really the same bytes re-read. No allocation, no data movement.
+
+`repeat(...)` materializes real copies. It allocates a fresh tensor and fills it with the repeated data. Memory use scales with the output size.
+
+### The difference in a worked example
+
+```python
+>>> t = torch.tensor([1, 2, 3])                   # shape (3,)
+>>> t.expand(4, 3)                                # shape (4, 3), zero-copy
+tensor([[1, 2, 3],
+        [1, 2, 3],
+        [1, 2, 3],
+        [1, 2, 3]])
+>>> t.expand(4, 3).storage().size()
+3
+```
+
+The expanded `(4, 3)` tensor shares the same 3-element storage as the original. Compare:
+
+```python
+>>> t.repeat(4, 1)                                # shape (4, 3), real copy
+tensor([[1, 2, 3],
+        [1, 2, 3],
+        [1, 2, 3],
+        [1, 2, 3]])
+>>> t.repeat(4, 1).storage().size()
+12
+```
+
+Same output, but `repeat` allocated 12 elements. On a `(B, C, H, W)` tensor with a `(C,)` bias, `bias.expand(B, C, H, W)` costs nothing; `bias.repeat(B, 1, H, W)` allocates `B * C * H * W` floats.
+
+### When you can use `expand`
+
+`expand` only works along size-1 axes. You cannot "expand" a 3-long axis to a 6-long axis:
+
+```python
+>>> t.expand(6)
+RuntimeError: The expanded size of the tensor (6) must match the existing size (3) at non-singleton dimension 0.
+```
+
+Legal `expand` operations are exactly the shape transformations broadcasting already performs implicitly. Typical use: you want to express broadcasting explicitly (for readability, for shape-matching requirements of a specific API), or you want to pass a big-looking tensor to a function that doesn't know about broadcasting.
+
+### When you have to use `repeat`
+
+`repeat` works on any axis, not just size-1 ones. It tiles the tensor — `t.repeat(2)` gives `[1, 2, 3, 1, 2, 3]`. That's a genuine different operation from broadcasting, one that `expand` can't do.
+
+You also need `repeat` (or `.contiguous()` on an `expand`) when the consumer of the tensor requires contiguous storage. In-place ops are the common case: you can't write into an expanded view, because writing to one "copy" would write to every other "copy" (since they share memory):
+
+```python
+>>> e = t.expand(4, 3)
+>>> e[0, 0] = 99
+RuntimeError: Output 0 of BroadcastBackward0 is a view of a leaf Variable ...
+```
+
+And even where it doesn't raise, the semantics of writing to an expanded view are rarely what you want:
+
+```python
+>>> e = t.clone().expand(4, 3).contiguous()   # force materialization
+>>> e[0, 0] = 99
+>>> e
+tensor([[99,  2,  3],
+        [ 1,  2,  3],
+        [ 1,  2,  3],
+        [ 1,  2,  3]])
+```
+
+Now it works because `contiguous()` materialized a real copy. At that point you might as well have used `repeat`.
+
+### The rule of thumb
+
+- Read-only stretching for arithmetic? **`expand`** — or don't call it at all; let broadcasting do its thing implicitly.
+- Need to actually mutate the big tensor, pass it to a contiguous-only API, or tile along a non-singleton axis? **`repeat`** — and accept the memory cost.
+- In forward code, `expand` is usually the right default. `repeat` on every forward pass is a common performance bug: you're allocating a `B * C * H * W` tensor every step just to feed something that would have taken a broadcast.
+
+If you're writing a library and care about both cases, document which one you use. A surprising number of bugs trace back to a function that called `repeat` when `expand` would have been equivalent and free.

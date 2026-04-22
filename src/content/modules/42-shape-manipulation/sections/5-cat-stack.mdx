@@ -1,0 +1,103 @@
+---
+kind: section
+title: "cat vs stack"
+order: 5
+moduleSlug: "42-shape-manipulation"
+---
+
+`torch.cat` and `torch.stack` are the two ways to glue a list of tensors into one, and beginners mix them up constantly. The difference is one line of mental model: **`cat` extends an existing axis; `stack` creates a new one.** Internalize that and the rest falls out.
+
+### `cat(tensors, dim)` — extend along an existing axis
+
+`torch.cat` concatenates a list of tensors along an axis that already exists in each. Every input must have the same shape except along the concat axis, and the output has that axis equal to the sum of the inputs' sizes there. The number of axes in the output is unchanged.
+
+```python
+>>> a = torch.zeros(2, 3)
+>>> b = torch.ones(2, 3)
+>>> torch.cat([a, b], dim=0).shape        # 2 + 2 along dim 0
+torch.Size([4, 3])
+>>> torch.cat([a, b], dim=1).shape        # 3 + 3 along dim 1
+torch.Size([2, 6])
+```
+
+The canonical use: you are building up a result batch by batch and want to glue them into one big batch at the end.
+
+```python
+>>> batches = [torch.randn(32, 768) for _ in range(4)]
+>>> all_of_it = torch.cat(batches, dim=0)
+>>> all_of_it.shape
+torch.Size([128, 768])
+```
+
+Each batch was `(32, 768)`; the concatenated result is `(128, 768)`. The feature dim 768 stays the same; the batch dim grows.
+
+### `stack(tensors, dim)` — introduce a new axis
+
+`torch.stack` takes a list of tensors that are **all the same shape** and stacks them along a **new** axis that did not exist before. The output has one more axis than the inputs.
+
+```python
+>>> a = torch.zeros(2, 3)
+>>> b = torch.ones(2, 3)
+>>> torch.stack([a, b], dim=0).shape
+torch.Size([2, 2, 3])
+>>> torch.stack([a, b], dim=1).shape
+torch.Size([2, 2, 3])
+>>> torch.stack([a, b], dim=2).shape
+torch.Size([2, 3, 2])
+```
+
+Notice that `stack` with `dim=0` and `dim=1` on these `(2, 3)` tensors both produce `(2, 2, 3)` — but the **meaning** is different. With `dim=0`, the new axis is the outermost, and you have "2 of them, each of shape `(2, 3)`." With `dim=1`, the new axis is sandwiched between the original axes, and the interpretation shifts accordingly.
+
+The canonical use: you have a list of per-sample tensors and want to build a batch from scratch.
+
+```python
+>>> samples = [torch.randn(3, 224, 224) for _ in range(32)]   # 32 CHW images
+>>> batch = torch.stack(samples, dim=0)
+>>> batch.shape
+torch.Size([32, 3, 224, 224])        # NCHW
+```
+
+Each sample was `(3, 224, 224)`; stacking introduces a new batch axis of size 32. This is what `DataLoader`'s default `collate_fn` does with a list of equally-shaped tensors from the dataset.
+
+### Choosing between them
+
+A quick decision tree:
+
+- **Are all my inputs the same shape, and I want a new axis enumerating them?** → `stack`.
+- **Do my inputs share most dims but differ along one axis that already exists, and I want to extend that axis?** → `cat`.
+- **Can I describe the operation as "growing the batch"?** → If the inputs already have a batch dim, `cat(dim=0)`. If they do not, `stack(dim=0)`.
+
+An identity worth remembering: `stack(tensors, dim)` is equivalent to `cat([t.unsqueeze(dim) for t in tensors], dim)`. `stack` is the convenience wrapper that does the `unsqueeze` for you. When you understand that, mixing them up becomes impossible.
+
+```python
+>>> a, b = torch.zeros(2, 3), torch.ones(2, 3)
+>>> torch.stack([a, b], dim=0).shape
+torch.Size([2, 2, 3])
+>>> torch.cat([a.unsqueeze(0), b.unsqueeze(0)], dim=0).shape
+torch.Size([2, 2, 3])
+```
+
+Same tensor, produced two ways.
+
+> **Note:** Both `cat` and `stack` **copy** — the output is a fresh contiguous buffer, not a view. There is no zero-copy way to glue tensors together, because the memory for the combined tensor is almost certainly not adjacent to any of the inputs. If you are doing this in a hot loop, pre-allocating the output with `torch.empty` and writing slices with `out[i] = ...` can be faster.
+
+<details>
+<summary>Click to expand: shape errors and how to read them</summary>
+
+The two errors you will hit:
+
+```python
+>>> torch.cat([torch.zeros(2, 3), torch.zeros(2, 4)], dim=0)
+RuntimeError: Sizes of tensors must match except in dimension 0. ...
+```
+
+`cat` requires all non-concat dims to match exactly; here dim 1 is 3 in one input and 4 in the other. Either `dim=1` is the axis you meant, or one of your inputs has a shape bug.
+
+```python
+>>> torch.stack([torch.zeros(2, 3), torch.zeros(2, 4)], dim=0)
+RuntimeError: stack expects each tensor to be equal size, but got [2, 3] at entry 0 and [2, 4] at entry 1
+```
+
+`stack` requires all inputs to have **identical** shape, because it has to introduce a new axis that spans them. If the inputs are not the same shape, you probably wanted `cat` (or you need to pad first).
+
+</details>

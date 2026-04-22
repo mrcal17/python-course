@@ -1,0 +1,90 @@
+---
+kind: section
+title: "str.isXXX and the ASCII trap"
+order: 6
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+`str` has a small family of predicate methods — `isdigit`, `isalpha`, `isalnum`, `isnumeric`, `isdecimal`, `isspace`, and friends. They all take no argument, return a bool, and answer "are all the characters in this string of kind X?". They look interchangeable at a glance. They are not, and the Unicode-era differences between them show up as subtle bugs on international input.
+
+### The four number predicates
+
+Python has *four* predicates that sound like "is it a number":
+
+- `isdecimal` — characters that can form a base-10 number in the strictest sense: `0`–`9` and their cross-language equivalents (Arabic-Indic digits, for example). Always parseable by `int()`.
+- `isdigit` — `isdecimal` plus a few extras, notably *superscripts and subscripts* (`²`, `³`, `₁`) and some other digit-like characters.
+- `isnumeric` — even broader: adds fractions (`½`, `¼`), Roman numerals (`Ⅳ`), and various other numeric symbols.
+- `isalnum` — at least one character, all of them are "alphanumeric" (alpha or any of the above).
+
+Here's where it stops being academic:
+
+```python
+>>> "²".isdigit()
+True
+>>> int("²")
+ValueError: invalid literal for int() with base 10: '²'
+
+>>> "½".isnumeric()
+True
+>>> int("½")
+ValueError
+
+>>> "１２３".isdigit()      # fullwidth digits (common in Japanese input)
+True
+>>> int("１２３")            # int() actually DOES handle these
+123
+```
+
+The lesson: **`.isdigit()` does not mean `int()` will succeed.** If your goal is "can I parse this as an integer?" the right check is to try `int()` inside a `try`/`except ValueError`, or to restrict further with `isdecimal()` and still be prepared for surprises in non-Latin scripts.
+
+### isalpha — not what English intuition says
+
+`isalpha()` is True for any Unicode "letter", including accented letters, CJK characters, Cyrillic, Greek, Arabic, Hebrew, and more. If you're validating "English letters only," `isalpha` alone is wrong:
+
+```python
+>>> "café".isalpha()
+True
+>>> "漢字".isalpha()
+True
+>>> "résumé".isalpha()
+True
+```
+
+Usually `isalpha()` is still what you want — most real programs should accept non-English names. But if you genuinely need ASCII-only letters (say, for a database column with a constraint), combine with `isascii`:
+
+```python
+>>> "café".isalpha() and "café".isascii()
+False
+>>> "cafe".isalpha() and "cafe".isascii()
+True
+```
+
+### isascii: the escape hatch
+
+`isascii()` (added in Python 3.7) is the direct way to ask "is every character in this string ASCII (code point < 128)?". It's often the pragmatic thing when your API boundary requires ASCII — filenames on old systems, identifiers in a legacy database, header fields in a strict protocol. Combine it with the Unicode-aware predicates rather than fighting them:
+
+```python
+>>> def looks_like_ascii_identifier(s: str) -> bool:
+...     return s.isascii() and s.isalnum() and not s[0].isdigit()
+>>> looks_like_ascii_identifier("user_1")
+False    # underscore isn't isalnum
+>>> looks_like_ascii_identifier("user1")
+True
+>>> looks_like_ascii_identifier("日本")
+False
+```
+
+### The empty-string gotcha
+
+All of `isdigit`, `isalpha`, `isalnum`, etc. return `False` for the empty string:
+
+```python
+>>> "".isdigit()
+False
+>>> "".isalpha()
+False
+```
+
+This is usually what you want — "is it a digit" obviously fails if there's no character — but it means you cannot treat these as "contains only digits" predicates without also checking length. The common footgun is code like `if not s.isdigit(): raise ValueError(...)` that silently rejects empty input as "non-digit" when the caller actually meant to reject it as "missing."
+
+> **Warning:** Any time you reach for `isdigit()` or `isnumeric()` for input validation, stop and check whether you're really protecting against the thing you think. If downstream code will call `int(s)`, letting `isdigit` approve `²` and then blow up on the `int` call is worse than never checking at all. The honest validation is "try the conversion" — if you want pre-validation, pair `isdecimal()` with an `isascii()` constraint.

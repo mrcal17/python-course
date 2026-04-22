@@ -1,0 +1,70 @@
+---
+kind: section
+title: "__init_subclass__ (PEP 487)"
+order: 2
+moduleSlug: "31-init-subclass-decorators"
+---
+
+`__init_subclass__` is a hook Python calls **automatically, every time a subclass of your class is defined**. It receives the *new subclass* as its first argument (not the base class, not an instance — the freshly created subclass itself).
+
+```python
+class Base:
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        print(f"created subclass: {cls.__name__}")
+
+class Child(Base):         # prints: created subclass: Child
+    pass
+
+class Grandchild(Child):   # prints: created subclass: Grandchild
+    pass
+```
+
+Notice that `__init_subclass__` is **implicitly a classmethod** — Python handles the decorator for you. You don't write `@classmethod`, and the first parameter is called `cls` by convention. The method fires on `Child`'s creation, and again on `Grandchild`'s creation, because `Base.__init_subclass__` is inherited down the whole chain.
+
+This is the mechanic that closes the "decorator doesn't fire on subclasses" gap from the previous section. Put the auto-registration logic inside `__init_subclass__` on the base class, and it runs for every subclass — defined today, tomorrow, or in someone else's package.
+
+**Three common uses.**
+
+**1. Register subclasses in a shared mapping.**
+
+```python
+class Handler:
+    registry: dict[str, type] = {}
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        Handler.registry[cls.__name__] = cls
+```
+
+Every subclass ends up in `Handler.registry` the instant it's declared. No decorator. No documentation rule to remember.
+
+**2. Validate the *shape* of the subclass.**
+
+```python
+class Serializer:
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if not hasattr(cls, "schema"):
+            raise TypeError(f"{cls.__name__} must declare a `schema` attribute")
+```
+
+If someone writes `class MySerializer(Serializer): pass` without declaring `schema`, the `class` statement itself raises — you find out at import time, not the first time you call a method.
+
+**3. Wire up defaults derived from the subclass.**
+
+```python
+class Command:
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if not hasattr(cls, "name"):
+            cls.name = cls.__name__.removesuffix("Command").lower()
+```
+
+`class GreetCommand(Command): pass` automatically gets `GreetCommand.name == "greet"`. The subclass didn't have to write it; the base class filled it in.
+
+**Always call super().** `__init_subclass__` is cooperative in the same way `__init__` is. If your base class inherits from something else that also defines `__init_subclass__`, skipping `super().__init_subclass__(**kwargs)` silently breaks their contract. Forward the `**kwargs` you don't consume (we'll see why in Section 4).
+
+> **Note:** `__init_subclass__` does **not** fire for the base class itself. If you write `class Base: def __init_subclass__(cls, ...): ...`, the hook runs on `Child`, `Grandchild`, and so on — but not on `Base`. That's usually exactly what you want: "every class derived from me" is precisely the set of concrete subclasses.
+
+The Base class's own creation is too late anyway — `__init_subclass__` is defined *inside* the base class's body, so by the time it could run "on itself" the class doesn't fully exist yet.

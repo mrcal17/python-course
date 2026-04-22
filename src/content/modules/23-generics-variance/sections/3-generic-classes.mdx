@@ -1,0 +1,99 @@
+---
+kind: section
+title: "Generic classes"
+order: 3
+moduleSlug: "23-generics-variance"
+---
+
+A generic class is a class whose type parameter flows through its methods. You declare the parameter in the class header; you use it in the annotations of `__init__`, of attributes, and of every method that takes or returns an element.
+
+```python
+class Stack[T]:
+    def __init__(self) -> None:
+        self._items: list[T] = []
+
+    def push(self, item: T) -> None:
+        self._items.append(item)
+
+    def pop(self) -> T:
+        return self._items.pop()
+
+    def peek(self) -> T:
+        return self._items[-1]
+
+    def __len__(self) -> int:
+        return len(self._items)
+```
+
+No imports, no `Generic[T]` base class — the `[T]` in the class header is enough. `T` is in scope for the whole class body. The internal list is `list[T]`, `push` takes a `T`, `pop` and `peek` return a `T`. The type parameter propagates wherever you reference it.
+
+When you instantiate, you can be explicit or let inference do the work:
+
+```python
+s1: Stack[int] = Stack()
+s1.push(1)
+s1.push(2)
+x: int = s1.pop()      # inferred: T = int
+
+s2 = Stack[str]()       # subscript at construction site
+s2.push("hello")
+```
+
+`Stack[int]()` is a perfectly valid expression — at runtime it creates a plain `Stack`, and statically the type checker records that `T = int` for this particular instance. Push a `str` onto `s1` and the checker objects; pop from `s1` and the checker knows the result is `int`.
+
+## Multiple type parameters
+
+A class can have any number of parameters, each declared in the header:
+
+```python
+class Pair[K, V]:
+    def __init__(self, key: K, value: V) -> None:
+        self.key = key
+        self.value = value
+
+    def swapped(self) -> "Pair[V, K]":
+        return Pair(self.value, self.key)
+```
+
+`Pair[str, int]` means `K = str, V = int`. The return type of `swapped` is `Pair[V, K]` — the parameters flip, so `Pair[str, int]().swapped()` is typed `Pair[int, str]`. This kind of shape-rearranging is exactly where generics earn their keep: the types follow the transformation automatically.
+
+A more familiar example is a key-value cache:
+
+```python
+class Cache[K, V]:
+    def __init__(self) -> None:
+        self._data: dict[K, V] = {}
+
+    def get(self, key: K) -> V | None:
+        return self._data.get(key)
+
+    def put(self, key: K, value: V) -> None:
+        self._data[key] = value
+```
+
+`Cache[str, list[int]]` is a cache keyed by strings whose values are lists of ints. Every method signature respects those specializations.
+
+> **Note:** Parameter *order* matters. `Cache[str, int]` and `Cache[int, str]` are different types and are not compatible. If you want the user to pass them by name, you can't — subscript positions are positional only.
+
+## Inheritance across generic classes
+
+A subclass can either stay generic or pin a parameter:
+
+```python
+class IntStack(Stack[int]):          # pins T = int
+    def sum_all(self) -> int:
+        return sum(self._items)
+
+class DequeLike[T](Stack[T]):        # stays generic in T
+    def push_front(self, item: T) -> None:
+        self._items.insert(0, item)
+```
+
+`IntStack` is no longer generic — its `push` takes `int`, its `pop` returns `int`. `DequeLike[T]` still has its own `T` and passes it through to `Stack[T]`.
+
+<details>
+<summary>Click to expand: what about `__class_getitem__`?</summary>
+
+Under the hood, `Stack[int]` is `type.__class_getitem__(Stack, int)` — the subscript syntax on a class. For generic classes declared with PEP 695, Python supplies this automatically, and at runtime it returns a special "parametrized generic alias" object that behaves like `Stack` when you call it. You don't need to define `__class_getitem__` yourself unless you're building something unusual. But it's worth knowing the trick exists, because that's how `list[int]`, `dict[str, int]`, and every other subscriptable type in the stdlib actually work.
+
+</details>

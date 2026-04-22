@@ -1,0 +1,87 @@
+---
+kind: section
+title: "DFS on graphs"
+order: 3
+moduleSlug: "19-graphs"
+---
+
+Depth-first search plunges down one path as far as it can before backing up and trying the next. Structurally it's BFS with the queue swapped for a stack — LIFO instead of FIFO. That one change completely flips the traversal order: BFS explores by distance, DFS explores by "most-recently-discovered-first."
+
+### Iterative with a stack
+
+```python
+def dfs_iterative(graph, start):
+    visited = {start}
+    stack = [start]
+    while stack:
+        node = stack.pop()
+        yield node
+        for neighbor in graph[node]:
+            if neighbor not in visited:
+                visited.add(neighbor)
+                stack.append(neighbor)
+```
+
+This produces a valid DFS but the order in which siblings are visited depends on the iteration order of `graph[node]`. If you want deterministic DFS, iterate a sorted copy — and to get the "natural" left-to-right DFS order you'll need to push neighbors in **reverse** sorted order, because the stack pops the most recently pushed first.
+
+### Recursive
+
+The recursive form is often easier to write and reason about:
+
+```python
+def dfs_recursive(graph, start, visited=None):
+    if visited is None:
+        visited = set()
+    visited.add(start)
+    yield start
+    for neighbor in graph[start]:
+        if neighbor not in visited:
+            yield from dfs_recursive(graph, neighbor, visited)
+```
+
+The downside is Python's recursion limit (~1000 frames by default). For graphs that can be deep — chains of millions of nodes, or pathological pointer-like structures — the iterative version is necessary. The `sys.setrecursionlimit` escape hatch exists, but graphs at that scale usually want the explicit stack anyway.
+
+### Edge classification
+
+During DFS, every edge you look at falls into one of four categories. This classification is the basis of cycle detection, topological sort, and strongly-connected-components.
+
+Let *discover time* `d[v]` be the moment you first push `v` onto the stack, and *finish time* `f[v]` be the moment you pop it (having finished all its children). Now consider edge `(u, v)` encountered while visiting `u`:
+
+- **Tree edge** — `v` is undiscovered. You're about to recurse into it; this edge is part of the spanning tree DFS builds.
+- **Back edge** — `v` is discovered but *not finished* yet. That means `v` is an ancestor of `u` in the DFS tree — you've found a path from `v` back down to `u`, and now the edge u -> v closes a loop. **Back edges are cycles.**
+- **Forward edge** — `v` is finished, and `d[u] < d[v]`. `v` is a descendant reached by a shortcut. Only happens in directed graphs.
+- **Cross edge** — `v` is finished, and `d[u] > d[v]`. `v` is in a different subtree entirely. Also directed-only.
+
+For undirected graphs there are only tree and back edges; the forward/cross distinction doesn't exist because every edge is traversed from both sides.
+
+### Tracking state for classification
+
+Edge classification requires knowing, for each node, whether it's *undiscovered*, *in progress*, or *finished*. A single visited set can't tell those apart. You need three states — often coded as colors WHITE (unseen), GRAY (on the stack right now), BLACK (popped and done):
+
+```python
+WHITE, GRAY, BLACK = 0, 1, 2
+
+def dfs_with_classification(graph, start):
+    color = {n: WHITE for n in graph}
+    stack = [(start, iter(graph[start]))]
+    color[start] = GRAY
+    while stack:
+        node, neighbors = stack[-1]
+        for neighbor in neighbors:
+            if color[neighbor] == WHITE:
+                color[neighbor] = GRAY
+                stack.append((neighbor, iter(graph[neighbor])))
+                break            # descend into this neighbor
+            elif color[neighbor] == GRAY:
+                yield "back", node, neighbor   # cycle!
+            else:  # BLACK
+                yield "cross-or-forward", node, neighbor
+        else:
+            # no more neighbors — pop and mark finished
+            color[node] = BLACK
+            stack.pop()
+```
+
+The iterator-per-frame pattern is the standard way to write an explicit-stack DFS that remembers where each node was in its neighbor iteration — the direct equivalent of how recursion implicitly preserves that state.
+
+> **Note:** This GRAY/BLACK distinction is exactly what directed cycle detection (section 4) and Kahn's algorithm complement (section 5) are built on. The same machinery, reused.

@@ -1,0 +1,120 @@
+---
+kind: section
+title: "Choosing a representation"
+order: 6
+moduleSlug: "17-recursive-data-structures"
+---
+
+A tree node can be almost anything in Python: a class instance, a dataclass, a `namedtuple`, a plain `tuple`, a `dict`, or nested `dict`s "all the way down" (the JSON shape). They all encode the same recursive structure — value plus children — but they make very different trade-offs. The right choice depends on what you're optimizing for.
+
+### Classes
+
+The default, and the representation we've used in every code example so far. A node is an instance of a user-defined class:
+
+```python
+class Node:
+    def __init__(self, value, left=None, right=None) -> None:
+        self.value = value
+        self.left = left
+        self.right = right
+
+    def depth(self) -> int:
+        return 1 + max(
+            self.left.depth() if self.left else 0,
+            self.right.depth() if self.right else 0,
+        )
+```
+
+**Wins:** clear field names (`node.value` not `node[0]`), type annotations, methods can live on the node itself, each node has its own identity (two nodes with the same contents are distinguishable). IDE autocomplete works. `__repr__` can be customized.
+
+**Costs:** more memory per node (each instance has a `__dict__` unless you use `__slots__`), more typing to define, slightly slower to construct. Nodes are mutable by default.
+
+**Choose this when:** the tree is long-lived, you attach behavior to nodes via methods, you need distinct identity for otherwise-equal nodes, or type safety matters (mypy can check `node.left: Node | None` but cannot check `node[1]: Node | None`).
+
+### Dataclasses and `namedtuple`
+
+Shorter to define, same mental model as a class:
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Node:
+    value: int
+    left: "Node | None" = None
+    right: "Node | None" = None
+```
+
+A `@dataclass(frozen=True)` gives you hashability and immutability for free, which is useful for trees used as cache keys (Module 9's memoization patterns). A `collections.namedtuple` (or `typing.NamedTuple`) gives you immutability, cheap construction, tuple-unpacking, and hashability — at the cost of mutability (which you sometimes want) and with tuple-based equality (two nodes with the same contents compare equal, which you may or may not want).
+
+**Choose this when:** you want the class form without boilerplate; when immutability is a feature; when you want cheap hashability for memoization.
+
+### Plain tuples
+
+```python
+# node = (value, left, right)
+node = (1, (2, None, None), (3, None, None))
+```
+
+**Wins:** minimal memory per node, hashable for free, immutable by design, very fast to construct (no class machinery), destructures cleanly (`value, left, right = node`).
+
+**Costs:** positional only (you have to remember that `[1]` is left and `[2]` is right, which is a bug waiting to happen); no methods (you write free functions); no type safety beyond "it's a tuple."
+
+**Choose this when:** the tree is small and short-lived, the code that creates and consumes it is close together (so the positional convention is obvious), or you specifically need hashability and speed. Module 9's `ExprTree` uses this representation because an arithmetic expression is constructed, evaluated, and discarded — a class would be overkill.
+
+### Plain dicts
+
+```python
+node = {"value": 1, "left": None, "right": None}
+```
+
+**Wins:** field names are explicit and self-documenting. Dynamic — you can add new fields (`"color": "red"`) without editing a class definition. Round-trips trivially to JSON (`json.dumps(node)` just works if the values are JSON-serializable). Every standard-library tool that inspects data structures handles dicts natively.
+
+**Costs:** slow. A `dict` has substantially more overhead than a class with `__slots__`; accesses are hashtable lookups instead of attribute reads; you can mistype a key (`"lft"`) and get `KeyError` at runtime instead of `AttributeError` at the line of the bug. No type safety.
+
+**Choose this when:** the tree shape genuinely is dynamic (different nodes have different fields), or you're reading/writing JSON directly and you want the wire format to be the in-memory representation.
+
+### "Nested dicts are trees enough" — the JSON pattern
+
+A surprising amount of real-world code treats a nested `dict` as its tree and never defines a `Node` class at all:
+
+```python
+filesystem = {
+    "type": "dir",
+    "name": "root",
+    "children": {
+        "README.md": {"type": "file", "size": 312},
+        "src": {
+            "type": "dir",
+            "name": "src",
+            "children": {
+                "main.py": {"type": "file", "size": 1428},
+            },
+        },
+    },
+}
+```
+
+This is what you get back from almost any JSON API that models hierarchical data — an issue tracker's comment thread, a CMS's page tree, a file browser endpoint. You can walk it recursively without any classes at all:
+
+```python
+def total_size(node: dict) -> int:
+    if node["type"] == "file":
+        return node["size"]
+    return sum(total_size(child) for child in node["children"].values())
+```
+
+For many programs this is enough and adding `File`/`Directory` classes would be a waste — the dict is the tree, and translating to-and-from classes is work you don't need to do. Reach for classes when you want methods on the nodes, when you want type safety, when you construct the tree programmatically (rather than loading it from JSON), or when the tree is long-lived and you want its shape fixed.
+
+### A quick decision table
+
+| Representation | Memory | Speed | Type safety | Methods | Mutable | When |
+|---|---|---|---|---|---|---|
+| Class | Heaviest | Medium | With hints + mypy | Yes | Yes | Long-lived, rich behavior |
+| `@dataclass(frozen=True)` | Heavy | Medium | Yes | Yes | No | Hashable trees, cache keys |
+| `NamedTuple` | Light | Fast | Yes | Limited | No | Hashable, small |
+| `tuple` | Lightest | Fastest | No | No | No | Transient, algorithmic |
+| `dict` | Heavy | Slow | No | No | Yes | Dynamic shape, JSON in/out |
+| Nested `dict` (JSON) | Heavy | Slow | No | No | Yes | You already have JSON |
+
+> **Note:** These representations are not mutually exclusive within a program. It's completely reasonable to parse JSON into a nested-dict tree, then construct a class-based tree from it for the main processing, then serialize back out to JSON at the end. The point of the table is to make you pick deliberately, not to pick once and for all. Module 9's `ExprTree` uses tuples because the tree is transient and algorithmic. This module's capstone uses classes because the tree is long-lived and carries methods for `add`, `get`, `remove`, and `walk`. Both are correct for their context.

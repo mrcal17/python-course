@@ -1,0 +1,83 @@
+---
+kind: section
+title: "einsum basics"
+order: 1
+moduleSlug: "45-einsum-einops"
+---
+
+`torch.einsum` (and `numpy.einsum`, and `jax.numpy.einsum`, all following the same convention) is a single function whose first argument is a string of axis labels and whose remaining arguments are tensors. The string tells the function which axes pair up, which get summed out, and which survive in the output.
+
+The basic syntax is `"inputs -> output"`. Each input's axes get one letter each, separated by commas. The arrow is followed by the axes you want in the output. That's it.
+
+```python
+>>> import torch
+>>> a = torch.randn(3, 4)
+>>> b = torch.randn(4, 5)
+>>> torch.einsum("ij,jk->ik", a, b).shape
+torch.Size([3, 5])
+```
+
+Read that string as a sentence. `"ij,jk->ik"`: "I have an `i`-by-`j` matrix and a `j`-by-`k` matrix; give me the `i`-by-`k` result." The shared index `j` is what pairs up — the library multiplies along it and sums over it. The indices `i` and `k` appear in the output, so they are preserved. This is matrix multiplication, spelled by its indices.
+
+### The two rules
+
+Every `einsum` computation follows two rules, and if you memorize them you can read any einsum string without running it.
+
+1. **An index that appears in an input but not in the output is summed over.** That's what "contraction" means.
+2. **An index that appears in multiple inputs pairs them up by value.** When you write `"ij,jk"`, the `j` in both strings means "multiply `a[i, j]` by `b[j, k]` for matching `j`."
+
+Put those together and matmul falls out: `c[i, k] = sum_j a[i, j] * b[j, k]`. That formula is exactly what `"ij,jk->ik"` says.
+
+### Single-tensor einsum
+
+You don't need two tensors. One works too.
+
+```python
+>>> a = torch.arange(12).reshape(3, 4)
+>>> a
+tensor([[ 0,  1,  2,  3],
+        [ 4,  5,  6,  7],
+        [ 8,  9, 10, 11]])
+>>> torch.einsum("ij->i", a)
+tensor([ 6, 22, 38])
+```
+
+`"ij->i"` says: "I have an `i`-by-`j` matrix; give me something indexed by `i` only." The `j` disappeared from the output, so it was summed over. This is the row sum — equivalent to `a.sum(dim=1)`. Similarly `"ij->j"` is the column sum, and `"ij->"` (empty output) is the total sum over both axes.
+
+```python
+>>> torch.einsum("ij->j", a)
+tensor([12, 15, 18, 21])
+>>> torch.einsum("ij->", a)
+tensor(66)
+```
+
+Transposing is also in-band — `"ij->ji"` has no sum (every input index appears in the output) but reorders the axes.
+
+```python
+>>> torch.einsum("ij->ji", a).shape
+torch.Size([4, 3])
+```
+
+### Repeated indices sum too
+
+A more subtle case: what if the same index appears *twice in one input*? Then it's still summed over (same rule 1), but with the constraint that the two positions must be equal. That's how you get the diagonal or the trace.
+
+```python
+>>> m = torch.arange(9).reshape(3, 3)
+>>> m
+tensor([[0, 1, 2],
+        [3, 4, 5],
+        [6, 7, 8]])
+>>> torch.einsum("ii->i", m)
+tensor([0, 4, 8])
+>>> torch.einsum("ii->", m)
+tensor(12)
+```
+
+`"ii->i"` says "keep only the entries where the two `i` indices match" — that's the diagonal. `"ii->"` sums the diagonal — that's the trace. Notice that `i` appeared twice in the input and once (or zero times) in the output; the repeated index is doing double duty as a contraction *and* a diagonal constraint.
+
+> **Note:** Single-letter index names are a convention, not a requirement — `torch.einsum("batch feature, feature hidden -> batch hidden", ...)` is not valid. PyTorch's einsum uses single-letter axis labels (a-z and A-Z). For longer names, use `einops` (next section). Use descriptive-by-convention letters: `b` for batch, `h` for heads, `n` or `t` for sequence length, `d` for feature dimension.
+
+### Why this is worth the cognitive load
+
+The first time you read `torch.einsum("ij,jk->ik", a, b)` and recognize it as matmul, you haven't won anything over `a @ b`. But the `einsum` string generalizes to operations that have no operator spelling at all: batched outer products, contractions over specific axes, bilinear forms. The next section shows where that pays off.

@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Descriptors Deep Dive"
+order: 30
+---
+
+Module 13 introduced descriptors as the mechanism behind `@property` and bound methods, built a first validating descriptor, and laid out the attribute-lookup precedence that makes data descriptors different from non-data ones. That was enough to understand what descriptors *are*. This module is about what you build with them once you take the mechanism seriously — the kind of systems that ORMs, validation libraries, and serialization frameworks stand on.
+
+The framing shift is from "a descriptor is one attribute with a setter" to "a descriptor is a small reusable component, and a class body is a declarative list of them." When you write a Django model with `name = CharField(max_length=64)`, you're authoring a tiny DSL. Every field is a descriptor; the class itself is barely more than a namespace that collects them. `CharField` doesn't know what `name` means until `__set_name__` fires at class-creation time. SQLAlchemy's `Column(Integer, primary_key=True)` does the same thing. Pydantic looks different on the surface (it uses type hints, not descriptors, to declare fields) but the validation-on-assign story is identical. If you can read and write these descriptors, you can read and write every framework in the ecosystem that decorates a class with typed fields — which is most of them.
+
+So we start with a tight protocol recap and spend most of the module on the design questions Module 13 glossed over. Where does per-instance state live, given that `instance.__dict__` is only one option and breaks with `__slots__`? What does a proper lazy-descriptor look like, and when should you prefer it over `functools.cached_property`? How do you grow a single `Typed` descriptor into a hierarchy (Typed → Range → Pattern → OneOf → Positional) without duplication? How do you expose descriptors as configurable factories — `Range(min=0, max=100)` — while keeping introspection (`__name__`, `__doc__`) sane? And once all of that fits together, where do the big-name frameworks actually sit on this spectrum?
+
+The capstone brings it home: you'll build `orm_lite`, a miniature declarative ORM layer. A `Model` base class collects its `Field` descriptors at subclass time, feeds them into `__init__` so every assignment runs validation, serializes the populated instance back to a dict, and reloads from a dict through the same descriptor pipeline. Round-trip safe, validation on every mutation, one-line additions for new fields. By the end, `CharField = StrField(max_length=64)` will look to you like what it is — not magic, but a descriptor factory bound to a class attribute.
+
+Use the table of contents below to work through each section.

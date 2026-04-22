@@ -1,0 +1,49 @@
+---
+kind: section
+title: "Basic slicing recap"
+order: 1
+moduleSlug: "44-advanced-indexing"
+---
+
+Before we get to anything interesting, let's establish a shared vocabulary for the trivial cases. Basic slicing in PyTorch is identical to NumPy's, and if you've been writing numerical Python for a while you already know it. The three things worth pinning down are the syntax, the output shape, and — most importantly — whether you got back a view or a copy.
+
+```python
+>>> import torch
+>>> x = torch.arange(24).reshape(2, 3, 4)
+>>> x[0]                    # pick page 0, shape (3, 4)
+>>> x[0, 1]                 # pick row 1 of page 0, shape (4,)
+>>> x[0, 1, 2]              # single scalar (0-d tensor)
+>>> x[:, 1, :]              # axis-1 slab across both pages, shape (2, 4)
+>>> x[..., -1]              # last element of last axis, shape (2, 3)
+>>> x[None]                 # insert a leading axis, shape (1, 2, 3, 4)
+>>> x[:, None]              # insert an axis after 0, shape (2, 1, 3, 4)
+```
+
+The pattern: each **integer** drops that axis; each **slice** keeps it; each `None` (or `torch.newaxis`) adds a size-1 axis; `...` means "as many `:` as needed to fill the rank." This is all completely standard.
+
+The important thing is what you *get back*. Basic slicing returns a **view** — a different tensor object that shares the same underlying storage as the original. Writing through the view mutates the original.
+
+```python
+>>> x = torch.zeros(3, 4)
+>>> row = x[1]              # view into x
+>>> row[0] = 99
+>>> x
+tensor([[ 0.,  0.,  0.,  0.],
+        [99.,  0.,  0.,  0.],
+        [ 0.,  0.,  0.,  0.]])
+```
+
+This is a feature — it's why slicing is free. But it's also a bug factory. If you pass a slice into a function and the function mutates it thinking it's a copy, you've just silently corrupted the caller's data. If you're not sure, call `.clone()`.
+
+```python
+>>> row = x[1].clone()      # independent copy
+>>> row[0] = 99             # no effect on x
+```
+
+When does basic slicing *not* give you a view? In practice only when it can't — most basic slicing does. But note that the views-vs-copies distinction is the theme of the next four sections. Advanced indexing (integer-array, boolean-mask, `gather`) **always copies**. That's not an implementation detail; it's forced by the fact that the selected elements may not lie at regular strides in memory, so you can't describe them with just a shape and a stride.
+
+> **Note:** `x.is_contiguous()` tells you whether the tensor's memory layout matches its logical shape. Many ops need contiguous tensors; `x.contiguous()` does the copy if needed. Slicing sometimes produces non-contiguous tensors (e.g. `x[:, ::2]`), which is fine for indexing but trips up ops that assume contiguity.
+
+The final piece of basic slicing vocabulary: negative indices count from the end (`x[-1]` is the last row), and slices can use negative values for reverse traversal (`x[::-1]` reverses along axis 0 — though in PyTorch you may need `torch.flip(x, [0])` because some operations reject negative strides). None of this is novel.
+
+With the easy case out of the way, the next five sections are about what to do when basic slicing isn't enough.

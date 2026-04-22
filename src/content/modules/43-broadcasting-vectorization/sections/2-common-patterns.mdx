@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Common patterns"
+order: 2
+moduleSlug: "43-broadcasting-vectorization"
+---
+
+Broadcasting is a toolbox of patterns. Most real tensor code is a composition of five or six of them, repeated. Knowing the patterns by name makes reading someone else's model code much faster, because the shapes stop being mysterious and start being *recognizable*.
+
+### Per-channel bias on a batched image tensor
+
+Convolutional networks have a bias vector per output channel, and they apply it to a batched feature map:
+
+```python
+>>> x = torch.randn(8, 16, 32, 32)      # (B, C, H, W)
+>>> bias = torch.randn(16)              # (C,)
+>>> out = x + bias.view(1, 16, 1, 1)
+>>> out.shape
+torch.Size([8, 16, 32, 32])
+```
+
+The bias broadcasts over the batch, over the height, and over the width — adding the same per-channel constant to every position of every image in the batch. If you forget the `view` and write `x + bias`, PyTorch right-aligns and tries to add a 16-long vector to the width axis (which is 32). You get a shape error if the last axis doesn't match or, worse, a silently-wrong result if it happens to match.
+
+A slightly cleaner idiom is `bias[None, :, None, None]`, which inserts size-1 axes around the 16-axis without a `view` call. Same result, arguably easier to read.
+
+### Row normalization
+
+Divide each row of a matrix by its own norm so every row becomes a unit vector:
+
+```python
+>>> x = torch.randn(4, 8)                            # (N, D)
+>>> norms = x.norm(dim=-1, keepdim=True)             # (N, 1)
+>>> unit = x / norms
+>>> unit.norm(dim=-1)
+tensor([1.0000, 1.0000, 1.0000, 1.0000])
+```
+
+Two things are load-bearing here. First, `dim=-1` reduces over the *last* axis — the feature axis. Second, `keepdim=True` keeps that reduced axis as size 1 instead of dropping it. Without `keepdim`, `norms` would have shape `(4,)`, which right-aligns to `(1, 4)` and divides the *columns* of `x` instead of the rows — silently wrong, not a shape error. We'll revisit this in the `keepdim` section, because it's one of the most common bugs in beginner tensor code.
+
+### Pairwise distances between two point sets
+
+Given `a` of shape `(N, D)` and `b` of shape `(M, D)`, compute the `(N, M)` matrix of Euclidean distances:
+
+```python
+>>> a = torch.randn(5, 3)                            # (N, D)
+>>> b = torch.randn(7, 3)                            # (M, D)
+>>> diff = a[:, None, :] - b[None, :, :]             # (N, M, D)
+>>> dists = diff.pow(2).sum(dim=-1).sqrt()           # (N, M)
+>>> dists.shape
+torch.Size([5, 7])
+```
+
+Read it shape-first. `a[:, None, :]` is `(N, 1, D)`. `b[None, :, :]` is `(1, M, D)`. Right-align: both are 3D already, no padding. Pairs from the right: `D` and `D` (equal), `1` and `M` (stretch), `N` and `1` (stretch). The subtraction produces `(N, M, D)`. Then `.pow(2).sum(dim=-1)` reduces the feature axis away, giving `(N, M)`, and `.sqrt()` finishes the Euclidean distance. No nested loops. This is the vectorized form of the double `for` loop over rows of `a` and rows of `b`.
+
+### Masking via broadcasting
+
+One more pattern worth naming: broadcasting a boolean mask over a batch.
+
+```python
+>>> scores = torch.randn(4, 10, 10)                  # (B, T, T) attention scores
+>>> mask = torch.ones(10, 10).triu(diagonal=1).bool()  # causal mask, (T, T)
+>>> scores.masked_fill_(mask, float("-inf"))
+```
+
+The mask is `(T, T)` and right-aligns to `(1, T, T)` against `(B, T, T)`. Broadcasting stretches the leading `1` to `B` at no memory cost — PyTorch does not materialize `B` copies of the mask. You apply the same causal mask to every element of the batch, which is exactly what you want and what the math says.
+
+The thread through all four patterns is the same move: *reshape to expose the axis you want broadcasting to happen along*. Once your tensors have the right shape — leading 1s, trailing 1s, inserted 1s — the arithmetic is a single expression and the framework supplies the loops.

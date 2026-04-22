@@ -1,0 +1,416 @@
+- id: q01
+  type: mcq
+  question: "In Python 3, what is the fundamental difference between `str` and `bytes`?"
+  choices:
+    - "`str` is a sequence of Unicode code points (text); `bytes` is a sequence of octets in 0..255 (raw binary data). They cannot be concatenated or equality-compared as equal without an explicit encode/decode step."
+    - "`str` and `bytes` are aliases — they store the same data but `bytes` is the disk representation."
+    - "`str` is always UTF-8 encoded; `bytes` is always ASCII encoded."
+    - "`bytes` is just a `str` with a `b` prefix and behaves identically at runtime."
+  answer: 0
+  explanation: "Python 3 made `str` and `bytes` two distinct, non-interchangeable types. `str` is text (code points); `bytes` is raw data (octets). You can't mix them — `\"a\" + b\"b\"` raises `TypeError`, and `\"a\" == b\"a\"` is `False`. To cross the boundary you explicitly encode (`str` → `bytes`) or decode (`bytes` → `str`) with a named codec."
+  section: "1-str-vs-bytes"
+  sectionTitle: "str vs bytes: the great split"
+
+- id: q02
+  type: mcq
+  question: "What does `b\"hello\"[0]` evaluate to?"
+  choices:
+    - "`b'h'` — a one-byte bytes object."
+    - "`'h'` — a single-character string."
+    - "`104` — an integer, because indexing `bytes` returns the numeric value of that byte."
+    - "It raises `TypeError` because `bytes` is not subscriptable."
+  answer: 2
+  explanation: "Indexing a `bytes` object returns an `int` in 0..255 (here 104, the ASCII code for `h`). Slicing is different: `b\"hello\"[0:1]` returns `b'h'` (a one-byte `bytes`). The asymmetry is deliberate — a byte *is* an integer, and the type signals that you're looking at raw data rather than text."
+  section: "1-str-vs-bytes"
+  sectionTitle: "str vs bytes: the great split"
+
+- id: q03
+  type: mcq
+  question: "You have the string `\"café\"`. How many code points is it, and how many UTF-8 bytes?"
+  choices:
+    - "4 code points, 4 bytes."
+    - "4 code points, 5 bytes (because `é` is U+00E9, which takes 2 bytes in UTF-8)."
+    - "5 code points, 5 bytes."
+    - "5 code points, 4 bytes."
+  answer: 1
+  explanation: "`c`, `a`, `f`, `é` is four code points, so `len(\"café\") == 4`. UTF-8 encodes code points above U+007F as multi-byte sequences; U+00E9 (`é`) is two bytes (`\\xc3\\xa9`). So the encoded length is 5, not 4. This is why `len(s)` and `len(s.encode(\"utf-8\"))` can disagree."
+  section: "2-unicode-basics"
+  sectionTitle: "Unicode code points and UTF-8"
+
+- id: q04
+  type: mcq
+  question: "Which method is the correct choice for a caseless equality comparison across Unicode?"
+  choices:
+    - "`s1.lower() == s2.lower()`"
+    - "`s1.casefold() == s2.casefold()`"
+    - "`s1.upper() == s2.upper()`"
+    - "`s1 == s2` works for any Unicode strings."
+  answer: 1
+  explanation: "`casefold` is designed for caseless matching. It handles characters that `lower` does not — most famously the German `ß`, which should match `SS` but `lower` leaves unchanged. For ASCII-only input `lower` is fine in practice, but `casefold` is the correct answer whenever you don't control the input."
+  section: "3-str-methods"
+  sectionTitle: "str methods worth knowing"
+
+- id: q05
+  type: mcq
+  question: "Which of these format specs means \"right-align in width 10, 2 decimal places, with a thousands separator\"?"
+  choices:
+    - "`f\"{x:10.2f,}\"`"
+    - "`f\"{x:>10,.2f}\"`"
+    - "`f\"{x:,.2f>10}\"`"
+    - "`f\"{x:>10:.2f:,}\"`"
+  answer: 1
+  explanation: "The format spec reads fill → align → sign → `#` → `0` → width → grouping (`,` or `_`) → precision → type. So `>10,.2f` is \"right-align, width 10, comma groups, 2 decimals, fixed-point.\" Getting the order wrong raises `ValueError` at format time. A numeric spec without an explicit align defaults to right-align anyway; the `>` here is for clarity."
+  section: "4-fstring-mini-language"
+  sectionTitle: "f-string format mini-language"
+
+- id: q06
+  type: mcq
+  question: "Why should regex patterns be written as raw strings (`r\"...\"`)?"
+  choices:
+    - "Raw strings are faster at runtime."
+    - "Regex engines only accept raw strings."
+    - "Raw strings turn off Python's backslash interpretation, so regex escapes like `\\b`, `\\d`, `\\s` reach the engine unchanged. Otherwise you'd have to write `\\\\b`, `\\\\d`, etc."
+    - "Raw strings compile the regex at import time."
+  answer: 2
+  explanation: "Regex and Python strings both use backslash as an escape character. In a non-raw string, `\"\\b\"` is interpreted by Python as a backspace character (0x08), not as the two characters `\\` and `b` that the regex engine wants. `r\"\\b\"` keeps the backslash literal. There's no runtime or compilation difference — just a readability one — but it's a large one."
+  section: "5-regex"
+  sectionTitle: "Regular expressions"
+
+- id: q07
+  type: mcq
+  question: "You define `(?P<year>\\d{4})-(?P<month>\\d{2})-(?P<day>\\d{2})` and match it against `\"2026-04-21\"`. What does `m.groupdict()` return?"
+  choices:
+    - "`['2026', '04', '21']`"
+    - "`{'year': '2026', 'month': '04', 'day': '21'}`"
+    - "`('2026', '04', '21')`"
+    - "`{'0': '2026-04-21', '1': '2026', '2': '04', '3': '21'}`"
+  answer: 1
+  explanation: "`(?P<name>...)` is Python's named-capture syntax. `m.groupdict()` returns a dict keyed by group names, mapped to the matched substrings. Named groups are preferred over numbered groups for anything beyond a couple of captures because they survive pattern refactoring: insert a new group and the names stay correct."
+  section: "5-regex"
+  sectionTitle: "Regular expressions"
+
+- id: q08
+  type: mcq
+  question: "`\"²\".isdigit()` is `True`. What does `int(\"²\")` do?"
+  choices:
+    - "Returns 2."
+    - "Returns `'²'` as a string."
+    - "Raises `ValueError` — `int()` does not accept superscript digits."
+    - "Raises `TypeError`."
+  answer: 2
+  explanation: "`isdigit` includes superscripts, subscripts, and other digit-like characters that `int()` cannot parse. `int()` accepts decimal digits (including cross-script ones like fullwidth `１２３` and Arabic-Indic digits) but rejects `²`, `½`, Roman numerals, and so on. If you want \"is this parseable by `int`?\" the honest check is to try it inside a `try/except ValueError`, or at minimum pair `isdecimal` with `isascii` for a stricter filter."
+  section: "6-str-isxxx"
+  sectionTitle: "str.isXXX and the ASCII trap"
+
+- id: q09
+  type: mcq
+  question: "Which Unicode normalization form should you typically use when deduplicating user-submitted text?"
+  choices:
+    - "NFD — always decompose."
+    - "NFC — compose to the most compact canonical form."
+    - "NFKD — compatibility decompose, folding visually-similar characters."
+    - "You should never normalize; `==` handles this."
+  answer: 1
+  explanation: "NFC is the right default for equality, dedup, and hashing on user input. It's the most common form on the web and in databases, and is lossless — `\"café\"` and `\"cafe\\u0301\"` both collapse to the same composed string. NFKC is stronger (folds ligatures, superscripts, fullwidth digits) and is useful for search but is lossy — you lose the distinction between `x²` and `x2`. NFD is what you might normalize *from* (e.g. strings read off a macOS filesystem), not *to*."
+  section: "7-unicodedata"
+  sectionTitle: "unicodedata and normalization"
+
+- id: q10
+  type: mcq
+  question: "Which expression raises `TypeError`?"
+  choices:
+    - "`\"hello\".encode(\"utf-8\")`"
+    - "`b\"hello\".decode(\"utf-8\")`"
+    - "`\"hello\" + b\"world\"`"
+    - "`b\"hello\"[1:3]`"
+  answer: 2
+  explanation: "`str + bytes` is a `TypeError` in Python 3 — this is the whole point of the split. `.encode()` and `.decode()` cross the boundary explicitly. Slicing `bytes` returns `bytes`, which is fine. The rule: if you want to combine text and binary, decide which world you want to live in and convert before the operation."
+  section: "1-str-vs-bytes"
+  sectionTitle: "str vs bytes: the great split"
+
+- id: q11
+  type: predict-output
+  code: |
+    s = "café"
+    print(len(s))
+    print(len(s.encode("utf-8")))
+    print(len(s.encode("latin-1")))
+  accepted:
+    - "4\n5\n4"
+    - "4\n5\n4\n"
+  explanation: "`len(s)` counts code points: `c`, `a`, `f`, `é` → 4. UTF-8 encodes `é` (U+00E9) as two bytes, so the encoded length is 5. Latin-1 fits every code point 0..255 into a single byte, so it's 4. A classic demonstration that \"length\" of a string is not one number — it depends on what you're measuring."
+  section: "2-unicode-basics"
+  sectionTitle: "Unicode code points and UTF-8"
+
+- id: q12
+  type: predict-output
+  code: |
+    a = "caf\u00e9"
+    b = "cafe\u0301"
+    print(a == b)
+    print(len(a), len(b))
+    import unicodedata
+    print(unicodedata.normalize("NFC", a) == unicodedata.normalize("NFC", b))
+  accepted:
+    - "False\n4 5\nTrue"
+    - "False\n4 5\nTrue\n"
+  explanation: "`a` is `é` written as one composed code point (U+00E9, so length 4). `b` is `e` plus a combining acute accent (length 5). They render identically but are different strings under `==`. Normalizing both to NFC yields the same composed form, and equality holds. This is the exact bug pattern you get when strings come from a filesystem, form submission, or paste buffer that uses a different composition form than your code assumes."
+  section: "7-unicodedata"
+  sectionTitle: "unicodedata and normalization"
+
+- id: q13
+  type: predict-output
+  code: |
+    x = 1234567
+    y = 3.14159
+    name = "Ada"
+    print(f"{x:,}")
+    print(f"{y:.2f}")
+    print(f"{name:>10}")
+    print(f"{name=}")
+  accepted:
+    - "1,234,567\n3.14\n       Ada\nname='Ada'"
+    - "1,234,567\n3.14\n       Ada\nname='Ada'\n"
+  explanation: "`,` is the thousands-separator spec. `.2f` is two decimals, fixed point. `>10` is right-align in width 10 (7 spaces + `Ada`). `{name=}` is the 3.8+ debug form — it prints the *expression text* `name=` followed by the `repr` of the value, which is `'Ada'` with quotes."
+  section: "4-fstring-mini-language"
+  sectionTitle: "f-string format mini-language"
+
+- id: q14
+  type: predict-output
+  code: |
+    s = "a,b,,c,d"
+    print(s.split(","))
+    print(s.split(",", 2))
+    print("  a  b  c  ".split())
+    print("key=value=more".partition("="))
+  accepted:
+    - "['a', 'b', '', 'c', 'd']\n['a', 'b', ',c,d']\n['a', 'b', 'c']\n('key', '=', 'value=more')"
+    - "['a', 'b', '', 'c', 'd']\n['a', 'b', ',c,d']\n['a', 'b', 'c']\n('key', '=', 'value=more')\n"
+  explanation: "`split(\",\")` with an explicit separator keeps empty strings between adjacent separators. `maxsplit=2` limits to 2 splits, so the result has 3 elements. `split()` with no argument collapses runs of whitespace and trims ends. `partition` always returns a 3-tuple: (before, separator, after) — and it stops at the *first* separator, so everything after the first `=` goes in the third slot."
+  section: "3-str-methods"
+  sectionTitle: "str methods worth knowing"
+
+- id: q15
+  type: predict-output
+  code: |
+    print("data.csv".rstrip(".csv"))
+    print("abcdef.csv".rstrip(".csv"))
+    print("data.csv".removesuffix(".csv"))
+    print("file.txt".removesuffix(".csv"))
+  accepted:
+    - "data\nabcdef\ndata\nfile.txt"
+    - "data\nabcdef\ndata\nfile.txt\n"
+  explanation: "`rstrip(\".csv\")` strips *any* trailing characters from the set `{'.', 'c', 's', 'v'}` — so it removes `.csv` from `\"data.csv\"` (correct by accident) but also chews off a trailing `v` from any word ending in those letters. `removesuffix` is the correct tool: it removes the exact suffix if present and leaves the string unchanged otherwise. The `rstrip`-as-suffix-removal bug is one of the top 5 Python string bugs in the wild."
+  section: "3-str-methods"
+  sectionTitle: "str methods worth knowing"
+
+- id: q16
+  type: predict-output
+  code: |
+    import re
+    text = "10px 20em 30px 40%"
+    print(re.findall(r"\d+(?=px)", text))
+    print(re.findall(r"\d+", text))
+    m = re.match(r"(?P<n>\d+)(?P<unit>\w+)", "42px")
+    print(m.group("unit"))
+  accepted:
+    - "['10', '30']\n['10', '20', '30', '40']\n'px'"
+    - "['10', '30']\n['10', '20', '30', '40']\npx"
+    - "['10', '30']\n['10', '20', '30', '40']\npx\n"
+  explanation: "`\\d+(?=px)` is a lookahead — it matches digits followed by `px` without *consuming* the `px`, so only `10` and `30` come out. `\\d+` alone matches every digit run. `m.group(\"unit\")` returns the named group as a string — `'px'`. (The exact representation printed depends on the REPL vs print; here we print a bare string so there are no quotes.)"
+  section: "5-regex"
+  sectionTitle: "Regular expressions"
+
+- id: q17
+  type: predict-output
+  code: |
+    print("".isdigit())
+    print("123".isdigit())
+    print("12.3".isdigit())
+    print("-5".isdigit())
+    print("١٢٣".isdigit())
+  accepted:
+    - "False\nTrue\nFalse\nFalse\nTrue"
+    - "False\nTrue\nFalse\nFalse\nTrue\n"
+  explanation: "Empty string is always `False` for every `isXXX`. `\"123\"` is all decimal digits. `\"12.3\"` has a `.` which is not a digit. `\"-5\"` has a `-` which is not a digit. `\"١٢٣\"` is Arabic-Indic digits 1, 2, 3 — all Unicode \"digit\" characters, so `isdigit` is `True`. `int(\"١٢٣\")` also happens to work here; `int(\"²\")` would not, which is why `isdigit` is not a reliable pre-check for `int()`."
+  section: "6-str-isxxx"
+  sectionTitle: "str.isXXX and the ASCII trap"
+
+- id: q18
+  type: predict-output
+  code: |
+    b = b"hello"
+    print(b[0])
+    print(b[0:1])
+    print(type(b[0]), type(b[0:1]))
+  accepted:
+    - "104\nb'h'\n<class 'int'> <class 'bytes'>"
+    - "104\nb'h'\n<class 'int'> <class 'bytes'>\n"
+  explanation: "Indexing `bytes` returns an `int` (the numeric value of that byte — `h` is 104). Slicing `bytes` returns `bytes`. This is the main asymmetry between `str` and `bytes`: in `str`, both indexing and slicing give you a `str`. The difference signals that a byte *is* a number, not a letter."
+  section: "1-str-vs-bytes"
+  sectionTitle: "str vs bytes: the great split"
+
+- id: q19
+  type: fix-bug
+  prompt: "`strip_extension` should remove the `.csv` suffix from a filename, leaving the rest unchanged. It works on `\"data.csv\"` but misbehaves on `\"events.csv\"` and `\"records.csv\"`. Fix it."
+  starter: |
+    def strip_extension(name):
+        return name.rstrip(".csv")
+  tests: |
+    def test_basic():
+        assert strip_extension("data.csv") == "data"
+    def test_s_at_end_preserved():
+        assert strip_extension("events.csv") == "events"
+    def test_c_at_end_preserved():
+        assert strip_extension("records.csv") == "records"
+    def test_no_extension_unchanged():
+        assert strip_extension("README") == "README"
+    def test_different_extension_unchanged():
+        assert strip_extension("file.txt") == "file.txt"
+  explanation: "`rstrip(\".csv\")` strips *any combination* of the characters `.`, `c`, `s`, `v` from the end — so `\"events.csv\"` becomes `\"event\"` (it strips the trailing `s` after stripping `.csv`), and `\"records.csv\"` becomes `\"record\"`. The fix is `removesuffix(\".csv\")` (Python 3.9+), which removes the literal suffix or leaves the string unchanged. If compatibility with older Python is needed, use `s[:-4] if s.endswith(\".csv\") else s`."
+  section: "3-str-methods"
+  sectionTitle: "str methods worth knowing"
+
+- id: q20
+  type: fix-bug
+  prompt: "`normalize_key` should produce a canonical form of user input so that `\"Café\"` typed with a precomposed `é` compares equal to `\"Cafe\\u0301\"` typed with a combining accent. The tests fail. Fix it."
+  starter: |
+    def normalize_key(s):
+        return s.lower()
+  tests: |
+    def test_plain_ascii():
+        assert normalize_key("HELLO") == normalize_key("hello")
+    def test_composed_vs_decomposed():
+        a = "caf\u00e9"
+        b = "cafe\u0301"
+        assert normalize_key(a) == normalize_key(b)
+    def test_casefold_german_ss():
+        assert normalize_key("straße") == normalize_key("STRASSE")
+    def test_preserves_non_ascii_letters():
+        assert normalize_key("Zürich") == normalize_key("zürich")
+  explanation: "Two bugs for the price of one. `.lower()` fails the German-ß test (`\"straße\".lower()` is `\"straße\"`, not `\"strasse\"`) — `casefold` handles it. `.lower()` also does nothing about NFC vs NFD composition — `\"caf\\u00e9\"` and `\"cafe\\u0301\"` stay different. Correct fix: `import unicodedata; return unicodedata.normalize(\"NFC\", s).casefold()`. Order matters a little: normalize first (so the string has a consistent composition), then casefold. For user-input dedup this is the standard recipe."
+  section: "7-unicodedata"
+  sectionTitle: "unicodedata and normalization"
+
+- id: q21
+  type: fix-bug
+  prompt: "`read_config` reads a small config file and returns the text. It works for ASCII-only files but fails on files containing accented characters. Fix it so it works on UTF-8 encoded files regardless of the platform default."
+  starter: |
+    def read_config(path):
+        with open(path) as f:
+            return f.read()
+  tests: |
+    import tempfile, os
+    def _write_bytes(data):
+        fd, path = tempfile.mkstemp(suffix=".cfg")
+        os.close(fd)
+        with open(path, "wb") as f:
+            f.write(data)
+        return path
+    def test_ascii_file():
+        p = _write_bytes(b"hello")
+        assert read_config(p) == "hello"
+    def test_utf8_accented():
+        p = _write_bytes("café\nrésumé\n".encode("utf-8"))
+        assert read_config(p) == "café\nrésumé\n"
+    def test_utf8_cjk():
+        p = _write_bytes("日本語".encode("utf-8"))
+        assert read_config(p) == "日本語"
+  explanation: "`open(path)` without an explicit `encoding=` uses the platform default, which is UTF-8 on modern Linux/macOS but traditionally `cp1252` on Windows. On Windows the accented-character test would blow up with `UnicodeDecodeError`. The fix is one argument: `open(path, encoding=\"utf-8\")`. Pinning the encoding at every file boundary is the Python 3 way — don't rely on `locale.getpreferredencoding()`. (From Python 3.15 this becomes the default via PEP 686 / UTF-8 mode, but explicit-is-better-than-implicit still wins.)"
+  section: "1-str-vs-bytes"
+  sectionTitle: "str vs bytes: the great split"
+
+- id: q22
+  type: fix-bug
+  prompt: "`is_valid_int_string` should return `True` exactly when `int(s)` would succeed. The current implementation passes for ASCII digits but returns `True` for strings that `int()` then rejects, breaking the invariant. Fix it."
+  starter: |
+    def is_valid_int_string(s):
+        return s.isdigit()
+  tests: |
+    def test_ascii_digits():
+        assert is_valid_int_string("123") is True
+    def test_empty():
+        assert is_valid_int_string("") is False
+    def test_letters():
+        assert is_valid_int_string("abc") is False
+    def test_superscript_rejected():
+        # "²".isdigit() is True but int("²") raises ValueError
+        assert is_valid_int_string("²") is False
+    def test_fraction_rejected():
+        # "½".isnumeric() is True but int("½") raises ValueError
+        assert is_valid_int_string("½") is False
+    def test_negative_allowed():
+        assert is_valid_int_string("-5") is True
+  explanation: "`isdigit` returns True for characters that `int()` does not accept (superscripts, fractions in `isnumeric`'s case, etc.). It also rejects valid inputs like `\"-5\"` because `-` isn't a digit. The predicate-based approach is fundamentally the wrong tool. The honest implementation is to just try the conversion: `try: int(s); return True; except ValueError: return False`. The general lesson: when you want to check 'can I do X', the cheapest answer is usually to do X and catch the failure, not to hand-roll a pre-check that will drift out of sync with X's actual rules."
+  section: "6-str-isxxx"
+  sectionTitle: "str.isXXX and the ASCII trap"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `pretty_print_rows` to use f-string format specs instead of manual `ljust`/`rjust` calls and string concatenation. The output columns should still be left-aligned 10-wide for `name`, right-aligned 8-wide for `qty`, and 2-decimal fixed for `price`. Keep the function signature and return value the same."
+  starter: |
+    def pretty_print_rows(rows):
+        lines = []
+        for name, qty, price in rows:
+            padded_name = name.ljust(10)
+            padded_qty = str(qty).rjust(8)
+            price_str = str(round(price, 2))
+            # pad price_str to always show 2 decimals
+            if "." in price_str:
+                whole, frac = price_str.split(".")
+                if len(frac) == 1:
+                    frac = frac + "0"
+                price_str = whole + "." + frac
+            else:
+                price_str = price_str + ".00"
+            lines.append(padded_name + padded_qty + " " + price_str)
+        return "\n".join(lines)
+  tests: |
+    def test_single_row():
+        out = pretty_print_rows([("apple", 3, 1.5)])
+        assert out == "apple            " + "   3" + " 1.50"
+        # exactly: "apple     " (10) + "       3" (8) + " 1.50"
+    def test_multi_row():
+        rows = [("apple", 3, 1.5), ("banana", 12, 0.3)]
+        out = pretty_print_rows(rows)
+        lines = out.split("\n")
+        assert len(lines) == 2
+        assert lines[0] == "apple     " + "       3" + " 1.50"
+        assert lines[1] == "banana    " + "      12" + " 0.30"
+    def test_empty_input():
+        assert pretty_print_rows([]) == ""
+  explanation: "The point is that f-string format specs already know how to pad, align, and format floats, so the manual string-surgery is 10 lines of accidental reimplementation. A clean rewrite is `f\"{name:<10}{qty:>8} {price:.2f}\"` per row, joined with `\\n`. Even shorter as a genexp: `return \"\\n\".join(f\"{n:<10}{q:>8} {p:.2f}\" for n, q, p in rows)`. Learning the format mini-language once saves you from rewriting it badly every time."
+  section: "4-fstring-mini-language"
+  sectionTitle: "f-string format mini-language"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `parse_date` to use `re.compile` with named groups and `re.VERBOSE`, instead of the current unreadable one-liner with numbered groups. The function should still return a dict `{\"year\": ..., \"month\": ..., \"day\": ...}` (strings, not ints) or `None` if the input doesn't match. Keep behavior identical."
+  starter: |
+    import re
+    def parse_date(s):
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", s)
+        if m is None:
+            return None
+        return {"year": m.group(1), "month": m.group(2), "day": m.group(3)}
+  tests: |
+    def test_valid_date():
+        assert parse_date("2026-04-21") == {"year": "2026", "month": "04", "day": "21"}
+    def test_trailing_text_ok():
+        # re.match anchors at start, so trailing text is allowed
+        assert parse_date("2026-04-21 extra") == {"year": "2026", "month": "04", "day": "21"}
+    def test_invalid_returns_none():
+        assert parse_date("not a date") is None
+    def test_wrong_format_returns_none():
+        assert parse_date("21/04/2026") is None
+  explanation: "A Pythonic version compiles the pattern at module load (so the compiled regex is reused) and uses `re.VERBOSE` + named groups so the pattern reads like a spec instead of a puzzle:\n\n```python\n_DATE_RE = re.compile(r\"\"\"\n    (?P<year>\\d{4})\n    -\n    (?P<month>\\d{2})\n    -\n    (?P<day>\\d{2})\n\"\"\", re.VERBOSE)\n\ndef parse_date(s):\n    m = _DATE_RE.match(s)\n    return m.groupdict() if m else None\n```\n\nBenefits: the pattern is self-documenting, inserting a new group doesn't renumber anything, `groupdict()` replaces the manual dict construction, and the compile-once pays for itself in hot paths."
+  section: "5-regex"
+  sectionTitle: "Regular expressions"
+
+- id: q25
+  type: short-answer
+  question: "You're building a username registration system and you want to prevent a user from registering `\"café\"` if another user has already registered `\"cafe\\u0301\"` (same glyphs, different code points). What exactly do you need to do on the input before comparing to existing usernames, and why is this not a problem your database alone will solve?"
+  reference: "You need to normalize the input string with `unicodedata.normalize(\"NFC\", s)` (and usually also `casefold()` for case-insensitive uniqueness) before storing or querying, and apply the same transformation to both sides of every lookup. Without normalization, `\"café\"` (one code point for `é`, U+00E9) and `\"cafe\\u0301\"` (`e` plus combining acute U+0301) are different byte sequences — they render identically and a human would say they're the same name, but `==` says they aren't. A database index is a byte comparison: it will happily store both and neither row will show up when you query the other. Normalization has to happen in application code, at input time, before the value touches the database. The same logic applies to any user-facing identifier (email local-parts, filenames, search queries): normalize at the edge, store the normalized form, compare normalized forms."
+  explanation: "A strong answer covers three things: (1) normalize with `unicodedata.normalize(\"NFC\", s)` (not just `lower` or `strip`); (2) typically combine with `casefold` for caseless uniqueness; (3) the database is doing byte comparison, so it has no way to know two different encodings of the same letter should be collapsed — the application layer has to do it. A weaker answer that only says \"normalize the string\" is missing the *why* — the database's indifference is the punchline."
+  section: "7-unicodedata"
+  sectionTitle: "unicodedata and normalization"

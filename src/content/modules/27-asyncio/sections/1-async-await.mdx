@@ -1,0 +1,62 @@
+---
+kind: section
+title: "async/await mental model"
+order: 1
+moduleSlug: "27-asyncio"
+---
+
+The two keywords are `async def` and `await`. Almost everything else in `asyncio` is built out of these.
+
+`async def` defines a **coroutine function**. It looks like a normal function except for the keyword:
+
+```python
+async def fetch(url: str) -> str:
+    # pretend this talks to the network
+    return f"body of {url}"
+```
+
+Calling it does **not** run the body. It returns a **coroutine object** — lazy, suspended, holding the arguments:
+
+```python
+>>> fetch("https://example.com")
+<coroutine object fetch at 0x...>
+>>> # RuntimeWarning: coroutine 'fetch' was never awaited
+```
+
+This trips people up coming from threads or callbacks: in threading, calling `threading.Thread(target=fetch).start()` kicks off work. In `asyncio`, `fetch(...)` on its own does nothing. A coroutine only runs when something *drives* it — either `asyncio.run(...)`, an active event loop with a task wrapping it, or an `await` from another coroutine.
+
+`await` is how you consume a coroutine (or any awaitable). It suspends the **current** coroutine until the awaited thing produces a value, and while suspended it hands control back to the event loop. The loop goes off and runs other ready tasks. When the awaited thing is ready, the loop resumes the suspended coroutine right where it left off.
+
+```python
+async def main():
+    body = await fetch("https://example.com")
+    print(body)
+
+asyncio.run(main())
+```
+
+Mentally, `await X` means: *pause me, put me on the waiting list, and wake me up when X has a result*. Between pause and resume, the loop is free to run literally anything else.
+
+> **Note:** An `await` point is also the *only* place control switches between coroutines in single-threaded asyncio. There are no pre-emptive context switches. If your coroutine goes a long time between `await`s — say, a thousand-iteration loop of pure arithmetic — the loop cannot interrupt it, and every other task is frozen until you yield. This is what "cooperative scheduling" means, and it's both `asyncio`'s strength (no lock contention on shared state between yields) and its biggest footgun (a misplaced blocking call can starve the whole program).
+
+A coroutine can `await` on:
+
+- another coroutine — `await fetch(...)`
+- a `Task` — `await some_task`
+- a `Future` — `await some_future`
+- anything implementing `__await__` — the formal awaitable protocol
+
+Most of the time you're awaiting coroutines and tasks; futures are lower-level plumbing.
+
+One final subtlety. The *return value* of `await coro` is whatever the coroutine returns. `await` does not replace `return` — it unwraps what a coroutine produces:
+
+```python
+async def add(a: int, b: int) -> int:
+    return a + b
+
+async def main():
+    result = await add(2, 3)  # result is 5 (an int), not a coroutine
+    print(result)
+```
+
+So `async def` is "this function produces a coroutine," and `await` is "pause here and give me the value that coroutine ultimately returns." The type of the coroutine function is `Callable[..., Coroutine[Any, Any, R]]`; the type of `await` on it is `R`.

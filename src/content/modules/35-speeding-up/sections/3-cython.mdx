@@ -1,0 +1,48 @@
+---
+kind: section
+title: "Cython"
+order: 3
+moduleSlug: "35-speeding-up"
+---
+
+Cython is older, more mature, and more work. Instead of a runtime JIT, you write `.pyx` source files, a build step compiles them to C, a C compiler turns that into a shared library, and Python imports the result as an extension module. The payoff is that the compiled code can be as fast as hand-written C, the tool has been in production use since 2007, and it's the implementation technology behind much of the scientific Python ecosystem (parts of NumPy, large chunks of pandas, scikit-learn, SciPy, lxml).
+
+A minimal Cython function — `fast.pyx`:
+
+```python
+def sum_of_squares(double[:] xs):
+    cdef double total = 0.0
+    cdef Py_ssize_t i
+    cdef Py_ssize_t n = xs.shape[0]
+    for i in range(n):
+        total += xs[i] * xs[i]
+    return total
+```
+
+Three things are different from Python:
+
+- **Type declarations.** `cdef double total = 0.0` says "this variable is a C `double`, not a Python `float` object." That single annotation is what lets Cython skip the per-iteration boxing and unboxing. `Py_ssize_t` is the platform's native indexing integer.
+- **Typed memoryviews.** `double[:] xs` is a typed memoryview — Cython's term for a view into the raw bytes of a NumPy array (or other buffer-protocol object) at a specific dtype. Inside the function, `xs[i]` compiles to a bare C array access, not a Python `__getitem__` call.
+- **Build step.** You don't `import fast.pyx`. You build it first, typically via a `pyproject.toml` + `cython` + a C compiler, producing `fast.cpython-312-x86_64-linux-gnu.so` which Python can then import as `fast`. In `setup.py` terms:
+
+```python
+from setuptools import setup
+from Cython.Build import cythonize
+
+setup(ext_modules=cythonize("fast.pyx"))
+```
+
+This build step is what distinguishes Cython from numba. It's also what makes Cython *distributable*: you can ship a wheel with a precompiled `.so` inside, and users install it like any other package. They don't need a Cython toolchain themselves.
+
+Cython also gives you control numba can't: you can drop down to raw C (`cdef extern from "some_header.h"`), write `cdef` functions that have no Python calling overhead at all, and annotate entire functions so that calling one Cython function from another skips the Python interpreter entirely. `cython -a fast.pyx` produces an HTML report where yellow lines mark places your code is still taking the Python path — a concrete guide for what to type-annotate next.
+
+When to pick Cython over numba:
+
+- **You're distributing a library.** Cython wheels don't require your users to have numba (a heavy dependency with specific LLVM versions). Most scientific-Python packages standardize on Cython for this reason.
+- **You have many interacting hot functions.** Once the whole module is `cdef`-annotated, Cython-to-Cython calls are C calls. Numba can't match this for a tree of small functions calling each other.
+- **You need fine-grained control over memory layout, SIMD hints, or calls to existing C libraries.** Cython has had twenty years to polish the `cdef extern` story.
+- **You need predictable behavior.** No JIT warmup, no type specialization surprises, no "the compilation failed on a user's machine because their NumPy version is too old."
+
+When *not* to: if your hot path is one function and you don't want a build pipeline, use numba. If your program spends little enough time in that function that C-speed won't help, use neither.
+
+> **Note:** Cython has two syntaxes: traditional `.pyx` with `cdef`, and "pure Python mode" that uses decorators and type annotations so the file is still valid Python. Pure Python mode is easier for newcomers and lets you run the code unmodified under CPython during development, but the traditional syntax still dominates older codebases. The semantics are the same once compiled.

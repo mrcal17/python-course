@@ -1,0 +1,97 @@
+---
+kind: section
+title: "Iterable vs iterator"
+order: 2
+moduleSlug: "10-iterators-generators"
+---
+
+This distinction trips up most Python programmers at least once. An **iterable** is something you can *start* iterating — it knows how to produce an iterator. An **iterator** is something already mid-iteration — it remembers its position and can be asked for the next value.
+
+The two are related but not the same, and the standard library draws the line carefully:
+
+```python
+>>> xs = [10, 20, 30]
+>>> xs
+[10, 20, 30]
+>>> iter(xs)
+<list_iterator object at 0x7f...>
+```
+
+A list is iterable; `iter(list)` returns a separate `list_iterator` object. The list does not itself have a "current position" — it is a container. The iterator does.
+
+You can see the difference with `next`:
+
+```python
+>>> xs = [10, 20, 30]
+>>> next(xs)
+TypeError: 'list' object is not an iterator
+>>> it = iter(xs)
+>>> next(it)
+10
+>>> next(it)
+20
+```
+
+Lists answer `__iter__` but not `__next__`. List iterators answer both.
+
+**Why the separation matters: iterators are one-shot.** Once an iterator yields all its values, it's exhausted and will raise `StopIteration` forever. You cannot rewind it. If you want to iterate twice, you must ask the iterable for a *fresh* iterator:
+
+```python
+>>> xs = [1, 2, 3]
+>>> for x in xs: pass      # iter(xs) called -> iterator A, exhausted
+>>> for x in xs: pass      # iter(xs) called again -> iterator B, fresh
+>>> # Works: two separate iterators walked two separate times.
+```
+
+Contrast with holding onto the iterator directly:
+
+```python
+>>> it = iter([1, 2, 3])
+>>> list(it)
+[1, 2, 3]
+>>> list(it)   # iterator is now exhausted
+[]
+```
+
+That silent emptiness is a common source of bugs in data pipelines.
+
+**Iterators are also iterable.** An iterator's `__iter__` method is required to return `self`:
+
+```python
+>>> it = iter([1, 2, 3])
+>>> iter(it) is it
+True
+```
+
+That's what makes `for x in it:` work on iterators too — the `for` loop calls `iter(it)`, gets the same object back, and happily pulls values.
+
+This gives you the rule:
+
+- **Iterable:** has `__iter__`, which returns a *new* iterator each call. Usually re-iterable.
+- **Iterator:** has `__iter__` (returning `self`) *and* `__next__`. One-shot.
+
+Designing your own class? Keep them separate. The container holds the data; a fresh iterator object holds the position. If you try to make one class be both — the way `CountUpTo` did in the previous section — iterating twice at the same time breaks, because both loops would share the same `_i` field.
+
+```python
+class Countdown:                        # the iterable
+    def __init__(self, start: int) -> None:
+        self.start = start
+
+    def __iter__(self):
+        return _CountdownIterator(self.start)
+
+class _CountdownIterator:               # the iterator
+    def __init__(self, n: int) -> None:
+        self._n = n
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if self._n <= 0:
+            raise StopIteration
+        self._n -= 1
+        return self._n + 1
+```
+
+Yes, this is verbose. In the next section we'll see that generators collapse both classes into a single function — which is why nobody writes iterators this way in practice. But the distinction is real and worth naming, because the standard library's behavior (one-shot vs. re-iterable) only makes sense if you see two different roles.

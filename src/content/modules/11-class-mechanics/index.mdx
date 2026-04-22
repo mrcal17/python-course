@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Class Mechanics"
+order: 11
+---
+
+Python classes look deceptively simple — `class Foo:` with some `def`s inside, `instance = Foo(...)`, done. But once you've written a few of them you start tripping over things that feel like magic. Why is `self` a parameter instead of an implicit keyword? Why does `__init__` not return the object when every other function does? What is `cls` actually? Why do my two `Config()` instances share the same `defaults` list? And what on earth is `_ClassName__x` doing in my subclass's namespace?
+
+None of this is magic. It's all the same small set of machinery — a class body that executes like a normal Python scope, an instance-creation lifecycle split between `__new__` and `__init__`, attribute lookup that walks a well-defined path (instance `__dict__`, then class `__dict__`, then MRO), and a handful of descriptor objects (`classmethod`, `staticmethod`, `property`) that intercept that lookup. Once you can see the lifecycle and the lookup rules explicitly, the quirks become predictable and the error messages start meaning something.
+
+This module is a tour through that machinery. We start with what a `class` statement actually *does* — it runs its body as code, in a fresh namespace, and hands the resulting namespace to `type` to build a class object. That one sentence explains why class-level attributes are shared across instances, why a bare `for x in range(3):` inside a class body leaks `x` as a class attribute, and why class bodies can contain any Python statement, not just `def` and assignment.
+
+From there we cover the instance side: what `self` is and how bound methods work (with a peek at descriptors, which Module 12 expands on), the `__new__`/`__init__` split and when you'd ever touch `__new__`, the three flavors of method (`classmethod`, `staticmethod`, plain), and the memory/speed tradeoff of `__slots__`. We finish with the attribute-name conventions — single-underscore (convention only), double-underscore name mangling (*not* privacy, despite what it looks like) — and the class-vs-instance attribute gotcha that bites every Python programmer exactly once.
+
+The capstone is a `Singleton` base class: exactly one instance per subclass, implemented via `__new__`, with `__slots__` and a `reset_instance()` classmethod for tests. It's a small class, but writing it correctly forces you to use almost everything in the module at once.
+
+Use the table of contents below to work through each section.

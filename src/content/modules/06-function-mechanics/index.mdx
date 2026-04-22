@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Function Mechanics"
+order: 6
+---
+
+Most languages have functions. Python has *unusually flexible* functions. You can pack a variable number of positional arguments with `*args`, a variable number of keyword arguments with `**kwargs`, force certain arguments to be passed by keyword only, force others to be positional only, give defaults that are evaluated once at definition time, attach type annotations that show up in the object itself, and then — at runtime — introspect the whole signature to find out what a function will accept. The calling convention is a data structure, not a fixed slot layout, and it's exposed.
+
+The payoff of getting fluent with all of this is twofold. First, you write cleaner APIs. A function that takes five positional arguments of the same type is hostile to the reader; a function that takes two positional and three keyword-only arguments, with sensible defaults, is a pleasure. Python gives you the vocabulary to spell that distinction in the signature itself, and a reader can see what you meant without checking the docstring. Second, you stop getting bitten by the classic traps — the most famous being `def f(x=[]):`, whose shared default list catches every Python programmer at least once — and you start exploiting the things that *are* safe and useful, like the `None`-sentinel idiom or a deliberately-cached default.
+
+There is also a second, larger payoff: Python functions are **first-class objects**. They have attributes (`__name__`, `__doc__`, `__annotations__`, `__qualname__`, `__module__`), they can be passed around, stored in dicts, closed over, returned from other functions. That makes a pile of patterns natural in Python that require ceremony in other languages: plugin registries, dispatch tables, decorators, partial application, higher-order utilities. `functools.partial` becomes a real tool rather than a curiosity; `inspect.signature` becomes the way you build validators and plugin systems that adapt to whatever function the user hands you.
+
+This module works through each piece. We'll cover `*args` and `**kwargs` on both the packing and unpacking side; the `*` and `/` separators that create keyword-only and positional-only parameters, and when each is the right call; the mutable-default trap and the idioms that replace it; what it actually means for a function to be an object; `functools.partial` and why it often beats a lambda; and `inspect.signature` as your runtime window into all of the above. By the end, you should be able to design a function signature that communicates intent to the reader, sidesteps the common traps, and — when the situation calls for it — introspect or transform another function at runtime.
+
+Use the table of contents below to work through each section.

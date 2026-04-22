@@ -1,0 +1,76 @@
+---
+kind: section
+title: "@contextlib.contextmanager"
+order: 3
+moduleSlug: "16-context-managers"
+---
+
+Writing `__enter__` and `__exit__` by hand is fine, but for most small cases it's more code than the logic deserves. `contextlib.contextmanager` is a decorator that turns a generator function into a context manager. The generator runs up to a single `yield`; that `yield` is the split point between "enter" and "exit."
+
+```python
+from contextlib import contextmanager
+
+@contextmanager
+def timer():
+    import time
+    t0 = time.perf_counter()
+    yield
+    elapsed = time.perf_counter() - t0
+    print(f"elapsed: {elapsed:.3f}s")
+```
+
+```python
+>>> with timer():
+...     sum(range(10_000_000))
+...
+elapsed: 0.132s
+```
+
+The mental model is worth spelling out. When Python enters the `with` block, the generator runs until the `yield`. Whatever the `yield` expression produces becomes the value bound to `as name`. The generator is paused there. When Python leaves the `with` block, it resumes the generator — which runs the code after the `yield` and returns. The "setup" is the code before `yield`; the "teardown" is the code after. Linear. Readable. Obvious.
+
+If you want the `as name` to have a value, `yield` it:
+
+```python
+@contextmanager
+def open_upper(path):
+    f = open(path)
+    yield (line.upper() for line in f)   # this is what `as x` binds to
+    f.close()
+```
+
+So far so good — but this `open_upper` is broken in one important way: if the body of the `with` block raises, the code after `yield` never runs, and the file is leaked. **A generator-based context manager that doesn't wrap its `yield` in `try` / `finally` will skip its own teardown on exception.**
+
+Here's the correct pattern:
+
+```python
+@contextmanager
+def open_upper(path):
+    f = open(path)
+    try:
+        yield (line.upper() for line in f)
+    finally:
+        f.close()
+```
+
+Now the file closes on every exit. The rule to keep in mind: **if there is a teardown that must happen, wrap the `yield` in `try` / `finally`.** This is exactly the pattern `with` is supposed to save you from — except that inside a generator-based context manager, you're *implementing* the context manager, so you have to write the `try` / `finally` one more time. (The class-based form from section 2 does not need the `try` / `finally` because the machinery guarantees `__exit__` is called; the generator form routes exceptions back in via `throw`, and if you don't catch them at the `yield`, the teardown code never runs.)
+
+You can also react to exceptions in the block — the exception is *re-raised at the `yield`*, so `try` / `except` works the way you'd expect:
+
+```python
+@contextmanager
+def transaction(conn):
+    conn.begin()
+    try:
+        yield conn
+    except Exception:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
+```
+
+Setup begins the transaction. If the body raises, the exception surfaces at `yield`, the `except` catches it, we roll back, and `raise` re-propagates. If the body completes cleanly, the `else` runs and we commit. This reads like straight-line Python even though it's doing real exception-flow control.
+
+One subtlety worth calling out: **a generator-based context manager is single-use.** Each call to the decorated function returns a fresh context manager, so `with transaction(conn):` works every time — but if you assign `cm = transaction(conn)` and try to use `cm` in two `with` blocks, the second use will raise. To make a reusable one, write a class, or use `contextlib.contextmanager` but produce fresh generators each time. We'll revisit reentrant and reusable context managers in section 6.
+
+> **Note:** the decorated function still *looks* like a function — you can pass arguments, you can have a docstring, it's introspectable. `@contextmanager` + a generator is almost always the right choice when the context manager is a helper written for a specific local need. The class form pays off when the manager has state outside the `with`, is reusable/reentrant, or has a name that callers will want to refer to as a type (e.g. test fixtures).

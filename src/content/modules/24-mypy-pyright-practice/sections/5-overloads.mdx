@@ -1,0 +1,93 @@
+---
+kind: section
+title: "Overloads"
+order: 5
+moduleSlug: "24-mypy-pyright-practice"
+---
+
+Some functions have return types that depend on their argument types. A function that returns an `int` when called with an `int` and a `str` when called with a `str` isn't well described by a single signature — `def f(x: int | str) -> int | str` loses the relationship between input and output, forcing every caller to narrow the result. `@typing.overload` lets you declare the relationship explicitly.
+
+### The shape
+
+```python
+from typing import overload
+
+@overload
+def f(x: int) -> int: ...
+@overload
+def f(x: str) -> str: ...
+def f(x: int | str) -> int | str:
+    # the real implementation — this is what runs
+    return x
+```
+
+Three things happen here:
+
+1. The `@overload`-decorated stubs have **no bodies** — just `...`. They exist purely for the type checker.
+2. The final `def` (without `@overload`) is the **real implementation**. Its signature has to accept every overload's input type, so the parameter type is the union and the return type is the union. The body has one definition, not multiple.
+3. At the call site, the checker picks the first overload whose signature matches and uses its return type. `f(3)` narrows to `int`; `f("x")` narrows to `str`.
+
+At runtime, only the implementation function exists — the `@overload`-decorated names get replaced one after another because they're all bound to the same name `f`. Importing `f` gets you the last definition, which is why the real implementation has to go last.
+
+### Why you'd reach for this
+
+The clearest win is when callers would otherwise have to narrow the return type themselves. Consider a `first` function:
+
+```python
+# Without overload — caller pays:
+def first(xs: list[T], default: T | None = None) -> T | None: ...
+
+# Every caller has to handle None even when they pass a default:
+value = first([1, 2, 3], default=0)
+if value is None:                      # unreachable, but checker insists
+    ...
+```
+
+With overloads, you can say "if a default is given, the result is never None":
+
+```python
+@overload
+def first(xs: list[T]) -> T | None: ...
+@overload
+def first(xs: list[T], default: T) -> T: ...
+def first(xs, default=None):
+    return xs[0] if xs else default
+```
+
+Now `first([1, 2, 3], default=0)` is typed `int`, not `int | None`, and callers don't have to narrow. That's the value: callers get more precise types without doing any work.
+
+### Common standard-library examples
+
+If you look at `typeshed`, overloads are everywhere:
+
+- `str.replace(old, new)` has an overload for when a `count` is given vs. not.
+- `dict.get(key)` returns `V | None`; `dict.get(key, default)` returns `V | D` where `D` is the default's type.
+- `open()` has a tall stack of overloads covering text mode vs. binary mode, which return `TextIOWrapper` vs. `BufferedReader` respectively — entirely different types driven by a flag.
+
+Reading a stub file of an established library is a good way to internalize the pattern; look at `typeshed` on GitHub for `builtins.pyi`.
+
+### Order matters
+
+The checker picks the *first* overload that matches, so put the more specific ones first:
+
+```python
+@overload
+def parse(x: str) -> dict: ...         # string — always a dict
+@overload
+def parse(x: bytes) -> dict: ...       # bytes — always a dict
+@overload
+def parse(x: object) -> object: ...    # fallback
+```
+
+If the `object` overload came first, the checker would always pick it and the specific ones would be dead. Most of the time this is intuitive; the footgun is when two overloads overlap in unexpected ways (for example, `bool` is a subclass of `int`, so an `int` overload matches booleans unless the `bool` overload comes first).
+
+> **The implementation's signature is invisible to callers.** The type checker uses *only* the overloads when checking a call. So the implementation signature can be wider than any individual overload (and often has to be, to accept all the input variants) — but callers will never see the wider version. That's a feature: you can have a permissive implementation and a precise public API.
+
+<details>
+<summary>Click to expand: runtime behavior of `@overload` decorator</summary>
+
+At runtime, `typing.overload` is essentially a no-op decorator. It records the function on the first call (for introspection tools like `get_overloads`), but doesn't affect dispatch — calling an `@overload`-decorated stub with a body of `...` returns `None` because that's what `...` evaluates to. Which is why the stubs must have empty bodies and the real implementation goes last: the last assignment to the name `f` wins, and that's the function that actually runs.
+
+Since Python 3.11, `typing.get_overloads(f)` returns the list of stub functions, which libraries like `pydantic` and documentation generators use for introspection. Before 3.11 this required a third-party library. Day-to-day, you don't need `get_overloads` — the type checker reads the source directly.
+
+</details>

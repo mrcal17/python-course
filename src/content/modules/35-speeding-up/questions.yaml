@@ -1,0 +1,511 @@
+- id: q01
+  type: mcq
+  question: "Your profiler shows that 98% of wall clock time is spent inside `requests.get()` waiting on a remote API. Which speedup technique is most likely to help?"
+  choices:
+    - "Add `@numba.njit` to the function that calls `requests.get`."
+    - "Rewrite the function in Cython with typed memoryviews."
+    - "Run the program under PyPy."
+    - "None of these — the time is spent in network I/O, so issue requests concurrently (threads / asyncio) or batch them. A language bridge speeds up CPU-bound Python code, not I/O waits."
+  answer: 3
+  explanation: "numba, Cython, and PyPy all attack per-element CPython interpreter overhead or native-code speed. When the bottleneck is waiting on the network, the CPU is idle — faster Python code does not help. The fix is concurrency (so multiple requests overlap in time) or fewer requests (batching / caching)."
+  section: "1-choose-language-bridge"
+  sectionTitle: "When Python isn't enough"
+
+- id: q02
+  type: mcq
+  question: "What is the practical difference between `@numba.jit` and `@numba.njit`?"
+  choices:
+    - "`@njit` is a deprecated alias for `@jit` — they do the same thing."
+    - "`@njit` is equivalent to `@jit(nopython=True)`: it refuses to fall back to object mode and raises a clear error at compile time if the function uses unsupported features, whereas `@jit` can silently fall back to a slower path."
+    - "`@njit` compiles with no Python at all; `@jit` compiles with Python included."
+    - "`@jit` is for functions, `@njit` is for methods."
+  answer: 1
+  explanation: "`@njit` is shorthand for `@jit(nopython=True)` and is what you want in almost every real case. The reason is the failure mode: if a feature isn't supported in nopython mode, `@njit` fails loudly at compile time so you can rewrite, while plain `@jit` may silently produce object-mode code that's slower than plain Python. Always start with `@njit`."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q03
+  type: mcq
+  question: "You benchmark a `@njit`-decorated function by calling it once and timing that call. The result is *slower* than the plain-Python version. What is the most likely explanation?"
+  choices:
+    - "numba is not actually faster for that workload."
+    - "The first call includes JIT compilation time, which can dwarf the actual execution for short-running functions. Warm up the JIT with a throwaway call and time the second call to get the steady-state speed."
+    - "`@njit` falls back to pure Python when the function is called only once."
+    - "numba only speeds up code in Jupyter notebooks."
+  answer: 1
+  explanation: "numba's first call triggers type specialization and LLVM compilation — often hundreds of milliseconds to a couple of seconds. For a function whose actual execution takes 5 ms, timing a single call dominates the measurement with compile time. Always warm up (call once, discard) before timing, or use `@njit(cache=True)` to persist compiled code between processes."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q04
+  type: mcq
+  question: "Which of these functions is the *worst* candidate for speeding up with `@numba.njit`?"
+  choices:
+    - "A function that iterates a million-element NumPy array and computes a running sum of squares with data dependencies across iterations."
+    - "A 2D stencil update on a grid of `float64` values."
+    - "A function that opens a CSV with `csv.reader`, parses rows into dicts with string keys, and looks up values in `dict[str, list[dict]]`."
+    - "A numerical integration that evaluates a polynomial in a tight Python loop."
+  answer: 2
+  explanation: "numba's sweet spot is numeric code: scalars, NumPy arrays, tight arithmetic loops. The CSV + dict-of-lists-of-dicts example is heavy on Python objects (strings, dicts, arbitrary structure) — none of which `@njit` supports. A/B/D are all shapes numba compiles cleanly; C forces object mode or fails."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q05
+  type: mcq
+  question: "You're shipping a Python library to PyPI with one performance-critical function. Users should be able to `pip install` and get the fast version without installing a compiler. Which tool fits best?"
+  choices:
+    - "numba — tell users to add a decorator at import time."
+    - "PyPy — require users to install PyPy first."
+    - "Cython — precompile the hot function, distribute prebuilt wheels per platform."
+    - "`ctypes` — ship a hand-written `.so` and load it at import."
+  answer: 2
+  explanation: "Cython is designed for exactly this workflow. Precompiled wheels are platform-specific binaries users install transparently. numba is a heavy runtime dependency that not every user wants (LLVM, specific NumPy versions). PyPy is a runtime swap, not a library choice. `ctypes` + hand-written `.so` has all of Cython's build costs with none of its ergonomics."
+  section: "3-cython"
+  sectionTitle: "Cython"
+
+- id: q06
+  type: mcq
+  question: "In a Cython `.pyx` file, what does the declaration `cdef double total = 0.0` do that plain `total = 0.0` does not?"
+  choices:
+    - "Nothing — `cdef` is just a comment in Cython."
+    - "It declares `total` as a C `double` instead of a Python `float` object, so arithmetic involving `total` compiles to native C operations with no per-iteration boxing into Python objects."
+    - "It makes `total` a constant."
+    - "It allocates `total` on the heap instead of the stack."
+  answer: 1
+  explanation: "The whole point of Cython's `cdef` is to pull variables out of the Python object model and into C types. A loop that accumulates into a plain `total` allocates a new Python float on every `+=`; a loop that accumulates into a `cdef double total` is a bare C add. That single annotation is often where most of Cython's speedup comes from."
+  section: "3-cython"
+  sectionTitle: "Cython"
+
+- id: q07
+  type: mcq
+  question: "A web service is written in pure Python with many request handlers and almost no NumPy. It runs under CPython, serving about 500 requests/sec. You want to try to double throughput. Which option should you try *first*?"
+  choices:
+    - "Add `@numba.njit` to the request handler."
+    - "Rewrite the handlers in Cython."
+    - "Run the service under PyPy and measure."
+    - "Rewrite the whole thing in Rust."
+  answer: 2
+  explanation: "PyPy is the lowest-cost experiment. Install PyPy, run the existing code unchanged, measure. A pure-Python request handler with no NumPy is exactly PyPy's strength: long-running process, object-heavy Python, no C-extension hot path. The worst case is you learn it didn't help in a day. numba and Cython require per-function work for a spread-out bottleneck; Rust is a months-long rewrite."
+  section: "4-pypy"
+  sectionTitle: "PyPy"
+
+- id: q08
+  type: mcq
+  question: "Your program spends 90% of its time inside NumPy calls on very large arrays. You try running it under PyPy. What is the most likely outcome?"
+  choices:
+    - "2x speedup — PyPy JITs the NumPy calls."
+    - "Same speed — PyPy and CPython run NumPy at identical speed."
+    - "Slower — PyPy runs C extensions through a compatibility layer (`cpyext`) that is measurably slower per call than CPython's native C-API. For NumPy-heavy workloads this often makes PyPy net-negative."
+    - "It doesn't run — PyPy cannot import NumPy."
+  answer: 2
+  explanation: "PyPy emulates the CPython C API via `cpyext`, and that emulation has real overhead. A program dominated by C-extension calls (NumPy, pandas, lxml) may be slower on PyPy than on CPython, because PyPy's tracing JIT speeds up *Python* code and gets little chance to help when the work is already in C. PyPy's pitch is long-running pure-Python code, not C-extension-heavy code."
+  section: "4-pypy"
+  sectionTitle: "PyPy"
+
+- id: q09
+  type: mcq
+  question: "Which statement about `ctypes` is correct?"
+  choices:
+    - "`ctypes` is a third-party package that requires `pip install ctypes`."
+    - "`ctypes` compiles Python functions to C at runtime."
+    - "`ctypes` is in the standard library and lets you call functions exported by an existing shared library; you declare each function's `argtypes` and `restype` so it can marshal values across the Python/C boundary."
+    - "`ctypes` is deprecated in Python 3.12 in favor of `cffi`."
+  answer: 2
+  explanation: "`ctypes` ships with CPython, no install required. It's for calling code that already exists in a shared library, not for compiling Python. You describe the C function's signature (`argtypes`, `restype`), `ctypes` marshals arguments in and results out. `cffi` is a friendlier third-party alternative with a similar goal; neither replaces the other."
+  section: "5-c-extensions"
+  sectionTitle: "Writing C extensions (briefly)"
+
+- id: q10
+  type: mcq
+  question: "Which item belongs in the decision flow *before* reaching for numba or Cython?"
+  choices:
+    - "Rewrite the loop as vectorized NumPy operations if possible; profile to confirm pure-Python compute is the bottleneck."
+    - "Add more cores."
+    - "Upgrade Python to the latest version."
+    - "Rewrite the program in C."
+  answer: 0
+  explanation: "The sequence is: profile, vectorize where possible, fix algorithmic problems and pick correct data structures, cache where applicable — *then* consider a language bridge. Skipping to numba/Cython often optimizes code that didn't need it or masks a bad algorithm that should have been fixed first. The cheap fixes are cheap for a reason; do them first."
+  section: "6-choose-tool"
+  sectionTitle: "Choosing a tool"
+
+- id: q11
+  type: predict-output
+  code: |
+    import time
+
+    def slow_sum_of_squares(xs):
+        total = 0.0
+        for x in xs:
+            total += x * x
+        return total
+
+    xs = list(range(10))
+    print(slow_sum_of_squares(xs))
+    print(sum(x * x for x in xs))
+  accepted:
+    - "285.0\n285"
+    - "285.0\n285\n"
+  explanation: "The first call returns 0.0 + 0*0 + 1*1 + ... + 9*9 = 285, but as a float because `total` starts at 0.0. The generator-expression version stays in `int` arithmetic and prints 285. The function itself is pure Python — numba could speed it up 50x+ without changing the result, but the answer is the same in pure Python, numba, or Cython."
+  section: "1-choose-language-bridge"
+  sectionTitle: "When Python isn't enough"
+
+- id: q12
+  type: predict-output
+  code: |
+    def jacobi_step_1d(a):
+        # out[i] = (a[i-1] + a[i+1]) / 2 for interior points; endpoints fixed
+        n = len(a)
+        out = a[:]
+        for i in range(1, n - 1):
+            out[i] = (a[i - 1] + a[i + 1]) / 2
+        return out
+
+    a = [0.0, 0.0, 0.0, 0.0, 4.0]
+    b = jacobi_step_1d(a)
+    c = jacobi_step_1d(b)
+    print(b)
+    print(c)
+  accepted:
+    - "[0.0, 0.0, 0.0, 2.0, 4.0]\n[0.0, 0.0, 1.0, 2.0, 4.0]"
+    - "[0.0, 0.0, 0.0, 2.0, 4.0]\n[0.0, 0.0, 1.0, 2.0, 4.0]\n"
+  explanation: "One step averages neighbors. With `a = [0, 0, 0, 0, 4]`, the only interior index with a nonzero neighbor is `i=3`, where `(0 + 4) / 2 = 2`. The next step sees `[0, 0, 0, 2, 4]`; now `i=2` gets `(0 + 2)/2 = 1` and `i=3` gets `(0 + 4)/2 = 2`. This is a stencil — each step depends on the previous — which is why NumPy vectorizes single-step just fine but not the full iteration, and why numba is a natural fit for the outer loop."
+  section: "1-choose-language-bridge"
+  sectionTitle: "When Python isn't enough"
+
+- id: q13
+  type: predict-output
+  code: |
+    def sum_of_squares(xs):
+        total = 0.0
+        for x in xs:
+            total += x * x
+        return total
+
+    # Pretend this is @numba.njit — the output is identical to plain Python.
+    result = sum_of_squares([1, 2, 3, 4])
+    print(result)
+    print(type(result).__name__)
+  accepted:
+    - "30.0\nfloat"
+    - "30.0\nfloat\n"
+  explanation: "1 + 4 + 9 + 16 = 30, and `total` started as `0.0` so the result is a float. The key point for this module: a `@numba.njit` decorator over this function would not change the result, only the execution speed. Correctness is a property of the Python source; speed is a property of how it's executed."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q14
+  type: predict-output
+  code: |
+    def compile_and_run(fn, xs):
+        # Pretend `fn` is a numba-jitted function: the first call pays a
+        # compile cost; we simulate that by just tracking call counts.
+        if not hasattr(compile_and_run, "_compiled"):
+            compile_and_run._compiled = set()
+        if fn.__name__ not in compile_and_run._compiled:
+            compile_and_run._compiled.add(fn.__name__)
+            return ("compiled+ran", fn(xs))
+        return ("ran", fn(xs))
+
+    def square_sum(xs):
+        return sum(x * x for x in xs)
+
+    print(compile_and_run(square_sum, [1, 2, 3]))
+    print(compile_and_run(square_sum, [1, 2, 3]))
+  accepted:
+    - "('compiled+ran', 14)\n('ran', 14)"
+    - "('compiled+ran', 14)\n('ran', 14)\n"
+  explanation: "The first call registers `square_sum` in the `_compiled` set and returns the `('compiled+ran', ...)` tuple; subsequent calls skip the compile branch. This mirrors numba's real behavior: the first call of a jitted function pays the compile cost, every subsequent call with the same argument types runs the cached compiled code. The benchmark lesson: time the second call."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q15
+  type: predict-output
+  code: |
+    # Imagine this function is written in Cython with `cdef double total`.
+    # Behaviorally it's still the same Python function.
+    def cython_like_sum(xs):
+        total = 0.0
+        for x in xs:
+            total += x
+        return total
+
+    print(cython_like_sum([0.1, 0.2, 0.3]))
+    print(cython_like_sum([1, 2, 3]))
+  accepted:
+    - "0.6000000000000001\n6.0"
+    - "0.6000000000000001\n6.0\n"
+  explanation: "`0.1 + 0.2 + 0.3` in IEEE-754 binary floating-point is not exactly `0.6`, it's `0.6000000000000001` — a classic float-precision artifact you'd see equally in Python, Cython, numba, or hand-written C. The second call promotes everything through the float `total` and prints `6.0`. Compilation does not change floating-point semantics; it changes how fast they run."
+  section: "3-cython"
+  sectionTitle: "Cython"
+
+- id: q16
+  type: predict-output
+  code: |
+    def count_supported_ops(features):
+        supported = {"int_add", "float_mul", "np_array_index", "py_int_loop", "py_float_loop"}
+        unsupported = {"str_concat", "dict_lookup", "custom_object", "json_parse", "regex_match"}
+        ok = sum(1 for f in features if f in supported)
+        bad = sum(1 for f in features if f in unsupported)
+        return ok, bad
+
+    features = ["py_int_loop", "np_array_index", "dict_lookup", "str_concat", "float_mul"]
+    print(count_supported_ops(features))
+  accepted:
+    - "(3, 2)"
+    - "(3, 2)\n"
+  explanation: "Three of the listed features (`py_int_loop`, `np_array_index`, `float_mul`) are in the supported set; two (`dict_lookup`, `str_concat`) are in the unsupported set. The function returns `(3, 2)`. This mirrors a real numba/Cython workflow: audit your function for unsupported operations before trying to compile it."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q17
+  type: predict-output
+  code: |
+    def pick_tool(profile_share_numpy, profile_share_pure_python_loops, program_lifetime_hours):
+        if profile_share_numpy > 0.8:
+            return "neither"
+        if profile_share_pure_python_loops > 0.5 and program_lifetime_hours < 0.1:
+            return "numba"
+        if profile_share_pure_python_loops > 0.3 and program_lifetime_hours > 1.0:
+            return "pypy"
+        return "numba"
+
+    print(pick_tool(0.9, 0.05, 10))
+    print(pick_tool(0.1, 0.7, 0.01))
+    print(pick_tool(0.1, 0.4, 5))
+  accepted:
+    - "neither\nnumba\npypy"
+    - "neither\nnumba\npypy\n"
+  explanation: "First case: 90% of time is inside NumPy, so neither numba nor PyPy helps — the fix is algorithmic. Second case: pure-Python loops dominate and the program runs briefly, so numba (per-function, no warmup amortization needed if used correctly) is the right pick. Third case: pure-Python work spread across a long-running program — PyPy's specialty."
+  section: "6-choose-tool"
+  sectionTitle: "Choosing a tool"
+
+- id: q18
+  type: predict-output
+  code: |
+    import time
+
+    def warm_up(fn, args, warmups=1):
+        for _ in range(warmups):
+            fn(*args)  # discard result
+        start = time.perf_counter()
+        result = fn(*args)
+        elapsed = time.perf_counter() - start
+        return result, elapsed > 0
+
+    def noop(x):
+        return x + 1
+
+    print(warm_up(noop, (41,)))
+  accepted:
+    - "(42, True)"
+    - "(42, True)\n"
+  explanation: "`warm_up` calls `noop(41)` once (the discarded warmup), then times a second call which returns `42`. `elapsed` is measured by `perf_counter` and is always nonzero on a real system, so `elapsed > 0` is `True`. This is the standard benchmarking pattern for JIT'd code: discard the first call (which includes compile time), time subsequent calls."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q19
+  type: fix-bug
+  prompt: "`fast_dot` is supposed to compute the dot product of two sequences, and the author left a benchmark that times *only the first call* — which for a JIT'd function would include compile time and give misleading results. Fix the benchmark to warm up with a discarded call, then time a second call. The dot product itself is correct; do not change it."
+  starter: |
+    import time
+
+    def fast_dot(xs, ys):
+        total = 0.0
+        for i in range(len(xs)):
+            total += xs[i] * ys[i]
+        return total
+
+    def bench(xs, ys):
+        start = time.perf_counter()
+        result = fast_dot(xs, ys)
+        elapsed = time.perf_counter() - start
+        return result, elapsed
+  tests: |
+    def test_dot_correct():
+        r, _ = bench([1.0, 2.0, 3.0], [4.0, 5.0, 6.0])
+        assert r == 32.0
+    def test_bench_returns_nonneg_elapsed():
+        _, e = bench([1.0], [2.0])
+        assert e >= 0
+    def test_bench_warmup_happened():
+        # After bench runs, there must be evidence of a warmup call:
+        # count the total calls bench makes into fast_dot when used once.
+        calls = {"n": 0}
+        original = fast_dot
+        def counting(xs, ys):
+            calls["n"] += 1
+            return original(xs, ys)
+        import builtins
+        # Re-bind via module-level rebinding. Users commonly fix this by adding
+        # a warmup call before the timed call — we expect at least 2 calls.
+        g = globals()
+        g["fast_dot"] = counting
+        try:
+            bench([1.0], [2.0])
+        finally:
+            g["fast_dot"] = original
+        assert calls["n"] >= 2, "bench should warm up before timing"
+  explanation: "The fix is to add a throwaway call to `fast_dot(xs, ys)` before starting the timer, so the returned `elapsed` reflects steady-state execution, not first-call overhead. Example: ```def bench(xs, ys):\n    fast_dot(xs, ys)  # warmup; discard result\n    start = time.perf_counter()\n    result = fast_dot(xs, ys)\n    elapsed = time.perf_counter() - start\n    return result, elapsed``` For pure Python this only costs a few microseconds, but for a `@numba.njit` function it can be the difference between a reported 5 ms and a reported 500 ms."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q20
+  type: fix-bug
+  prompt: "`hot_loop` is called many times with lists of numbers, and each call re-computes `sum(banned)` inside the inner loop. The profiler shows 80% of the time is in that `sum` call. Fix the performance bug without reaching for numba — the cheap fix is enough. The output must not change."
+  starter: |
+    def hot_loop(xs, banned):
+        results = []
+        for x in xs:
+            # Flag items whose value exceeds the total of all banned items.
+            if x > sum(banned):
+                results.append(x)
+        return results
+  tests: |
+    def test_basic():
+        assert hot_loop([1, 5, 10, 15], [1, 2, 3]) == [10, 15]
+    def test_empty_banned():
+        assert hot_loop([1, 2, 3], []) == [1, 2, 3]
+    def test_no_qualifying():
+        assert hot_loop([1, 2, 3], [10, 10, 10]) == []
+    def test_all_qualifying():
+        assert hot_loop([100, 200], [1]) == [100, 200]
+  explanation: "This is the cheap fix the module keeps insisting on. The bug is *algorithmic*, not language-level: `sum(banned)` is invariant across the loop iterations, so hoist it out. ```def hot_loop(xs, banned):\n    threshold = sum(banned)\n    return [x for x in xs if x > threshold]``` No numba needed. If you'd run to `@njit` first you'd have compiled a function whose real problem is a quadratic amount of redundant work — a fast-enough wrong answer about where the time goes."
+  section: "1-choose-language-bridge"
+  sectionTitle: "When Python isn't enough"
+
+- id: q21
+  type: fix-bug
+  prompt: "`jit_wrapper` is meant to simulate numba's JIT: the first call with a given argument *type* pays a compile cost (represented here by `_compile_count`), subsequent calls with the same type use the cache. The bug is that the cache keys on the *value* rather than the type, so every distinct input re-'compiles.' Fix the key so calls with same-type arguments reuse the cached compilation."
+  starter: |
+    _compile_count = {"n": 0}
+    _cache = {}
+
+    def jit_wrapper(fn):
+        def wrapped(x):
+            key = x  # BUG: should be a type, not a value
+            if key not in _cache:
+                _compile_count["n"] += 1
+                _cache[key] = fn
+            return _cache[key](x)
+        return wrapped
+
+    @jit_wrapper
+    def square(x):
+        return x * x
+  tests: |
+    def test_compiles_once_per_type_ints():
+        _compile_count["n"] = 0
+        _cache.clear()
+        square(2)
+        square(3)
+        square(4)
+        assert _compile_count["n"] == 1
+    def test_recompiles_for_new_type_float():
+        _compile_count["n"] = 0
+        _cache.clear()
+        square(2)
+        square(2.5)
+        assert _compile_count["n"] == 2
+    def test_result_still_correct():
+        _compile_count["n"] = 0
+        _cache.clear()
+        assert square(3) == 9
+        assert square(4.0) == 16.0
+  explanation: "Keying on the value means every distinct argument triggers a 'recompile' — `square(2)`, `square(3)`, `square(4)` would count as three compilations, matching no real JIT behavior. The fix is one line: `key = type(x)`. Now same-type calls hit the cache (one compile for all ints), and a new type (float after int) triggers exactly one additional compile. This is a good mental model for how numba's specialization cache actually works."
+  section: "2-numba"
+  sectionTitle: "numba"
+
+- id: q22
+  type: fix-bug
+  prompt: "`pick_bridge` is supposed to recommend the right speedup tool given a profile summary. It has two bugs: it recommends numba even when NumPy already dominates, and it recommends PyPy for short-running programs where JIT warmup would eat the benefit. Fix both."
+  starter: |
+    def pick_bridge(numpy_share, pure_python_share, lifetime_hours):
+        if pure_python_share > 0.5:
+            # BUG 1: doesn't check that NumPy isn't already dominating
+            # BUG 2: no check on lifetime for pypy recommendation
+            if lifetime_hours > 0:
+                return "pypy"
+            return "numba"
+        return "numba"
+  tests: |
+    def test_numpy_dominant_returns_neither():
+        # 90% of time already in NumPy: no language bridge helps, fix algorithm instead
+        assert pick_bridge(0.9, 0.05, 10.0) == "neither"
+    def test_short_pypython_picks_numba():
+        # Short-running, pure-python dominant: pypy warmup wastes time, use numba
+        assert pick_bridge(0.1, 0.7, 0.01) == "numba"
+    def test_long_pypython_picks_pypy():
+        # Long-running, pure-python dominant: pypy is the pick
+        assert pick_bridge(0.1, 0.6, 5.0) == "pypy"
+    def test_nothing_dominates_returns_numba():
+        # No dominant pure-python but also no numpy — default to numba as the
+        # cheapest per-function experiment
+        assert pick_bridge(0.2, 0.3, 0.1) == "numba"
+  explanation: "Two fixes. First, if NumPy already dominates, no bridge helps — return `'neither'` so the caller goes looking for an algorithmic fix. Second, PyPy needs runtime to amortize its JIT warmup; gate it on `lifetime_hours` above a threshold (the tests use 1 hour as the boundary). A correct body: ```if numpy_share > 0.8:\n    return 'neither'\nif pure_python_share > 0.5 and lifetime_hours >= 1.0:\n    return 'pypy'\nreturn 'numba'```. The key insight is that each tool has a *precondition*; applying a tool outside its precondition can be slower than doing nothing."
+  section: "6-choose-tool"
+  sectionTitle: "Choosing a tool"
+
+- id: q23
+  type: short-answer
+  question: "Why does PyPy often make NumPy-heavy programs *slower* rather than faster, even though PyPy's JIT is supposed to speed up Python code?"
+  reference: "PyPy runs CPython C extensions through a compatibility layer called `cpyext`, which emulates CPython's C API so that extensions written against it can still load and run. That emulation is measurably slower per call than CPython's direct C API. A program that spends most of its wall clock inside NumPy (or pandas, lxml, etc.) is therefore mostly running *through* `cpyext`, paying overhead on every boundary crossing between PyPy's runtime and the extension. PyPy's JIT has little Python code left to accelerate, so the speedup is negligible while the per-call cost is real — the net effect is often slower than CPython. PyPy wins where it has pure Python code to JIT, not where the work is already in C."
+  explanation: "Key points: (1) PyPy is a different runtime and its JIT accelerates *Python* code, not C-extension code; (2) C extensions run via `cpyext`, an emulation layer with real per-call overhead; (3) NumPy-heavy workloads spend most of their time inside extension calls, where PyPy has nothing to speed up and pays overhead to boot. An answer that only says 'PyPy's NumPy is slow' without mentioning the mechanism (cpyext) or the reason (JIT applies to Python code) is partial."
+  section: "4-pypy"
+  sectionTitle: "PyPy"
+
+- id: q24
+  type: short-answer
+  question: "Your profiler says 70% of wall clock is inside `requests.get` and 20% inside `json.loads` on the response. A colleague suggests using numba to speed up the JSON parsing loop. Explain why that's the wrong first move, and what you would try instead."
+  reference: "numba accelerates pure-Python numeric code. `requests.get` is I/O — the CPU isn't doing anything during most of those 70%, it's waiting on the network — and `json.loads` is already a C extension (`_json`), which numba can't touch. Even if numba *could* somehow speed up the JSON parser, you'd be optimizing the smaller of the two costs; halving the 20% slice gets you 10% total, while the 70% I/O remains untouched. The right first moves target the right cost: (1) issue multiple requests concurrently (asyncio or a thread pool) so I/O waits overlap and wall clock drops roughly proportionally to concurrency; (2) reduce the number of requests (batch endpoints, cache responses); (3) if JSON parsing is still a bottleneck after I/O is handled, swap `json` for `orjson` or `ujson` — both are drop-in C implementations several times faster than stdlib `json`, chosen by library swap not by JIT."
+  explanation: "Key points: (1) I/O waits are not CPU time, so no CPU speedup helps them; (2) `json.loads` is already native C, not pure Python, so numba has nothing to compile; (3) optimizing the 20% slice gives at most a 20% total improvement even if it went to zero, which is Amdahl's law in action; (4) the right fixes are concurrency (for I/O) and library swap (for JSON). Bonus points for mentioning Amdahl's law or explicitly reasoning about fraction of total time."
+  section: "1-choose-language-bridge"
+  sectionTitle: "When Python isn't enough"
+
+- id: q25
+  type: refactor
+  prompt: "`analyze` has three distinct problems for a profiler to find, and all of them are cheap-fix-before-language-bridge issues. Without any JIT or compiled extension, refactor `analyze` to (1) hoist the invariant `set(banned)` construction out of the loop, (2) replace the O(n) `in lst` membership test with an O(1) set lookup, and (3) compute `stats(nums)` once per call to `analyze`, not once per element. Behavior must be preserved."
+  starter: |
+    def stats(nums):
+        # Expensive: iterates nums to compute mean.
+        return sum(nums) / len(nums) if nums else 0.0
+
+    def analyze(records, banned, nums):
+        results = []
+        for r in records:
+            # (1) set(banned) rebuilt every iteration
+            # (2) list membership test is O(n)
+            # (3) stats(nums) recomputed every iteration
+            if r["name"] not in list(banned) and r["value"] > stats(nums):
+                results.append(r["name"])
+        results.sort()
+        return results
+  tests: |
+    def test_basic_filtering():
+        records = [
+            {"name": "a", "value": 10},
+            {"name": "b", "value": 2},
+            {"name": "c", "value": 5},
+        ]
+        banned = ["b"]
+        nums = [1, 2, 3, 4]  # mean 2.5
+        assert analyze(records, banned, nums) == ["a", "c"]
+    def test_everyone_banned():
+        records = [{"name": "x", "value": 100}]
+        banned = ["x"]
+        nums = [1]
+        assert analyze(records, banned, nums) == []
+    def test_empty_records():
+        assert analyze([], ["a"], [1, 2]) == []
+    def test_empty_banned_empty_nums():
+        records = [{"name": "a", "value": 1}, {"name": "b", "value": 0}]
+        # mean of empty nums is 0.0 by the stats stub
+        assert analyze(records, [], []) == ["a"]
+    def test_sorted_output():
+        records = [
+            {"name": "c", "value": 10},
+            {"name": "a", "value": 10},
+            {"name": "b", "value": 10},
+        ]
+        assert analyze(records, [], [1]) == ["a", "b", "c"]
+  explanation: "The Pythonic refactor hoists the invariants and picks the right data structure — no language bridge needed: ```def analyze(records, banned, nums):\n    banned_set = set(banned)\n    threshold = stats(nums)\n    return sorted(\n        r['name'] for r in records\n        if r['name'] not in banned_set and r['value'] > threshold\n    )``` Three lines that address three separate profiling hot spots. For a `records` list of length N and `banned` of length M, the original is O(N·M + N) just in the filter clause; the refactor is O(N + M). This is exactly the kind of fix that makes a subsequent numba pass pointless — the code is already fast enough."
+  section: "6-choose-tool"
+  sectionTitle: "Choosing a tool"

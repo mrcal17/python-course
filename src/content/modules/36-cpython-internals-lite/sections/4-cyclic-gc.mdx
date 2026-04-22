@@ -1,0 +1,70 @@
+---
+kind: section
+title: "The cyclic garbage collector"
+order: 4
+moduleSlug: "36-cpython-internals-lite"
+---
+
+Reference counting cleans up everything that is not part of a cycle. For the cycles, CPython runs a separate, secondary collector — the `gc` module — that periodically walks the heap looking for unreachable cyclic garbage and frees it. You can see it, pause it, and control how aggressive it is.
+
+```python
+>>> import gc
+>>> gc.get_threshold()
+(700, 10, 10)
+>>> gc.get_count()
+(412, 5, 1)
+>>> gc.collect()
+0
+```
+
+### How it works (at a sketch level)
+
+The cyclic GC is **generational**. When an object is allocated, it goes into generation 0. If it survives a generation-0 collection, it gets promoted to generation 1. Survive a gen-1 collection, get promoted to gen 2. The intuition, borrowed from Java/Lisp/etc.: most objects die young, so it pays to scan the young objects often and the old objects rarely.
+
+The thresholds `(700, 10, 10)` mean "run gen 0 after 700 net allocations; run gen 1 after 10 gen-0 collections; run gen 2 after 10 gen-1 collections." The numbers can be tuned with `gc.set_threshold()` if you have a workload where the defaults cost you noticeable time, but the defaults are fine for almost everyone.
+
+When a generation is collected, the GC walks the tracked objects and uses a classic **cycle-detection algorithm**: for each candidate object, tentatively decrement refcounts for all references that come from other tracked objects, and then see what's left. If any reference count is still positive after subtracting in-cycle references, the object is reachable from outside the cycle and must be kept. Anything whose count drops to zero is in a cycle of garbage, and gets freed.
+
+The details are tedious; the point is that CPython absolutely does collect cycles, and has since Python 2.0.
+
+### Why circular references used to leak (and don't now)
+
+Pre-Python-2.0, there was no cyclic GC. This code leaked:
+
+```python
+class Node:
+    def __init__(self, value):
+        self.value = value
+        self.next = None
+
+a = Node(1)
+b = Node(2)
+a.next = b
+b.next = a
+del a, b    # both nodes still referenced by each other -> leak
+```
+
+Today this works correctly — the cyclic GC notices the cycle on its next pass and reclaims both nodes. You can verify by triggering a collection explicitly after a `del`:
+
+```python
+>>> gc.collect()
+2       # two objects reclaimed
+```
+
+That said, cycles are not free. They live longer than non-cyclic garbage (because they wait for the next collection rather than being freed on the spot), and the collection itself is not free either — it has to walk references. In tight inner loops that create lots of small cyclic structures, you can sometimes see noticeable GC time in a profile.
+
+### When you might touch `gc` directly
+
+Most code never imports `gc`. The cases where you might:
+
+- **`gc.collect()` at a specific time.** Right before a memory measurement, or at the end of a long-running worker before it returns, if you want to know what's still live versus what's cyclic garbage waiting to be collected.
+- **`gc.disable()` during a latency-sensitive section.** Some trading/gaming loops disable the GC for a hot section and re-enable it afterward, accepting temporary memory growth in exchange for no unexpected GC pauses. This is an advanced move; it is also the kind of thing you should measure before reaching for.
+- **`gc.get_referrers(obj)` / `gc.get_referents(obj)`** for debugging a leak — finding who still points at an object you thought was dead.
+
+> **Note:** CPython 3.12 moved GC to be per-interpreter and made several tuning improvements. If you're on an older Python and you're seeing GC pressure, upgrading is often the cheapest fix.
+
+### Which objects are tracked?
+
+The GC does not track every object — only objects that *could* participate in a cycle. Immutable atomic types (ints, floats, strings, frozensets-of-immutables) cannot form cycles, so they are not tracked; they are cleaned up purely by refcount. Mutable containers (lists, dicts, sets, instances) *can* form cycles, so they are tracked. You can check with `gc.is_tracked(obj)`.
+
+This is why the garbage collector is cheaper than you'd expect: in most programs, most objects are simple values that never touch the GC at all.

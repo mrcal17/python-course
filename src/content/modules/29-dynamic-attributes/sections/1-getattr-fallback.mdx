@@ -1,0 +1,65 @@
+---
+kind: section
+title: "__getattr__ as fallback"
+order: 1
+moduleSlug: "29-dynamic-attributes"
+---
+
+`__getattr__` is the **fallback** hook. Python only calls it when the normal lookup has already failed — when an attribute is not found on the instance, not found on the class, not found on any base class, and no descriptor has claimed it. At that point, instead of giving up and raising `AttributeError`, Python asks the class one last question: "do you know how to produce this attribute?"
+
+```python
+class Router:
+    def __init__(self):
+        self._data = {"name": "Ada", "email": "ada@example.com"}
+
+    def __getattr__(self, name: str):
+        if name in self._data:
+            return self._data[name]
+        raise AttributeError(name)
+```
+
+```python
+>>> r = Router()
+>>> r.name
+'Ada'
+>>> r.email
+'ada@example.com'
+>>> r.missing
+Traceback (most recent call last):
+  ...
+AttributeError: missing
+```
+
+Two things are load-bearing here.
+
+**One:** `__getattr__` is only called on miss. Assign `r.name = "Grace"` and future `r.name` accesses will find it in `r.__dict__` and never call `__getattr__` at all. That composability is precisely what makes `__getattr__` the right hook for a "router" or "fallback" pattern — your dynamic lookup kicks in for names you haven't explicitly set, and ordinary attributes keep behaving ordinarily.
+
+**Two:** you must raise `AttributeError` (not `KeyError`, not `ValueError`, not return `None`) for unknown names. This is not just a stylistic preference; it's a protocol requirement. Built-ins like `hasattr(obj, "x")` are defined as *try to access `obj.x`; return `True` if it works, `False` if it raises `AttributeError`*. If your `__getattr__` raises `KeyError` instead, `hasattr` propagates it and crashes the caller:
+
+```python
+def __getattr__(self, name):
+    return self._data[name]  # BAD: raises KeyError on miss
+```
+
+```python
+>>> hasattr(r, "missing")
+Traceback (most recent call last):
+  ...
+KeyError: 'missing'   # should have been False
+```
+
+So always translate the internal lookup's failure into an `AttributeError`:
+
+```python
+def __getattr__(self, name):
+    try:
+        return self._data[name]
+    except KeyError:
+        raise AttributeError(name) from None
+```
+
+The `from None` suppresses the chained "during handling of the above" traceback, which is what you want — the `KeyError` is an internal detail, not something the caller needs to see.
+
+> **Note:** There's a subtle recursion trap. `__getattr__` fires when an attribute is missing — including attributes `__getattr__` itself tries to read. If your `__getattr__` starts with `if name in self._data`, and `self._data` doesn't exist yet (e.g. during construction), Python calls `__getattr__("_data")`, which tries `self._data`, which calls `__getattr__("_data")`, which... you get the picture. `RecursionError`. Guard against it by checking the name explicitly (`if name.startswith("_"): raise AttributeError(name)` near the top) or by ensuring `__init__` creates the internal attribute before anything can fail.
+
+The "router" pattern — `__getattr__` delegating to an internal dict, list, or proxy object — is the single most common use of the hook. Config wrappers, JSON-to-object adapters, the `types.SimpleNamespace`-on-steroids pattern: they all look like this. You keep the real data in a dict, and `__getattr__` makes it look like an attribute surface.

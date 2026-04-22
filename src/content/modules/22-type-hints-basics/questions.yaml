@@ -1,0 +1,420 @@
+- id: q01
+  type: mcq
+  question: "What does Python's interpreter do with type hints at runtime?"
+  choices:
+    - "It checks them on every function call and raises `TypeError` on a mismatch."
+    - "It stores them on `__annotations__` but otherwise ignores them; enforcement is done by an external static checker (e.g. `mypy`, `pyright`)."
+    - "It uses them to JIT-compile faster code paths."
+    - "It converts them to runtime assertions in debug mode."
+  answer: 1
+  explanation: "Annotations are metadata. The interpreter records them on `__annotations__` (so tools and libraries like `pydantic` can read them reflectively), but does not check values against them. Static checkers like `mypy` read your source and report type inconsistencies as a separate step. This is why `def add(x: int) -> int: return x; add(\"a\")` runs without error — the annotation is a hint, not a runtime contract."
+  section: "1-why-hints"
+  sectionTitle: "Why type hints"
+
+- id: q02
+  type: mcq
+  question: "Which of the following is the modern (3.9+) way to annotate a list of ints?"
+  choices:
+    - "`typing.List[int]`"
+    - "`list[int]`"
+    - "`list<int>`"
+    - "`List(int)`"
+  answer: 1
+  explanation: "Since Python 3.9 (PEP 585), the built-in `list`, `dict`, `tuple`, `set`, and `frozenset` became subscriptable in annotations, so you write `list[int]` directly with no import. `typing.List[int]` is a deprecated alias that still works for backward compatibility. There is no `list<int>` syntax — Python uses square brackets."
+  section: "2-basic-types"
+  sectionTitle: "Basic types"
+
+- id: q03
+  type: mcq
+  question: "What is the difference between `tuple[int, str]` and `tuple[int, ...]`?"
+  choices:
+    - "They are identical; `...` is an alias for `str`."
+    - "`tuple[int, str]` is a fixed-shape tuple of exactly two elements (int then str); `tuple[int, ...]` is a variable-length tuple where every element is an int."
+    - "`tuple[int, str]` accepts any mix; `tuple[int, ...]` only accepts ints."
+    - "`tuple[int, ...]` means 'tuple of int followed by anything'."
+  answer: 1
+  explanation: "Fixed-shape tuples enumerate the type of each position: `tuple[int, str]` is exactly `(an_int, a_str)`. Variable-length tuples use the literal ellipsis: `tuple[int, ...]` is any length tuple of ints. The `...` is the actual ellipsis token, not a placeholder. Note that `tuple[int]` (no ellipsis) means a one-element tuple containing an int."
+  section: "2-basic-types"
+  sectionTitle: "Basic types"
+
+- id: q04
+  type: mcq
+  question: "What does `x: int | None` mean as a parameter annotation in Python 3.10+?"
+  choices:
+    - "The argument is optional in the sense that it has a default value of `None`."
+    - "`x` may be either an `int` or `None`; the caller still has to pass a value."
+    - "`x` is a bit mask of int and None."
+    - "It's a syntax error; you must write `Optional[int]`."
+  answer: 1
+  explanation: "`int | None` is PEP 604 union syntax: the value is either an `int` or `None`. It is exactly equivalent to the older `Optional[int]` from `typing`. It does not make the *parameter* optional — that's a separate concept (giving it a default value with `= None`). `def f(x: int | None = None)` is how you express 'optional parameter whose value type is int-or-None'."
+  section: "3-optional-union"
+  sectionTitle: "Optional and union"
+
+- id: q05
+  type: mcq
+  question: "What is the signature of a callable that takes a string and an int and returns a bool?"
+  choices:
+    - "`Callable[str, int, bool]`"
+    - "`Callable[[str, int], bool]`"
+    - "`Callable(str, int) -> bool`"
+    - "`Callable[str -> int -> bool]`"
+  answer: 1
+  explanation: "`Callable` takes two type arguments: the first is a *list* of parameter types, the second is the return type. So `Callable[[str, int], bool]` means 'a callable that takes a str and an int and returns a bool.' Use `Callable[..., bool]` when you don't want to specify the arguments; `Callable[[], bool]` when the callable takes no arguments."
+  section: "4-callable-any"
+  sectionTitle: "Callable and Any"
+
+- id: q06
+  type: mcq
+  question: "Why is `Any` considered an escape hatch that should be used sparingly?"
+  choices:
+    - "It is slow at runtime."
+    - "It is 'viral' — any operation on an `Any` value yields `Any`, disabling type checking for everything downstream."
+    - "It is not supported by modern Python."
+    - "It makes annotations incompatible with `mypy`."
+  answer: 1
+  explanation: "`Any` is special in that it's assignment-compatible in both directions — any value fits into `Any`, and `Any` fits into any type. Calling methods on an `Any`, indexing into it, passing it elsewhere — all yield `Any`. So an `Any` returned somewhere silently erases type safety across everything that touches it. Prefer `object` (which accepts anything but requires narrowing), a specific union, or a `TypedDict`/`Protocol` when you want precision."
+  section: "4-callable-any"
+  sectionTitle: "Callable and Any"
+
+- id: q07
+  type: mcq
+  question: "In Python 3.12 PEP 695 syntax, how do you declare a generic function that takes a list and returns its first element, preserving the element type?"
+  choices:
+    - "`def first(xs: list) -> Any: ...`"
+    - "`def first[T](xs: list[T]) -> T: ...`"
+    - "`def first<T>(xs: list<T>) -> T: ...`"
+    - "`def first(xs: list[T]) -> T: ...` (no declaration needed)"
+  answer: 1
+  explanation: "3.12's PEP 695 syntax puts type parameters in square brackets right after the function name: `def first[T](xs: list[T]) -> T`. No `TypeVar` import, no separate declaration — the scope of `T` is the function. The pre-3.12 equivalent is `T = TypeVar('T')` at module scope, then `def first(xs: list[T]) -> T`. Both work; the new syntax is cleaner and is the recommended style for 3.12+."
+  section: "5-generics"
+  sectionTitle: "Generics, briefly"
+
+- id: q08
+  type: mcq
+  question: "Which type does `TypedDict` describe?"
+  choices:
+    - "A custom dictionary subclass with an __init__ that validates at runtime."
+    - "A dict with a known set of string keys, each mapped to a specific value type — checked statically."
+    - "An immutable frozen dict."
+    - "A dict that automatically rejects unknown keys at runtime."
+  answer: 1
+  explanation: "A `TypedDict` is a static-typing annotation for dicts whose shape is known. At runtime, instances are just regular `dict` objects — no validation, no subclass relationship. The checker uses the `TypedDict` definition to verify keys exist, their value types match, and missing-required / unknown-key errors are caught. For runtime validation, reach for `pydantic` or `dataclasses`, not `TypedDict`."
+  section: "6-typeddict-literal"
+  sectionTitle: "TypedDict and Literal"
+
+- id: q09
+  type: mcq
+  question: "A parameter is annotated `mode: Literal[\"r\", \"w\", \"a\"]`. What does the type checker do if a caller passes `\"rb\"`?"
+  choices:
+    - "Accepts it — `Literal` only documents intent."
+    - "Flags it as an error — `\"rb\"` is not one of the allowed literal values."
+    - "Coerces it to `\"r\"` at runtime."
+    - "Raises `ValueError` at runtime."
+  answer: 1
+  explanation: "`Literal` restricts a value to a specific set of constants (strings, ints, bools, or None). A checker will flag any call site passing a value outside that set. Runtime is unchanged — Python does not enforce literals at call time — but the checker catches the mistake before the code runs. This is much stronger than annotating the parameter as `str`."
+  section: "6-typeddict-literal"
+  sectionTitle: "TypedDict and Literal"
+
+- id: q10
+  type: mcq
+  question: "What is the recommended way to silence a single specific error from a static checker on one line?"
+  choices:
+    - "Bare `# type: ignore` at the end of the line."
+    - "`# type: ignore[<error-code>]` at the end of the line."
+    - "Wrap the expression in `typing.cast(Any, ...)`."
+    - "Delete the offending annotation."
+  answer: 1
+  explanation: "The error-coded form `# type: ignore[call-arg]` silences only that specific error. A bare `# type: ignore` silences *every* error on that line — present and future — which is a broom that can hide real bugs introduced later. Use the coded form so the ignore is scoped; if a new, different error appears on that line, you'll still see it."
+  section: "7-running-checker"
+  sectionTitle: "Running a static checker"
+
+- id: q11
+  type: predict-output
+  code: |
+    def test_annotations_are_stored():
+        def greet(name: str, times: int = 1) -> None:
+            pass
+        ann = greet.__annotations__
+        assert ann["name"] is str
+        assert ann["times"] is int
+        # Note: the annotation `-> None` stores the literal `None`, not `type(None)`.
+        assert ann["return"] is None
+  accepted:
+    - ""
+  explanation: "Function annotations are accessible at runtime via `__annotations__`, a dict mapping parameter names (and `\"return\"`) to the annotation values. The annotations are the actual objects — `str`, `int`, and (for `-> None`) the literal `None` — not strings. The `None` return annotation is stored as the singleton `None`, not as `type(None)` (that normalization only happens through `typing.get_type_hints`). This is how libraries like `pydantic` and `dataclasses` introspect type hints."
+  section: "1-why-hints"
+  sectionTitle: "Why type hints"
+
+- id: q12
+  type: predict-output
+  code: |
+    def test_union_accepts_both_members():
+        def describe(x: int | str) -> str:
+            if isinstance(x, int):
+                return f"int:{x}"
+            return f"str:{x}"
+        assert describe(42) == "int:42"
+        assert describe("hi") == "str:hi"
+  accepted:
+    - ""
+  explanation: "`int | str` is a union: the parameter accepts either type. Inside the function, `isinstance(x, int)` narrows `x` to `int` in the `True` branch, so `x` is safely treated as an int in the f-string (though here we just interpolate it). The `else` branch narrows to `str`. Both calls succeed and produce the expected strings. Python runs this with or without the annotations — they're metadata — but a checker would verify the narrowing is correct."
+  section: "3-optional-union"
+  sectionTitle: "Optional and union"
+
+- id: q13
+  type: predict-output
+  code: |
+    def test_callable_is_runtime_callable():
+        from collections.abc import Callable
+        def apply(fn: Callable[[int, int], int], a: int, b: int) -> int:
+            return fn(a, b)
+        assert apply(lambda x, y: x + y, 3, 4) == 7
+        assert apply(lambda x, y: x * y, 3, 4) == 12
+  accepted:
+    - ""
+  explanation: "`Callable[[int, int], int]` describes the shape of the function argument — two ints in, an int out. At runtime this has no effect; `apply` just calls `fn(a, b)`. A lambda matches the shape (two positional args, returns a value), so both calls succeed. A checker would verify each lambda has the right signature before accepting it."
+  section: "4-callable-any"
+  sectionTitle: "Callable and Any"
+
+- id: q14
+  type: predict-output
+  code: |
+    def test_typeddict_is_a_plain_dict_at_runtime():
+        from typing import TypedDict
+        class User(TypedDict):
+            id: int
+            name: str
+        alice: User = {"id": 1, "name": "Alice"}
+        assert isinstance(alice, dict)
+        assert alice["id"] == 1
+        assert alice["name"] == "Alice"
+  accepted:
+    - ""
+  explanation: "A `TypedDict` is a *typing construct*, not a real subclass. At runtime `alice` is a plain `dict`, not an instance of a custom class. `isinstance(alice, dict)` is `True`; `isinstance(alice, User)` would actually raise because `User` is not a usable runtime class. The `TypedDict` exists for the checker to verify keys and value types at compile time — no runtime validation, no subclass relationship."
+  section: "6-typeddict-literal"
+  sectionTitle: "TypedDict and Literal"
+
+- id: q15
+  type: predict-output
+  code: |
+    def test_literal_does_not_enforce_at_runtime():
+        from typing import Literal
+        def pick(color: Literal["red", "green", "blue"]) -> str:
+            return f"picked {color}"
+        # A type checker would flag the second call; Python runs both.
+        assert pick("red") == "picked red"
+        assert pick("purple") == "picked purple"  # type: ignore[arg-type]
+  accepted:
+    - ""
+  explanation: "`Literal` is a *static* restriction. A type checker would flag `pick(\"purple\")` as not matching `Literal[\"red\", \"green\", \"blue\"]`. But Python itself does not enforce literals at runtime — the string is just a string, and the function happily interpolates it. The `# type: ignore[arg-type]` comment tells the checker to skip that specific error. This is why annotations alone are not a safety net; you must run a checker."
+  section: "6-typeddict-literal"
+  sectionTitle: "TypedDict and Literal"
+
+- id: q16
+  type: predict-output
+  code: |
+    def test_optional_parameter_requires_default():
+        # `x: int | None` is NOT the same as "optional parameter".
+        def f(x: int | None) -> str:
+            return "none" if x is None else f"int:{x}"
+
+        # Must pass something — even None.
+        assert f(None) == "none"
+        assert f(5) == "int:5"
+        try:
+            f()  # no default, so this fails
+            raised = False
+        except TypeError:
+            raised = True
+        assert raised
+  accepted:
+    - ""
+  explanation: "Even though `x` may be `None`, the parameter still has no default value, so calling `f()` with zero arguments raises `TypeError`. The `int | None` annotation describes what the value can be; the `= default` syntax is what makes the argument actually optional at the call site. To get optional-and-defaulting-to-None, write `def f(x: int | None = None)`."
+  section: "3-optional-union"
+  sectionTitle: "Optional and union"
+
+- id: q17
+  type: predict-output
+  code: |
+    def test_generic_preserves_element_type():
+        def first[T](xs: list[T]) -> T:
+            return xs[0]
+        assert first([1, 2, 3]) == 1
+        assert first(["a", "b"]) == "a"
+        # first([]) would raise IndexError at runtime; checker can't catch that.
+  accepted:
+    - ""
+  explanation: "The 3.12 `def first[T](xs: list[T]) -> T` syntax declares `T` as a type parameter scoped to the function. At each call site, the checker infers `T` from the argument and ties the return type to it. At runtime, the generic machinery is invisible — the function is just `xs[0]`. The checker cannot catch the empty-list case; for that, the return type would need to be `T | None` and the body would have to handle the empty case explicitly."
+  section: "5-generics"
+  sectionTitle: "Generics, briefly"
+
+- id: q18
+  type: predict-output
+  code: |
+    def test_any_disables_checks_but_doesnt_change_runtime():
+        from typing import Any
+        def identity(x: Any) -> Any:
+            return x
+        # Any in, Any out — at runtime it's just a plain function.
+        assert identity(1) == 1
+        assert identity("hello") == "hello"
+        assert identity([1, 2]) == [1, 2]
+        # .upper() on an int would fail at runtime, but a checker won't flag it
+        # because .upper() on an Any is also Any.
+        try:
+            identity(1).upper()
+            raised = False
+        except AttributeError:
+            raised = True
+        assert raised
+  accepted:
+    - ""
+  explanation: "`Any` tells the checker 'I don't know the type, don't complain.' So `identity(1).upper()` passes the checker without comment — `.upper()` on an `Any` is `Any`. At runtime, of course, `int.upper` doesn't exist and you get `AttributeError`. This is exactly the trap: `Any` is not 'safe because Python handles it,' it's 'unsafe because the checker can't help you anymore.'"
+  section: "4-callable-any"
+  sectionTitle: "Callable and Any"
+
+- id: q19
+  type: fix-bug
+  prompt: "`safe_upper` is supposed to uppercase a string, or return `\"\"` if given `None`. Running it through `mypy` reports an error on the `.upper()` call — the argument type is `str | None` and `.upper` does not exist on `None`. Fix the function so the tests pass and the checker is happy."
+  starter: |
+    def safe_upper(s: str | None) -> str:
+        return s.upper()
+  tests: |
+    def test_returns_upper_for_string():
+        assert safe_upper("hi") == "HI"
+    def test_returns_empty_for_none():
+        assert safe_upper(None) == ""
+    def test_handles_empty_string():
+        assert safe_upper("") == ""
+  explanation: "The annotation admits `None` as an input, so the body must handle both cases before calling string methods. A narrowing check fixes it: `if s is None: return ''` before `return s.upper()`. That branch narrows `s` to `str` in the else path, so `s.upper()` is valid. The alternative — change the annotation to `str` and not accept `None` — is usually the wrong fix, because callers are already passing `None` (that's why the annotation exists)."
+  section: "3-optional-union"
+  sectionTitle: "Optional and union"
+
+- id: q20
+  type: fix-bug
+  prompt: "The annotations in `record_score` are the old pre-PEP-604 style and use the deprecated capitalized typing aliases. Modernize it to 3.12 style: use `int | None` instead of `Optional[int]`, and `list[int]` instead of `List[int]`. The function body should not change. All tests must still pass."
+  starter: |
+    from typing import List, Optional
+
+    def record_score(scores: List[int], new_score: Optional[int]) -> List[int]:
+        if new_score is None:
+            return scores
+        return scores + [new_score]
+  tests: |
+    def test_appends_new_score():
+        assert record_score([1, 2], 3) == [1, 2, 3]
+    def test_none_returns_unchanged():
+        assert record_score([1, 2], None) == [1, 2]
+    def test_empty_list():
+        assert record_score([], 5) == [5]
+  explanation: "`List[int]` becomes `list[int]` (lowercase, no import) thanks to PEP 585 in 3.9+. `Optional[int]` becomes `int | None` thanks to PEP 604 in 3.10+. After the change, the `from typing import ...` line is no longer needed. The body is unchanged. Modernized: `def record_score(scores: list[int], new_score: int | None) -> list[int]:`."
+  section: "2-basic-types"
+  sectionTitle: "Basic types"
+
+- id: q21
+  type: fix-bug
+  prompt: "`get_user_name` returns a user dict's name. The `TypedDict` declares `name: str`, but the function is annotated to return `int` — a typo. The tests would still pass at runtime (Python doesn't check), but a type checker would flag the inconsistency. Fix the return annotation to match what the function actually returns."
+  starter: |
+    from typing import TypedDict
+
+    class User(TypedDict):
+        id: int
+        name: str
+
+    def get_user_name(u: User) -> int:
+        return u["name"]
+  tests: |
+    def test_returns_string_name():
+        u = {"id": 1, "name": "Alice"}
+        assert get_user_name(u) == "Alice"
+    def test_return_type_annotation_is_str():
+        from typing import get_type_hints
+        hints = get_type_hints(get_user_name)
+        assert hints["return"] is str
+  explanation: "Change the return annotation from `int` to `str` — `u[\"name\"]` is a `str` per the `TypedDict`. The test `test_return_type_annotation_is_str` confirms by reading `__annotations__` via `typing.get_type_hints`, which is a good habit when writing code that relies on annotations being accurate (decorators, validators, ORM mappers all do this). The mismatched annotation was harmless at runtime but corrupts documentation and confuses the checker and the reader."
+  section: "6-typeddict-literal"
+  sectionTitle: "TypedDict and Literal"
+
+- id: q22
+  type: fix-bug
+  prompt: "`apply_op` takes a binary operation as a callable. The `Callable` annotation is wrong — it says the callable takes *one* int and returns an int, but the body calls it with two arguments. Fix the `Callable` annotation so it matches how the function actually uses `op`."
+  starter: |
+    from collections.abc import Callable
+
+    def apply_op(op: Callable[[int], int], a: int, b: int) -> int:
+        return op(a, b)
+  tests: |
+    def test_addition():
+        assert apply_op(lambda x, y: x + y, 3, 4) == 7
+    def test_subtraction():
+        assert apply_op(lambda x, y: x - y, 10, 3) == 7
+    def test_multiplication():
+        assert apply_op(lambda x, y: x * y, 6, 7) == 42
+  explanation: "Change `Callable[[int], int]` to `Callable[[int, int], int]`: the first element is a *list* of parameter types in order. The body calls `op(a, b)` with two ints, so the signature needs two int parameters. At runtime the lambdas work regardless — Python doesn't enforce annotations — but a checker would flag the mismatch, and readers would misunderstand the expected shape."
+  section: "4-callable-any"
+  sectionTitle: "Callable and Any"
+
+- id: q23
+  type: refactor
+  prompt: "The function `count_words` has no type annotations at all. Add full annotations in modern 3.12 style. It takes a string (the text) and an optional list of strings (words to ignore; default `None` meaning ignore nothing), and returns a dict mapping each remaining word to its count. The `ignore` parameter should accept `None` or a list of strings. Use `list`, `dict`, `str`, `int`, and `| None` — no imports from `typing`."
+  starter: |
+    def count_words(text, ignore=None):
+        counts = {}
+        ignore_set = set(ignore) if ignore is not None else set()
+        for word in text.split():
+            if word in ignore_set:
+                continue
+            counts[word] = counts.get(word, 0) + 1
+        return counts
+  tests: |
+    def test_counts_basic():
+        assert count_words("a b a c") == {"a": 2, "b": 1, "c": 1}
+    def test_ignores_words():
+        assert count_words("a b a c", ignore=["b"]) == {"a": 2, "c": 1}
+    def test_empty_text():
+        assert count_words("") == {}
+    def test_ignore_none_is_default():
+        assert count_words("a a") == {"a": 2}
+    def test_annotations_are_set():
+        from typing import get_type_hints
+        h = get_type_hints(count_words)
+        assert h["text"] is str
+        assert h["return"] == dict[str, int]
+  explanation: "The signature becomes `def count_words(text: str, ignore: list[str] | None = None) -> dict[str, int]:`. No imports needed — `list`, `dict`, and `str` are built-ins, and `| None` is PEP 604 syntax (3.10+). The body is unchanged. The `test_annotations_are_set` test confirms correctness programmatically, which is a useful trick when you want to verify your annotations are actually what you think they are — a common self-check when the runtime doesn't enforce them."
+  section: "2-basic-types"
+  sectionTitle: "Basic types"
+
+- id: q24
+  type: refactor
+  prompt: "The function `find` takes a list and a predicate, and returns the first matching element or `None`. It's currently written with the old `TypeVar` style. Refactor it to 3.12 PEP 695 syntax: use the `def find[T](...)` form, remove the `TypeVar` import, and keep the behavior identical. The predicate should be a `Callable[[T], bool]` from `collections.abc`."
+  starter: |
+    from typing import TypeVar
+    from collections.abc import Callable
+
+    T = TypeVar("T")
+
+    def find(xs: list[T], pred: Callable[[T], bool]) -> T | None:
+        for x in xs:
+            if pred(x):
+                return x
+        return None
+  tests: |
+    def test_finds_first_match():
+        assert find([1, 2, 3, 4], lambda x: x > 2) == 3
+    def test_returns_none_when_no_match():
+        assert find([1, 2, 3], lambda x: x > 99) is None
+    def test_works_with_strings():
+        assert find(["a", "bb", "ccc"], lambda s: len(s) == 2) == "bb"
+    def test_empty_list_returns_none():
+        assert find([], lambda x: True) is None
+  explanation: "In 3.12, the signature becomes `def find[T](xs: list[T], pred: Callable[[T], bool]) -> T | None:`. The `from typing import TypeVar` line and the `T = TypeVar('T')` declaration both go away — the `[T]` on the function header declares the type parameter inline, scoped to this one function. The body is identical. This is the recommended modern style: shorter, no module-level clutter, and the scope of `T` is obvious."
+  section: "5-generics"
+  sectionTitle: "Generics, briefly"
+
+- id: q25
+  type: short-answer
+  question: "Python's type hints are said to be 'gradual.' What does that mean in practice, and why is it a good property for adoption?"
+  reference: "Gradual typing means annotations are optional and the checker treats unannotated code as having type `Any` — it does not demand full coverage. You can annotate one function, one module, or one subsystem without touching the rest of the codebase; the checker verifies what you've typed and quietly ignores what you haven't. This makes adoption incremental: you can add hints to the public API of a module and catch real bugs immediately, then grow coverage over weeks or months rather than stopping work for a rewrite. The alternative — mandatory typing — would mean you either type everything or type nothing, which is why languages with that property are hard to retrofit onto large dynamic codebases. Python gets most of the benefit of static typing without that cost: legacy code keeps working, new code is checked, and the checker's strictness can be dialed up as coverage grows (via flags like `--strict` or `--disallow-untyped-defs`)."
+  explanation: "Key points: (1) unannotated code is `Any`, not an error — partial coverage is supported; (2) you can type one function at a time; (3) this enables incremental adoption in a large existing codebase, which is the adoption pattern that actually works. Bonus points for mentioning that strictness is configurable and can be ratcheted up as coverage grows. A weak answer that just says 'you don't have to annotate everything' is missing the 'why' — the *reason* that matters is that it lets you adopt typing continuously instead of in a big-bang rewrite."
+  section: "1-why-hints"
+  sectionTitle: "Why type hints"

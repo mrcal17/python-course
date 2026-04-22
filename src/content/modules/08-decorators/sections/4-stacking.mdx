@@ -1,0 +1,88 @@
+---
+kind: section
+title: "Stacking decorators"
+order: 4
+moduleSlug: "08-decorators"
+---
+
+You can put more than one `@` on a function. They apply in a specific order, and once you know the order most stacking surprises evaporate.
+
+```python
+@a
+@b
+def f():
+    ...
+```
+
+This desugars to:
+
+```python
+def f():
+    ...
+f = a(b(f))
+```
+
+Read the stack *bottom-up*: the one closest to the `def` applies first, and the one at the top applies last. `b` wraps `f`, then `a` wraps the result. At call time, control flows *top-down* through the wrappers, because `a`'s wrapper is the outermost — it runs first, then calls inward.
+
+If you're a visual thinker: the decorators sit like layers of an onion. Bottom-most is closest to the function; outermost is farthest from it. A call has to pass through each layer, in order, before it reaches the core.
+
+A concrete example. Two printing decorators:
+
+```python
+import functools
+
+def announce(label):
+    def deco(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            print(f"enter {label}")
+            result = func(*args, **kwargs)
+            print(f"exit {label}")
+            return result
+        return wrapper
+    return deco
+
+@announce("outer")
+@announce("inner")
+def hello():
+    print("hello")
+```
+
+```python
+>>> hello()
+enter outer
+enter inner
+hello
+exit inner
+exit outer
+```
+
+The bottom-most decorator (`@announce("inner")`) is the innermost wrapper; the topmost is the outermost. A call flows outer -> inner -> function -> inner -> outer. This is the same pattern as nested `with` blocks, or Russian dolls.
+
+Usually, it doesn't matter which order you pick — `@log @cache` and `@cache @log` both work, they just mean different things. Whichever order you chose, the behavior follows from the desugaring: `@log @cache def f` means `f = log(cache(f))`, so `log` sees *every* call (cache hits and misses both), while `@cache @log def f` means `f = cache(log(f))`, so `log` only fires on cache misses. Neither is wrong; they answer different questions.
+
+But sometimes order is *load-bearing*. The classic case: `@classmethod` and `@staticmethod` are not regular decorators — they produce *descriptor* objects (special objects that implement `__get__`) rather than plain callables. Stacking anything below them, and wrapping the result, doesn't do what you'd expect:
+
+```python
+class Wrong:
+    @staticmethod
+    @classmethod            # wrong order
+    def make():
+        ...
+```
+
+`@classmethod` fires first and returns a classmethod descriptor. Then `@staticmethod` wraps that descriptor as if it were a regular function. The result is neither a usable classmethod nor a usable staticmethod — calling `Wrong.make()` raises `TypeError` because the classmethod descriptor was never bound. The intent ("a method that's both?") doesn't even make sense — a method is either a classmethod *or* a staticmethod, not both — but the mechanics explain why misstacking any two descriptor-producing decorators breaks things even more subtly.
+
+The rule of thumb: **put descriptor-producing decorators (`@property`, `@classmethod`, `@staticmethod`) at the top of the stack, outermost.** They have to be the last thing applied so the result is what Python's attribute machinery expects on a class body:
+
+```python
+class Right:
+    @classmethod                   # top: applied last, wraps everything below
+    @functools.lru_cache(maxsize=None)
+    def make(cls, x):
+        return cls(x * 2)
+```
+
+Here `@lru_cache` wraps the plain function first, and `@classmethod` then wraps the cached function. When Python looks up `Right.make`, it finds a classmethod descriptor, binds `cls`, and invokes the cached-plus-method callable.
+
+> **Debugging tip:** If a stacked-decorator setup isn't doing what you expect, mentally desugar it: `@a @b @c def f` is `f = a(b(c(f)))`. Write that out, then walk through a call following the nesting. Most "the decorator isn't running" bugs are really "the decorator is running but inside another wrapper I forgot about."

@@ -1,0 +1,110 @@
+---
+kind: section
+title: "@dataclass basics"
+order: 4
+moduleSlug: "12-dataclasses-namedtuples"
+---
+
+The `@dataclass` decorator, added in Python 3.7, is the general-purpose record type. Unlike `NamedTuple`, a dataclass is not a tuple — it's a plain class with attributes, no positional access, no tuple inheritance. What the decorator does is read the class-level annotations and generate boilerplate methods from them.
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Point:
+    x: float
+    y: float
+```
+
+That's it. The decorator inspects the class body at import time, sees two annotated fields, and writes:
+
+- `__init__(self, x, y)` that binds both arguments to instance attributes.
+- `__repr__` that produces `Point(x=..., y=...)`.
+- `__eq__` that compares field-by-field, restricted to the same class.
+
+```python
+>>> p = Point(1, 2)
+>>> p
+Point(x=1, y=2)
+>>> Point(1, 2) == Point(1, 2)
+True
+>>> Point(1, 2) == (1, 2)
+False
+```
+
+The equality is stricter than `namedtuple`'s: `Point(1, 2) == (1, 2)` is `False`, which is usually what you want for a named entity. And because it's not a tuple, you can't index into it (`p[0]` raises `TypeError`).
+
+Default values work just like function arguments — right-hand side of `=`:
+
+```python
+@dataclass
+class Config:
+    host: str = "localhost"
+    port: int = 8080
+    debug: bool = False
+```
+
+```python
+>>> Config()
+Config(host='localhost', port=8080, debug=False)
+>>> Config(port=9000)
+Config(host='localhost', port=9000, debug=False)
+```
+
+Now the trap. Watch what happens if you try to default a mutable field like a list:
+
+```python
+@dataclass
+class Cart:
+    items: list = []          # DON'T DO THIS
+```
+
+```python
+Traceback (most recent call last):
+  ...
+ValueError: mutable default <class 'list'> for field items is not allowed: use default_factory
+```
+
+Python refuses. The reason is the same mutable-default trap from Module 6: a class attribute `[]` would be shared across every instance that took the default. `@dataclass` detects the common shapes (list, dict, set) at decoration time and raises, steering you to the right pattern:
+
+```python
+from dataclasses import dataclass, field
+
+@dataclass
+class Cart:
+    items: list = field(default_factory=list)
+```
+
+`field(default_factory=list)` tells the generated `__init__` to call `list()` each time a new instance is created with no `items=` argument. Each `Cart()` gets its own fresh list. You can pass any zero-argument callable — `list`, `dict`, `set`, `lambda: {"count": 0}`, or a constructor for one of your own dataclasses.
+
+```python
+>>> a = Cart()
+>>> b = Cart()
+>>> a.items.append("apple")
+>>> a.items, b.items
+(['apple'], [])
+```
+
+One more thing to know: by default, `@dataclass` does **not** generate `__hash__`. Instances are unhashable. The reason is the same safety rule from Module 1: if you override `__eq__`, the default identity-based hash would violate the `a == b => hash(a) == hash(b)` invariant. A mutable dataclass shouldn't be hashable. To make one hashable you either freeze it (next section) or opt in explicitly with `@dataclass(eq=True, frozen=False, unsafe_hash=True)` — the `unsafe_hash` name is a deliberate warning.
+
+> **Note:** Dataclasses treat class-level assignments without annotations as regular class attributes, not fields. `name: str = "x"` becomes a field with a default; `name = "x"` (no annotation) becomes a class attribute that every instance shares. This can be surprising — if you forget the `: str`, your "default" is actually a shared value. Always annotate.
+
+<details>
+<summary>Click to expand: what if a field's default is another dataclass?</summary>
+
+If you want a field to default to, say, `Point(0, 0)`, you still need `default_factory` — but you pass the class itself as the factory, since calling `Point` with no args works when all its fields have defaults.
+
+```python
+@dataclass
+class Point:
+    x: float = 0
+    y: float = 0
+
+@dataclass
+class Shape:
+    anchor: Point = field(default_factory=Point)
+```
+
+Using `default=Point(0, 0)` directly would *also* work for immutable cases, but `@dataclass` refuses it by default for dataclass types to steer you away from shared mutable state. Factories are the safe, consistent pattern.
+
+</details>

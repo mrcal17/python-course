@@ -1,0 +1,20 @@
+---
+kind: section
+title: "The zen of dunders"
+order: 7
+moduleSlug: "01-data-model"
+---
+
+Three rules to internalize.
+
+**Don't call dunders from user code.** Use the built-in wrapper. Write `len(x)`, not `x.__len__()`. Write `repr(x)`, not `x.__repr__()`. Write `x == y`, not `x.__eq__(y)`. The wrappers exist because they handle edge cases the raw dunder call doesn't — `len(x)` enforces that the return is a non-negative integer, `x == y` handles `NotImplemented` by trying the reflected call. Bypassing the wrapper bypasses that logic. The only place you call a dunder directly is inside *another* dunder, and even then only when you have to.
+
+**Implement dunders to integrate with Python's machinery, not as an aesthetic.** You don't need `__add__` on every class. You need it when adding two of your objects is a meaningful operation *and* you want `+` to be the way users spell it. Otherwise a named method is clearer. The data model is a menu, not a checklist.
+
+**The dunders you implement dictate how your class participates in the language.** `__len__` makes your object sized. `__getitem__` makes it subscriptable. `__eq__` and `__hash__` make it usable as a dict key. `__iter__` makes it iterable. `__enter__` and `__exit__` make it a context manager. Choose which protocols your class joins, implement exactly those dunders, and the rest of the language — built-in functions, operators, `for` loops, `with` blocks, the standard library — will treat your object as a first-class citizen.
+
+That is what makes Python feel cohesive. Not that the language has a lot of features; that every feature dispatches through the same protocol, and your classes can plug into any of them.
+
+### What's next
+
+Module 2 is **Sequences in Depth**: the difference between container and flat sequences, the full slicing grammar (including strides and `slice` objects), tuple unpacking in all its forms (star-unpacking, nested, in function signatures), and how `list`, `tuple`, `array.array`, and `bytes` differ under the hood. The data model ideas from this module show up immediately — slicing is just `__getitem__` with a `slice` argument, and unpacking is iteration — so you've already done most of the groundwork.

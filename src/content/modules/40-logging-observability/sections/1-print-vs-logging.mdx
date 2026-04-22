@@ -1,0 +1,36 @@
+---
+kind: section
+title: "print vs logging"
+order: 1
+moduleSlug: "40-logging-observability"
+---
+
+Start with why `print` breaks, concretely, because the reasons map one-to-one onto the features `logging` adds.
+
+**No severity.** A `print` call looks the same whether it's reporting "starting work" or "database connection lost". Log readers — human or machine — have no way to filter "show me only the problems". In `logging`, every message carries a level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`. You ship code with `DEBUG` messages everywhere and configure production to show only `WARNING` and up; the expensive strings never even get formatted.
+
+**No metadata.** When a `print("something went wrong")` shows up in your log file three weeks from now, you have no idea which module emitted it, when, on which process, at which line. `logging` attaches this for free: name of the logger, timestamp, severity, process ID, thread, source file, line number — whatever you ask your formatter to include.
+
+**No routing.** `print` goes to stdout, full stop. You cannot send `ERROR` to a file, `INFO` to stdout, and `CRITICAL` to a Slack webhook in the same program. In `logging`, a single message fans out through any number of handlers — `StreamHandler`, `FileHandler`, `SysLogHandler`, `SMTPHandler`, `HTTPHandler` — each with its own level filter and format. One call site, many destinations.
+
+**It competes with your program's actual output.** If your CLI writes results to stdout and you've been debugging with `print`, your diagnostics have been polluting the output that downstream tools are parsing. `logging` writes to stderr by default, out of the way.
+
+**No on/off switch.** To stop `print`ing in production you edit code. To stop `logging` you change one line of configuration — usually a level threshold, sometimes a handler swap — without touching a single call site.
+
+Here is the same "hello, something happened" in both idioms:
+
+```python
+# The print version
+print("user logged in:", user_id)
+
+# The logging version
+import logging
+log = logging.getLogger(__name__)
+log.info("user logged in: %s", user_id)
+```
+
+The logging version carries a severity (`INFO`), knows which module emitted it (`__name__`), delays string interpolation until the message is actually going to be emitted (the `%s` style is not an accident — it skips the work when the level is filtered out), and can be redirected, silenced, reformatted, or shipped to a remote aggregator without touching this line of code again.
+
+That's the whole value proposition. The rest of this module is the mechanism that makes it work.
+
+> **Note:** `log.info("user %s logged in", user_id)` — with `%s` and a separate argument — is idiomatic precisely because it lets `logging` skip the formatting when the message would be filtered out. `log.info(f"user {user_id} logged in")` formats the f-string before `logging` even sees it, which is fine most of the time but wasteful in hot paths. The stdlib docs explicitly call this out.

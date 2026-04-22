@@ -1,0 +1,122 @@
+---
+kind: section
+title: "f-string format mini-language"
+order: 4
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+An f-string looks simple — `f"hello {name}"` — but the piece after the colon is a whole tiny language of its own, and knowing it pays out for years. The full form is:
+
+```
+{value!conversion:format_spec}
+```
+
+Both `!conversion` and `:format_spec` are optional. `value` is any Python expression. This section covers what goes in `format_spec`.
+
+### Field width and alignment
+
+The most common format spec is just "how wide, how aligned":
+
+```python
+>>> f"{'hi':10}"      # default for str: left-align, width 10
+'hi        '
+>>> f"{42:10}"         # default for numbers: right-align
+'        42'
+>>> f"{'hi':<10}|"     # < = left
+'hi        |'
+>>> f"{'hi':>10}|"     # > = right
+'        hi|'
+>>> f"{'hi':^10}|"     # ^ = center
+'    hi    |'
+>>> f"{'hi':*^10}"     # fill with '*' instead of space
+'****hi****'
+```
+
+The character *before* the align symbol is the fill character (defaults to space). A leading `0` in numeric formats is the special case that pads with zeros and is right-aligned: `f"{7:04}"` is `'0007'`.
+
+### Sign, grouping, and numeric precision
+
+```python
+>>> f"{42:+}"          # always show sign
+'+42'
+>>> f"{-42:+}"
+'-42'
+>>> f"{1234567:,}"     # thousands separator
+'1,234,567'
+>>> f"{1234567:_}"     # underscore instead
+'1_234_567'
+>>> f"{3.14159:.2f}"    # 2 decimal places (fixed)
+'3.14'
+>>> f"{0.000123:.2e}"   # scientific notation
+'1.23e-04'
+>>> f"{0.75:.1%}"       # percentage
+'75.0%'
+>>> f"{255:b}"          # binary
+'11111111'
+>>> f"{255:x}"           # lowercase hex
+'ff'
+>>> f"{255:#x}"          # with 0x prefix
+'0xff'
+```
+
+These compose: `f"{x:>10,.2f}"` means "right-aligned in width 10, thousands separators, 2 decimal places." Read the mini-language in order: fill → align → sign → `#` → `0` → width → `,`/`_` → precision → type.
+
+### Date formats
+
+`datetime` objects have their own format codes. Inside an f-string, anything after the colon is handed to the object's `__format__` method, and for datetimes that means `strftime` codes:
+
+```python
+>>> from datetime import datetime
+>>> now = datetime(2026, 4, 21, 13, 5)
+>>> f"{now:%Y-%m-%d}"
+'2026-04-21'
+>>> f"{now:%B %-d, %Y}"     # %-d = no zero-pad (Linux/macOS), use %#d on Windows
+'April 21, 2026'
+>>> f"{now:%H:%M:%S}"
+'13:05:00'
+```
+
+This is a place where platforms differ: `%-d` (strip the leading zero from the day) is a GNU extension. On Windows use `%#d`. On strict platforms, neither works and you have to post-process the string.
+
+### The !r, !s, !a conversions
+
+Before the format spec, you can ask for a type conversion:
+
+- `!r` — call `repr()` first. Useful for debugging (quoting strings, showing the type).
+- `!s` — call `str()` first. This is the default, so rarely needed explicitly.
+- `!a` — call `ascii()` first (like `repr` but escapes non-ASCII).
+
+```python
+>>> name = "Claude"
+>>> f"Hello {name}"
+'Hello Claude'
+>>> f"Hello {name!r}"
+"Hello 'Claude'"
+>>> f"Hello {'café'!a}"
+"Hello 'caf\\xe9'"
+```
+
+`!r` is the one you'll use most — any time you want to make it visually clear that a value is a string (with its quotes) rather than flow into surrounding text.
+
+### The = debugging form (3.8+)
+
+A late-arriving gem. Putting `=` right after the expression prints both the expression *text* and its value:
+
+```python
+>>> x = 42
+>>> y = [1, 2, 3]
+>>> print(f"{x=}")
+x=42
+>>> print(f"{x=}, {y=}")
+x=42, y=[1, 2, 3]
+>>> print(f"{x*2=}")
+x*2=84
+>>> print(f"{x=:5}")         # still composes with format specs
+x=   42
+>>> print(f"{x=!r}")          # and with conversions
+x=42
+```
+
+This replaces a huge amount of `print(f"x={x}, y={y}")` boilerplate in debug output. If the expression is anything more than a bare name, keep it short — the expression text shows up verbatim.
+
+> **Note:** Any format spec after the colon can itself contain f-string expressions. `f"{value:{width}.{prec}f}"` is valid and sometimes the cleanest way to pass dynamic widths. Nesting more than one level, though, starts to look like line noise; break it out into a variable.

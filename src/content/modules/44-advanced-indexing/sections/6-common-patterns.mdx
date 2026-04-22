@@ -1,0 +1,109 @@
+---
+kind: section
+title: "Common patterns"
+order: 6
+moduleSlug: "44-advanced-indexing"
+---
+
+Everything in the previous sections is a building block. This section is about the handful of recurring compositions you'll write over and over in real PyTorch code — the ones worth having in muscle memory.
+
+### Top-K with `torch.topk` + gather
+
+`torch.topk(x, k, dim=-1)` returns a named tuple with `.values` and `.indices`, both of shape `x.shape` with `dim` replaced by `k`. The values are already the top-K values. You'd use `gather` when you have *another* tensor parallel to `x` (say, token IDs corresponding to logits) and you want to pull its entries at the same positions:
+
+```python
+>>> logits = torch.randn(2, 5)             # (B=2, V=5)
+>>> vocab = torch.arange(5).unsqueeze(0).expand(2, -1)   # (B, V) token IDs
+>>> topk = torch.topk(logits, k=3, dim=-1)
+>>> topk.values.shape, topk.indices.shape
+(torch.Size([2, 3]), torch.Size([2, 3]))
+>>> top_tokens = vocab.gather(dim=-1, index=topk.indices)
+>>> top_tokens.shape
+torch.Size([2, 3])
+```
+
+The pattern: `topk` gives you indices of shape `(B, k)`, and `gather` with those indices along the same dim gives you the corresponding entries of the parallel tensor. This is the backbone of beam search.
+
+### Batched per-sample selection (a different token per batch)
+
+Say you have `x` of shape `(B, N, D)` — a batch of `N`-item sequences, each with a `D`-dim embedding — and a tensor `indices` of shape `(B,)` telling you which position within each sequence you want. Output shape: `(B, D)`.
+
+The slicing approach works but is awkward:
+
+```python
+>>> x = torch.randn(4, 10, 8)              # (B=4, N=10, D=8)
+>>> indices = torch.tensor([2, 5, 0, 9])   # (B,)
+>>> # Naive: one index per batch row
+>>> picked = x[torch.arange(4), indices]   # (B, D)
+>>> picked.shape
+torch.Size([4, 8])
+```
+
+The `torch.arange(4)` is there to pair up with `indices` elementwise (remember from section 2: two integer arrays pair up). This is fancy indexing doing its thing.
+
+The gather version is more uniform:
+
+```python
+>>> idx = indices.view(-1, 1, 1).expand(-1, 1, 8)   # (B, 1, D)
+>>> picked = x.gather(dim=1, index=idx).squeeze(1)  # (B, D)
+```
+
+Uglier at first, but it generalizes. If `indices` is `(B, K)` instead of `(B,)` — "pick K positions per sample" — the gather pattern just changes from `(B, 1, D)` to `(B, K, D)`, whereas the fancy-indexing version needs more restructuring.
+
+### Sparse update via `scatter_add_`
+
+You have a tensor `counts` of shape `(V,)` (a vocabulary-sized counter) and a batch of observations `tokens` of shape `(B,)`. You want to increment `counts[tokens]` for every observation.
+
+The wrong way:
+
+```python
+>>> counts[tokens] += 1       # broken: if tokens has duplicates, each duplicate sees the same pre-increment value
+```
+
+This is the classic "repeated indices in advanced assignment" bug. Fancy-indexing assignment is not atomic per duplicate — PyTorch reads, adds, writes, and if index 3 appears twice it only sees one increment in the final result.
+
+The right way:
+
+```python
+>>> counts.scatter_add_(dim=0, index=tokens, src=torch.ones_like(tokens, dtype=counts.dtype))
+```
+
+`scatter_add_` accumulates, so duplicates contribute correctly. This is the canonical histogram pattern.
+
+### Padding masks via multiplication, not indexing
+
+When you have a batch of variable-length sequences and you've padded to a common length with a pad token, you typically want to exclude the padded positions from a mean, a loss, etc. The tempting approach is to index out the padding with a boolean mask — but that flattens the shape and loses the batch structure. The branchless idiom is to **multiply by the mask** instead.
+
+```python
+>>> x = torch.randn(4, 10)                  # (B, T) of token scores
+>>> mask = torch.tensor([[True]*7 + [False]*3,
+...                      [True]*10,
+...                      [True]*4 + [False]*6,
+...                      [True]*9 + [False]*1])   # (B, T) — True = real token
+>>> mask.shape, x.shape
+(torch.Size([4, 10]), torch.Size([4, 10]))
+>>> masked_sum = (x * mask).sum(dim=1)
+>>> lengths = mask.sum(dim=1)
+>>> mean_per_row = masked_sum / lengths.clamp(min=1)
+>>> mean_per_row.shape
+torch.Size([4])
+```
+
+The multiplication zeros out the padded positions (treating `True=1.0`, `False=0.0`), which contribute nothing to the sum. Dividing by `mask.sum()` (clamped to avoid division by zero on an all-padded row) gives the mean over real tokens only. No indexing, no flattening, shapes stay rectangular and graph-friendly.
+
+The same trick works for a masked cross-entropy loss: compute per-token losses with `gather`, multiply by the mask, sum, divide by the mask's sum. This is what every modern LM training loop does.
+
+### Causal / attention masks with `masked_fill`
+
+For attention, you want to zero out — or rather, `-inf` out, before softmax — positions that shouldn't attend. `masked_fill` does this without losing shape:
+
+```python
+>>> scores = torch.randn(4, 8, 8)           # (B, T, T)
+>>> causal = torch.triu(torch.ones(8, 8, dtype=torch.bool), diagonal=1)  # upper triangle = future
+>>> masked_scores = scores.masked_fill(causal, float("-inf"))
+>>> attn = torch.softmax(masked_scores, dim=-1)
+```
+
+`-inf` becomes `0` after softmax, which is exactly what you want. This is the third common pattern and the one that, if you've ever implemented a transformer, you've written at least once.
+
+> **Rule of thumb:** if you find yourself writing a loop over the batch dimension, reach for one of these patterns. Nine times out of ten one of them is the right answer, and the tenth time you probably want a `vmap`.

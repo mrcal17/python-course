@@ -1,0 +1,96 @@
+---
+kind: section
+title: "Mutual recursion"
+order: 7
+moduleSlug: "09-recursion"
+---
+
+Sometimes two functions call each other. `f` calls `g`, `g` calls `f`, and between them they express a single computation that neither can express alone. This is **mutual recursion**.
+
+The textbook toy example is even/odd:
+
+```python
+def is_even(n: int) -> bool:
+    if n == 0:
+        return True
+    return is_odd(n - 1)
+
+def is_odd(n: int) -> bool:
+    if n == 0:
+        return False
+    return is_even(n - 1)
+```
+
+`is_even(0)` is `True`. `is_even(n)` is `is_odd(n-1)`. `is_odd(0)` is `False`. `is_odd(n)` is `is_even(n-1)`. Each function has its own base case and its recursive step defers to the other. This isn't the *right* way to write `is_even` (it's equivalent to `n % 2 == 0` and it recursion-explodes for large `n`), but it's the smallest honest demonstration of two functions calling each other.
+
+### Python's forward-reference rules
+
+Notice something about the code above: when we define `is_even`, it references `is_odd`, which doesn't exist yet. Python allows this. Why?
+
+Because name resolution inside a function body is **deferred until the function is called**. At definition time, Python compiles `is_odd(n - 1)` to bytecode that says "look up the global name `is_odd` and call it." The lookup happens every time `is_even` is invoked, not once at definition time. By the time anyone actually calls `is_even`, `is_odd` has been defined (the `def` statement lower in the file has run), and the lookup succeeds.
+
+This means:
+
+- **You can define two mutually recursive functions in either order** at module scope, as long as both are defined before either is called.
+- **You cannot mutually recurse at the point of definition.** If the *default argument* or a *decorator* refers to the not-yet-defined partner, that fails — because those *are* evaluated at definition time.
+
+```python
+def is_even(n: int, _next=is_odd) -> bool:   # NameError: is_odd not defined
+    ...
+```
+
+This is almost never a limitation in practice; it's only a gotcha if you were trying to be clever at def-time.
+
+The same rule applies inside nested scopes: mutually recursive inner functions can reference each other as long as both are defined before either is called.
+
+### A less-silly example: expression grammars
+
+Recursive-descent parsers are where mutual recursion earns its keep. A tiny arithmetic grammar:
+
+```
+expression  ::=  term (('+' | '-') term)*
+term        ::=  factor (('*' | '/') factor)*
+factor      ::=  NUMBER | '(' expression ')'
+```
+
+Each grammar rule becomes a function. `expression` calls `term`. `term` calls `factor`. `factor` calls `expression` when it sees a parenthesized sub-expression — closing the mutual loop.
+
+```python
+def parse_expression(tokens):
+    left = parse_term(tokens)
+    while tokens and tokens[0] in "+-":
+        op = tokens.pop(0)
+        left = (op, left, parse_term(tokens))
+    return left
+
+def parse_term(tokens):
+    left = parse_factor(tokens)
+    while tokens and tokens[0] in "*/":
+        op = tokens.pop(0)
+        left = (op, left, parse_factor(tokens))
+    return left
+
+def parse_factor(tokens):
+    tok = tokens.pop(0)
+    if tok == "(":
+        node = parse_expression(tokens)   # mutual recursion back to the top
+        assert tokens.pop(0) == ")"
+        return node
+    return int(tok)
+```
+
+Three functions, each handling one level of precedence, each calling the next-higher-precedence rule, and `parse_factor` looping back up to `parse_expression` when it sees a parenthesis. The code *is* the grammar. This pattern scales: real parsers for Python, JSON, or arithmetic expressions have several tiers of mutual recursion, and reading the parser is much the same as reading the grammar spec.
+
+### Structuring it cleanly
+
+Two principles for mutual recursion in Python:
+
+1. **Keep the mutually recursive group together.** Put `is_even` and `is_odd` next to each other in the file, or put all the `parse_*` functions in one module. They're a logical unit.
+
+2. **Each function still needs its own terminating base case.** It's easy to write two functions that pass the buck back and forth without either actually stopping. The same checklist from section 1 applies to each function individually: does this one have a base case, is that base case reachable from the inputs, does the recursion reduce toward it?
+
+> **Warning:** Mutual recursion shares the same depth bucket as regular recursion — the recursion limit doesn't care whether consecutive frames are the same function or not. Two functions ping-ponging 501 times each will blow the limit just like one function recursing 1002 times.
+
+### What's next
+
+You now have the full toolkit for recursion in Python: base and recursive cases, depth limits, where recursion earns its place and where it loses to iteration, the conversion to explicit stacks, memoization to tame exponential blowup, and mutual recursion for grammar-shaped problems. The capstone puts all of this to work in a small expression tree evaluator: every operation on the tree — `evaluate`, `variables`, `substitute`, `depth`, `pretty`, `simplify` — is naturally recursive, and one of the tests specifically checks that you've structured your code so it doesn't blow up on deep trees.

@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Bytecode and dis"
+order: 1
+moduleSlug: "36-cpython-internals-lite"
+---
+
+When Python imports a module, it does not execute the source text directly. It compiles the source to **bytecode** — a compact stream of instructions for a stack-based virtual machine — and then the VM executes those instructions. The bytecode is what lives in a `.pyc` file, and it is what the interpreter actually runs, every time.
+
+You can see it. The `dis` module disassembles any function (or whole module) into human-readable instructions.
+
+```python
+import dis
+
+def add(a, b):
+    return a + b
+
+dis.dis(add)
+```
+
+On 3.12 that prints something close to:
+
+```
+  1           RESUME                   0
+
+  2           LOAD_FAST                0 (a)
+              LOAD_FAST                1 (b)
+              BINARY_OP                0 (+)
+              RETURN_VALUE
+```
+
+Read it as a little machine program. `LOAD_FAST 0` pushes the value of local slot 0 (which happens to be `a`) onto an internal **value stack**. `LOAD_FAST 1` pushes local slot 1 (`b`). `BINARY_OP 0 (+)` pops the top two values, adds them, and pushes the result. `RETURN_VALUE` pops the top and returns it. Every Python expression, every statement, eventually decomposes into this — push, operate, pop, push, jump.
+
+Stack-based means the VM does not have registers; it has a stack, and most opcodes are spelled "pop N values, compute, push M values." That design is a classic trade-off: the bytecode is very compact and the compiler is simple, but you execute more instructions than a register machine would.
+
+A few opcodes you will see constantly:
+
+- `LOAD_CONST n` — push `co_consts[n]`, the n-th literal constant.
+- `LOAD_FAST n` — push the value of local variable slot `n`. Fast because locals live in a fixed-size array indexed by integer.
+- `STORE_FAST n` — pop the top and store into local slot `n`.
+- `LOAD_GLOBAL name` — look up `name` in `globals()`, then in `builtins`. Slow because it's a dictionary lookup, not an array index.
+- `CALL n` — pop `n` arguments and a callable, call it, push the result.
+- `BINARY_OP op_code` — pop two, apply an operator chosen by `op_code`, push the result.
+- `POP_JUMP_IF_FALSE target` / `POP_JUMP_IF_TRUE target` — pop, and if the popped value is falsy/truthy, jump to bytecode offset `target`.
+
+Now the payoff. This explains why **local variable access is faster than global access**, which is folklore you may have heard without understanding why. Locals are `LOAD_FAST` — a C array dereference with a known integer index. Globals are `LOAD_GLOBAL` — a hash lookup in `globals()`, then possibly in `builtins`. Same variable name, very different cost, and it's directly readable from the disassembly. The standard micro-optimization `_local_len = len` at the top of a hot function makes `len` a `LOAD_FAST` inside the function instead of a `LOAD_GLOBAL` every call — and `dis` will show you the difference.
+
+```python
+import dis
+
+def uses_global():
+    return len("abc")
+
+def uses_local():
+    _len = len
+    return _len("abc")
+
+dis.dis(uses_global)
+print("---")
+dis.dis(uses_local)
+```
+
+You'll see `LOAD_GLOBAL` in the first and `LOAD_FAST` (after an initial `STORE_FAST`) in the second.
+
+> **Note:** Exact opcode names drift between Python versions. `BINARY_ADD` was merged into `BINARY_OP` in 3.11; `CALL_FUNCTION` became `CALL` with a new calling convention. If you're disassembling on 3.12 and the opcodes here don't quite match, that's fine — the shape is the same.
+
+You won't write bytecode by hand. But being able to reach for `dis.dis` when you're wondering "what is this expression actually doing" is the single cheapest tool in the internals kit.

@@ -1,0 +1,74 @@
+---
+kind: section
+title: "Running a static checker"
+order: 7
+moduleSlug: "22-type-hints-basics"
+---
+
+Annotations do nothing on their own. You get value out of them by running a tool that reads your source and reports inconsistencies. The two mainstream choices are `mypy` (the reference implementation) and `pyright` (Microsoft's, also the engine behind the Pylance extension in VS Code). Both read the same annotations and agree on most results; they differ on edge cases and on which errors they flag by default.
+
+### Install and run
+
+```bash
+pip install mypy
+mypy myfile.py
+```
+
+That's it. Point it at a file, a directory, or a package; it walks the imports, type-checks everything it finds, and prints a report.
+
+```
+$ mypy app.py
+app.py:14: error: Argument 1 to "greet" has incompatible type "int"; expected "str"
+app.py:22: error: Item "None" of "User | None" has no attribute "name"
+Found 2 errors in 1 file (checked 1 source file)
+```
+
+Each error has a file, a line, a category of complaint, and — in `mypy`'s case — an error code (shown with `--show-error-codes`; `pyright` always shows them). The error code is what you refer to when you want to suppress that specific error surgically (we'll get to that below).
+
+### Reading an error
+
+The format is roughly: *where, what you did, what the checker expected*. The first example above reads: "at line 14 you called `greet` with an int as the first argument, but `greet`'s signature says the first argument should be a str." Walk back to the call site, look at the value you passed, and either fix the value or fix the signature.
+
+The second is the single most common error you'll see once you use `| None` types: you have an optional value and you accessed an attribute on it without first checking for `None`. The fix is a narrowing check — `if user is not None:` — before the attribute access. Or: be honest about whether the function should really be allowed to return `None`.
+
+### Strictness levels
+
+By default `mypy` is forgiving. It will happily accept a function with no annotations at all — it just can't type-check it, so it treats the parameters and return as `Any`. That's the gradual-typing property at work.
+
+You can turn individual checks on with flags — `--disallow-untyped-defs` (require every function to be annotated), `--warn-return-any` (complain when a function returns `Any`), and so on. Or you can turn on the whole pile with:
+
+```bash
+mypy --strict myfile.py
+```
+
+`--strict` is "every check I have, on." On a new codebase, start with it. On an existing codebase you're gradually typing, start loose and tighten as coverage grows — flipping `--strict` on day one in a large legacy codebase produces thousands of errors and is demoralizing.
+
+You can also put configuration in `pyproject.toml` or `mypy.ini` so everyone on the team uses the same settings:
+
+```toml
+[tool.mypy]
+strict = true
+# or itemized:
+disallow_untyped_defs = true
+warn_return_any = true
+```
+
+### Ignoring errors surgically
+
+Occasionally the checker is wrong, or you're interacting with an untyped library, or you're using a dynamic pattern the type system can't express. You silence that specific error with a `# type: ignore` comment on the line, scoped to the error code:
+
+```python
+result = some_untyped_library.do_thing()  # type: ignore[no-untyped-call]
+```
+
+The `[no-untyped-call]` part is critical. A bare `# type: ignore` silences *every* error on that line — forever. That's a broom that quickly hides real bugs. The coded form silences only the named error; if a new, different error appears on that line later, you'll still see it.
+
+For whole-file escape hatches, `# type: ignore` at the top of the file, or — cleaner — adding the module to `mypy`'s `[[tool.mypy.overrides]]` section in config. For an entire third-party library that has no stubs, the config route is standard.
+
+### The workflow
+
+In practice: add annotations to a file, run `mypy` (or let your editor run `pyright` continuously in the background), fix the errors it reports. Commit. Move to the next file. Over weeks the typed surface grows, the error count on `mypy --strict` drops, and you get the full benefit — catching real bugs before tests, before PR review, before prod. The cost is a few minutes per file; the payoff is measured in bugs that never shipped.
+
+### What's next
+
+Module 23 is **Generics in Depth**. We saw a taste of `TypeVar` and the 3.12 `[T]` syntax here — Module 23 picks up where that left off: bounded and constrained type variables, variance (why `list[Dog]` is *not* a `list[Animal]` and when that matters), `Protocol` for structural typing ("ducks as a first-class type"), `ParamSpec` for decorators that preserve signatures, and the full generic-class machinery. Once you've got those, you can type library-quality APIs — the kind where callers get precise, helpful inference and the checker catches misuse at every boundary.

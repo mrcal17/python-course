@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Running sync code from async: asyncio.to_thread"
+order: 5
+moduleSlug: "27-asyncio"
+---
+
+You are writing an `asyncio` program. You need to call `time.sleep(1)` or `requests.get(url)` or `hashlib.pbkdf2_hmac(...)` — something that blocks the current thread for a non-trivial duration and does not know anything about the event loop. What happens if you just call it from inside `async def`?
+
+```python
+async def bad():
+    time.sleep(1)  # DANGER
+    return 42
+```
+
+This runs. It doesn't raise. But while `time.sleep(1)` is blocking, *nothing else on the event loop runs*. Every other task is frozen — no sockets read, no timers fire, no coroutines advance — for the full second. You have **starved the loop**.
+
+This is the single biggest hazard in `asyncio`. The loop is cooperatively scheduled. It only switches tasks at `await` points. A synchronous blocking call holds the single thread hostage until it returns. If one task calls a 30-second sync function, every other task in your program waits 30 seconds.
+
+### The fix: `asyncio.to_thread`
+
+When you truly must call a blocking function, move the blocking call to a worker thread and `await` the result:
+
+```python
+import asyncio
+import time
+
+def blocking_hash(data: bytes, rounds: int) -> bytes:
+    # Real CPU work — we'd rather not do this on the main thread.
+    return hashlib.pbkdf2_hmac("sha256", data, b"salt", rounds)
+
+async def main():
+    digest = await asyncio.to_thread(blocking_hash, b"password", 500_000)
+    print(digest)
+```
+
+`asyncio.to_thread(func, *args, **kwargs)` schedules `func(*args, **kwargs)` on a thread in the default thread pool and returns a coroutine. `await`ing that coroutine suspends the current coroutine (yielding to the loop, which is now free to run other tasks) until the function returns. The return value comes back as the `await`'s value; exceptions propagate.
+
+So the pattern is: **block a thread, not the loop**. Other coroutines continue running on the main thread while the worker thread is busy. When the worker finishes, the loop wakes the suspended coroutine with the result.
+
+> **Note:** `asyncio.to_thread` was added in 3.9. Before it, people used `loop.run_in_executor(None, func, *args)`, which does the same thing but is more awkward (and keyword arguments required `functools.partial`). Use `to_thread` in new code.
+
+### When to use it
+
+**Good cases:**
+
+- Legacy blocking libraries that don't have async variants (`requests`, `PIL`, most database drivers without async flavors, `hashlib` KDFs, `subprocess` calls if you're not using `asyncio.subprocess`).
+- File I/O on local disk — `asyncio` has no truly async file I/O on most OSes; `aiofiles` uses a thread pool under the hood anyway.
+- CPU-bound work you want to *yield* for, even knowing the GIL makes this mostly useless — though for that, `loop.run_in_executor` with a `ProcessPoolExecutor` is usually a better fit.
+
+**Bad cases:**
+
+- Anything that has a proper async API (`aiohttp` instead of `requests`, `asyncpg` instead of `psycopg2`). Going through a thread costs a context switch and thread-pool slot for no reason.
+- Tight loops of short blocking calls — calling `to_thread` has overhead; a thousand 10µs operations hopping threads will be slower than just running them on the main thread.
+
+### When it's safe to block briefly
+
+A couple of microseconds is fine. A millisecond is sometimes fine — if it's rare, and your application isn't latency-sensitive. Anything clearly measurable against the scale of your request timing budget (>1 ms in a web service, >100 ms ever) should go to a thread. The classic heuristic: if it touches the disk, the network, or hashes more than a kilobyte, it's a candidate for `to_thread`.
+
+<details>
+<summary>Click to expand: why not just use threads for everything?</summary>
+
+Because that's exactly the problem `asyncio` exists to solve. Threads are fine up to a few hundred. At ten thousand concurrent connections — the canonical asyncio workload — the per-thread memory cost (MB of stack each) and context-switching cost (dozens of microseconds per switch, multiplied by every scheduler tick) become the bottleneck. The whole point of `asyncio`'s single-threaded event loop is that you get to skip both.
+
+`to_thread` is an *escape hatch*, not the main tool. You reach for it when interfacing with code that isn't async-aware. If most of your workload is blocking, you don't have an asyncio program — you have a threaded program wrapped in coroutine ceremony, and you should probably just use threads directly.
+
+</details>

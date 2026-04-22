@@ -1,0 +1,34 @@
+---
+kind: section
+title: "Pitfalls"
+order: 6
+moduleSlug: "32-metaclasses"
+---
+
+Metaclasses are the most powerful extension point in Python's object model. They're also the one most likely to bite the person next to you, and then bite you six months later when you've forgotten the context. Here are the traps worth knowing about.
+
+**Metaclass conflicts in multiple inheritance.** This is the big one. If a class has two bases whose metaclasses are unrelated, Python refuses to build it and raises `TypeError: metaclass conflict`.
+
+```python
+class MetaA(type): pass
+class MetaB(type): pass
+
+class A(metaclass=MetaA): pass
+class B(metaclass=MetaB): pass
+
+>>> class C(A, B): pass
+TypeError: metaclass conflict: the metaclass of a derived class
+must be a (non-strict) subclass of the metaclasses of all its bases
+```
+
+The fix is to create a third metaclass that inherits from both: `class MetaC(MetaA, MetaB): pass`, then `class C(A, B, metaclass=MetaC): pass`. Which sounds fine until you realize that one of the two parent classes came from a library you don't control, and your library is using a metaclass for a completely unrelated reason, and now your users can't combine the two without writing a bridge metaclass they shouldn't have to know exists. This is the concrete reason libraries avoid metaclasses when they have a choice — every metaclass they ship is a landmine in someone else's multiple-inheritance graph.
+
+**Debugging difficulty.** A bug introduced by a metaclass manifests as weird behavior on a class you didn't write. Your traceback points at some descriptor that mysteriously isn't a descriptor, or at a `__call__` that returns something other than a fresh instance, and the actual code responsible is in a metaclass defined in a file you haven't opened. The IDE's "go to definition" on `Foo` takes you to the `class Foo(...):` line, not to the metaclass that rewrote it. Developers without metaclass literacy read the class body and reason about it as if the body is what the class contains — and when the metaclass quietly substitutes something else, the mental model breaks silently.
+
+**Decorator and class-body surprises.** `class` decorators run *after* the metaclass. If your metaclass rejects a class, `@decorator` never runs on it. Conversely, if `@decorator` rewrites methods, your metaclass saw the original methods but the finished class has the decorated ones — mismatches here are a classic source of hard-to-trace bugs. Be especially careful combining `@dataclass` with custom metaclasses; `@dataclass` writes methods onto the class after your metaclass has finished, and if your metaclass took decisions based on the absence of (say) `__eq__`, those decisions are now stale.
+
+**Performance.** Every class creation runs your metaclass's `__new__`. For ordinary programs this is invisible, but in hot code paths that generate classes dynamically — factories, parameterized tests, some serialization libraries — a chunky metaclass adds up. Profile before you assume it's cheap.
+
+**Why libraries migrate away.** Django's ORM historically used a metaclass for `Model` to collect field declarations, wire up managers, and register the model with the app registry. That worked, but every `Model` subclass was welded to Django's metaclass, which made interop with third-party extension classes painful. Over time Django has pushed logic behind narrower hooks: `__init_subclass__` for simple registration patterns, `__set_name__` for descriptor-style fields, plain class decorators for opt-in transformations. SQLAlchemy's declarative system went through a similar evolution — its 2.0 API emphasizes `Mapped[...]` annotations processed at instance time rather than a metaclass rewriting the class body. The pattern repeats across the ecosystem: "we used to need a metaclass; now PEP 487 covers most of it, and what's left we've narrowed down."
+
+**The "don't reach for this first" rule.** When you're tempted to write a metaclass, spend five minutes checking whether a class decorator, `__init_subclass__`, or `__set_name__` could do the job. Almost always the answer is yes, and the result is code other people on your team can read without learning a new chapter of the data model. When the answer really is no — when you need to reshape the class itself, or intercept `Foo(...)`, or enforce something on the defining class — a metaclass is the right tool and you should reach for it without apology. The trick is telling the two cases apart, and the easiest way is to try the lighter approach first and notice what it can't do.

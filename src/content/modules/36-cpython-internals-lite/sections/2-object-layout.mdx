@@ -1,0 +1,77 @@
+---
+kind: section
+title: "Object layout"
+order: 2
+moduleSlug: "36-cpython-internals-lite"
+---
+
+In CPython, every Python value is a C struct on the heap. Every one. There is no such thing as a "plain integer" sitting in a register or on the stack; `x = 5` binds the name `x` to a pointer to a `PyLongObject`, which is a heap-allocated struct that happens to contain the bits of the number `5` along with some bookkeeping.
+
+The bookkeeping is not small. At a minimum, every Python object carries:
+
+- **A reference count** — how many pointers currently reference this object.
+- **A type pointer** — points at the `PyTypeObject` that describes this object's type. This is how Python finds `__add__` when you write `x + y`.
+- **The actual data** — for an int, the digits; for a float, 8 bytes; for a string, the characters.
+
+That overhead is where this number comes from:
+
+```python
+>>> import sys
+>>> sys.getsizeof(0)
+28
+>>> sys.getsizeof(1)
+28
+>>> sys.getsizeof(2**30)
+32
+>>> sys.getsizeof(2**120)
+44
+```
+
+A 4-byte C `int` in a register costs 4 bytes. A Python `int` costs 28 bytes even for the value zero. The extra 24 bytes are the header — refcount, type pointer, and a length field for the variable-size digit array. Python ints are arbitrary-precision, so the digit array grows with the value, which is why `2**30` needs 4 more bytes than `1` and `2**120` needs another 12.
+
+Floats are more compact because they're fixed-size:
+
+```python
+>>> sys.getsizeof(3.14)
+24
+```
+
+Still, twenty-four bytes for an 8-byte double. Three times the overhead. This is the headline reason **NumPy arrays are dramatically smaller and faster than lists of the same numbers**: a NumPy `float64` array stores the doubles contiguously, eight bytes each, with one header for the whole array. A Python list of floats stores pointers to individual `PyFloatObject`s scattered around the heap.
+
+### Interning and small-int caching
+
+Now, if every int is a separate heap object, you might expect `0`, `1`, `True`, and `None` to be extremely expensive because they appear constantly. CPython optimizes this by **caching the small ints**. At interpreter startup it preallocates one `PyLongObject` for each integer in `[-5, 256]`, inclusive, and every literal `5` anywhere in your code is the same object.
+
+```python
+>>> a = 5
+>>> b = 5
+>>> a is b
+True
+>>> a = 257
+>>> b = 257
+>>> a is b  # in most contexts
+False
+```
+
+That is the famous "`is` works for small ints but not for larger ones" behavior. It isn't a bug or undefined behavior — it is a documented cache. The range is `-5` through `256` because those are the integers that show up most often in real code: indices, small counts, tiny loops. The cache pays for itself in memory and allocator churn.
+
+> **Warning:** Never use `is` to compare values. Use `==`. `is` is for identity ("are these the same object?") and its behavior on small ints, small strings, and interned constants is an implementation detail you should not rely on. The only values for which `is` is idiomatic are `None`, `True`, and `False` — all singletons.
+
+Strings have a similar cache called **interning**. Short identifier-like strings (the ones that look like Python names: alphanumerics and underscores) are automatically interned at compile time, so `"foo" is "foo"` is typically `True`. This is an optimization for dictionary lookups in `globals()` and attribute access, where the same string name is compared millions of times. You can force interning with `sys.intern()` when you know you'll compare the same string values a lot.
+
+### Variable-size objects
+
+Containers like `list`, `tuple`, `dict`, `set` all carry additional overhead beyond the base header: they track a length, they track allocated capacity (lists over-allocate so `append` is amortized O(1)), and they store an array of pointers to their elements. `sys.getsizeof([1, 2, 3])` gives you the size of the list object itself, not including the `PyLongObject`s it points at.
+
+```python
+>>> sys.getsizeof([])
+56
+>>> sys.getsizeof([1, 2, 3])
+88
+>>> sys.getsizeof([1, 2, 3, 4, 5])
+104
+```
+
+Each extra element costs 8 bytes (one pointer). The base cost of an empty list — 56 bytes — is the header plus the capacity bookkeeping.
+
+Knowing these numbers keeps you from being surprised when a "small" Python program uses half a gigabyte for what would be a few megabytes in C.

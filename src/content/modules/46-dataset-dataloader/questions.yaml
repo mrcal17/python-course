@@ -1,0 +1,599 @@
+- id: q01
+  type: mcq
+  question: "Which two methods must a map-style `torch.utils.data.Dataset` subclass implement?"
+  choices:
+    - "`__iter__` and `__next__`"
+    - "`__len__` and `__getitem__`"
+    - "`fetch` and `size`"
+    - "`__init__` and `forward`"
+  answer: 1
+  explanation: "A map-style `Dataset` is indexed by integer: `__len__` tells samplers the valid index range and `__getitem__(i)` returns the i-th sample. `IterableDataset` is the streaming variant — it uses `__iter__` instead — and is a different base class."
+  section: "1-dataset-protocol"
+  sectionTitle: "The Dataset protocol"
+
+- id: q02
+  type: mcq
+  question: "What does `__getitem__` return on a map-style `Dataset`?"
+  choices:
+    - "A full batch of `batch_size` samples."
+    - "A single sample — typically a tensor, a tuple of tensors, or a dict of tensors."
+    - "A `DataLoader` iterator."
+    - "A sampler object."
+  answer: 1
+  explanation: "`__getitem__(i)` returns exactly one sample. The DataLoader calls it `batch_size` times per batch (possibly in parallel from workers) and stacks the results via the collate function. Batching is the DataLoader's job, not the Dataset's."
+  section: "1-dataset-protocol"
+  sectionTitle: "The Dataset protocol"
+
+- id: q03
+  type: mcq
+  question: "You set `shuffle=True` on a `DataLoader`. Which sampler does it install under the hood?"
+  choices:
+    - "`SequentialSampler`"
+    - "`RandomSampler`"
+    - "`WeightedRandomSampler`"
+    - "`BatchSampler`"
+  answer: 1
+  explanation: "`shuffle=True` is a convenience flag that installs `RandomSampler(dataset)`. This is why you cannot pass both `shuffle=True` and `sampler=` — they're redundant and PyTorch raises `ValueError` if you do."
+  section: "3-dataloader-basics"
+  sectionTitle: "DataLoader basics"
+
+- id: q04
+  type: mcq
+  question: "You have a highly class-imbalanced classification dataset (99% class 0, 1% class 1). Which sampler addresses this without physically duplicating samples?"
+  choices:
+    - "`RandomSampler`"
+    - "`SubsetRandomSampler`"
+    - "`WeightedRandomSampler`, with per-sample weights proportional to `1 / class_count[label]`."
+    - "`SequentialSampler`"
+  answer: 2
+  explanation: "`WeightedRandomSampler` draws each index with probability proportional to its weight. Setting `weights[i] = 1 / class_count[label_i]` gives every class equal expected frequency in each batch — the standard fix for imbalance that doesn't require oversampling the data on disk."
+  section: "4-samplers"
+  sectionTitle: "Samplers"
+
+- id: q05
+  type: mcq
+  question: "What does `pin_memory=True` do, and when does it help?"
+  choices:
+    - "It allocates the collated batch in page-locked CPU memory, enabling faster DMA copy to a CUDA device. Only helps when training on CUDA."
+    - "It keeps worker processes alive across epochs."
+    - "It locks the dataset in RAM so it isn't paged out."
+    - "It prevents the DataLoader from shuffling."
+  answer: 0
+  explanation: "`pin_memory=True` pins the tensor memory in the CPU-side batch so `.to('cuda', non_blocking=True)` can DMA without an intermediate staging copy, saving 10-20% on host-to-device transfer. It has no effect when training on CPU. The 'workers alive across epochs' feature is `persistent_workers=True`."
+  section: "6-num-workers-persistent"
+  sectionTitle: "num_workers, pin_memory, persistent_workers"
+
+- id: q06
+  type: mcq
+  question: "You have an `IterableDataset` reading lines from a file and set `num_workers=4` on the `DataLoader`. You don't do any sharding inside `__iter__`. What happens?"
+  choices:
+    - "The DataLoader automatically shards lines across workers."
+    - "Each worker yields every line independently, so each sample appears 4 times in the output."
+    - "Only worker 0 does any work; the other three idle."
+    - "PyTorch raises an error at DataLoader construction."
+  answer: 1
+  explanation: "There's no automatic sharding for `IterableDataset`. Each worker runs the full `__iter__` from the start and yields every line, so the DataLoader sees every sample 4 times. You must shard manually inside `__iter__` using `torch.utils.data.get_worker_info()` — for example, `if i % num_workers == worker_id: yield ...`."
+  section: "2-iterable-dataset"
+  sectionTitle: "IterableDataset"
+
+- id: q07
+  type: mcq
+  question: "You pass both `shuffle=True` and `sampler=my_sampler` to `DataLoader(...)`. What happens?"
+  choices:
+    - "Both are applied — first shuffle, then resample."
+    - "`shuffle` wins; the custom sampler is ignored."
+    - "The custom sampler wins; `shuffle` is ignored."
+    - "PyTorch raises `ValueError` — you must choose one."
+  answer: 3
+  explanation: "`shuffle=True` installs a `RandomSampler` internally, so passing both is contradictory. PyTorch raises `ValueError: DataLoader with shuffle=True is mutually exclusive with sampler` at construction time. When you use a custom sampler, leave `shuffle` unset."
+  section: "4-samplers"
+  sectionTitle: "Samplers"
+
+- id: q08
+  type: mcq
+  question: "What is the job of `collate_fn`?"
+  choices:
+    - "It's called once per epoch to pre-shuffle the dataset."
+    - "It takes a list of `batch_size` per-sample outputs and combines them into a single batched object."
+    - "It decides how many workers to spawn."
+    - "It determines how samples are sharded across GPUs."
+  answer: 1
+  explanation: "The DataLoader collects `batch_size` items from the dataset (via `__getitem__`) into a Python list, then passes that list to `collate_fn`, which returns the batched object that `for batch in loader` yields. The default `default_collate` stacks tensors; you write a custom one for ragged batches like variable-length sequences."
+  section: "5-collate-fn"
+  sectionTitle: "collate_fn"
+
+- id: q09
+  type: mcq
+  question: "Your `__getitem__` opens a file handle stored on `self` in `__init__`. You set `num_workers=4` and the DataLoader crashes or deadlocks. Why?"
+  choices:
+    - "File handles are not picklable, and `num_workers>0` pickles the dataset to ship it to each worker process."
+    - "File handles are fine; the bug must be elsewhere."
+    - "You need `persistent_workers=True` to share file handles."
+    - "Open files can only be used from the main thread."
+  answer: 0
+  explanation: "With `num_workers>0`, PyTorch pickles the dataset object to ship it to each worker process. Open file handles (and CUDA tensors, DB connections, compiled regex caches) are not picklable. The fix is lazy initialization: store the *path* in `__init__` and open the file on first use inside `__getitem__`, so each worker opens its own handle independently."
+  section: "7-pitfalls"
+  sectionTitle: "Pitfalls"
+
+- id: q10
+  type: mcq
+  question: "Which is the usual first call when writing a custom `collate_fn` for variable-length sequences?"
+  choices:
+    - "`torch.stack(sequences)`"
+    - "`torch.cat(sequences, dim=0)`"
+    - "`torch.nn.utils.rnn.pad_sequence(sequences, batch_first=True)`"
+    - "`torch.nn.functional.one_hot(sequences)`"
+  answer: 2
+  explanation: "`pad_sequence` takes a list of 1D (or higher-D) tensors with varying leading-dim lengths and returns a single padded tensor. `batch_first=True` gives `(B, max_L, ...)`; without it you get the RNN-native `(max_L, B, ...)`. `torch.stack` refuses ragged inputs; `torch.cat` concatenates along an existing dim without introducing a batch dim."
+  section: "5-collate-fn"
+  sectionTitle: "collate_fn"
+
+- id: q11
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+
+    class Pairs(Dataset):
+        def __init__(self, n):
+            self.n = n
+        def __len__(self):
+            return self.n
+        def __getitem__(self, i):
+            return torch.tensor([i, i * 2]), torch.tensor(i % 3)
+
+    loader = DataLoader(Pairs(6), batch_size=3, shuffle=False)
+    for x, y in loader:
+        print(x.shape, y.shape)
+  accepted:
+    - "torch.Size([3, 2]) torch.Size([3])\ntorch.Size([3, 2]) torch.Size([3])"
+    - "torch.Size([3, 2]) torch.Size([3])\ntorch.Size([3, 2]) torch.Size([3])\n"
+  explanation: "Each `__getitem__` returns a tuple `(Tensor[2], Tensor(scalar))`. `default_collate` stacks the first-position tensors along a new leading dim, giving `Tensor[B=3, 2]`, and stacks the scalar second-positions into `Tensor[B=3]`. With 6 samples and `batch_size=3`, there are 2 batches, both full."
+  section: "3-dataloader-basics"
+  sectionTitle: "DataLoader basics"
+
+- id: q12
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+
+    class Ones(Dataset):
+        def __init__(self, n):
+            self.n = n
+        def __len__(self):
+            return self.n
+        def __getitem__(self, i):
+            return torch.ones(1) * i
+
+    loader = DataLoader(Ones(7), batch_size=3, shuffle=False, drop_last=True)
+    shapes = []
+    for b in loader:
+        shapes.append(tuple(b.shape))
+    print(shapes)
+  accepted:
+    - "[(3, 1), (3, 1)]"
+    - "[(3, 1), (3, 1)]\n"
+  explanation: "7 samples with `batch_size=3` produces batches of size 3, 3, 1. `drop_last=True` throws out the trailing short batch, so only the first two batches are yielded. Each sample has shape `(1,)`, so after stacking the batch shape is `(3, 1)`."
+  section: "3-dataloader-basics"
+  sectionTitle: "DataLoader basics"
+
+- id: q13
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+    from torch.utils.data import SubsetRandomSampler
+
+    class Arange(Dataset):
+        def __len__(self):
+            return 10
+        def __getitem__(self, i):
+            return torch.tensor(i)
+
+    torch.manual_seed(0)
+    sampler = SubsetRandomSampler([0, 2, 4, 6, 8])
+    loader = DataLoader(Arange(), batch_size=5, sampler=sampler)
+    for b in loader:
+        print(sorted(b.tolist()))
+  accepted:
+    - "[0, 2, 4, 6, 8]"
+    - "[0, 2, 4, 6, 8]\n"
+  explanation: "`SubsetRandomSampler([0, 2, 4, 6, 8])` yields a random permutation of those five indices and nothing else. With `batch_size=5` the single batch contains exactly those five indices in some order; sorting recovers `[0, 2, 4, 6, 8]` regardless of seed."
+  section: "4-samplers"
+  sectionTitle: "Samplers"
+
+- id: q14
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+
+    class VarLen(Dataset):
+        def __len__(self):
+            return 3
+        def __getitem__(self, i):
+            return torch.ones(i + 1, dtype=torch.long)
+
+    try:
+        loader = DataLoader(VarLen(), batch_size=3)
+        for b in loader:
+            print(b)
+    except RuntimeError as e:
+        print("RuntimeError")
+  accepted:
+    - "RuntimeError"
+    - "RuntimeError\n"
+  explanation: "Samples have shapes `(1,)`, `(2,)`, `(3,)`. `default_collate` calls `torch.stack` on them, which refuses unequal sizes and raises `RuntimeError: stack expects each tensor to be equal size`. The fix is a custom `collate_fn` using `pad_sequence`, or reshaping in `__getitem__` so all samples share a shape."
+  section: "5-collate-fn"
+  sectionTitle: "collate_fn"
+
+- id: q15
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+
+    class Dicts(Dataset):
+        def __len__(self):
+            return 4
+        def __getitem__(self, i):
+            return {"x": torch.tensor([i, i]), "tag": f"sample-{i}"}
+
+    loader = DataLoader(Dicts(), batch_size=2, shuffle=False)
+    for b in loader:
+        print(sorted(b.keys()), b["x"].shape, b["tag"])
+  accepted:
+    - "['tag', 'x'] torch.Size([2, 2]) ['sample-0', 'sample-1']\n['tag', 'x'] torch.Size([2, 2]) ['sample-2', 'sample-3']"
+    - "['tag', 'x'] torch.Size([2, 2]) ['sample-0', 'sample-1']\n['tag', 'x'] torch.Size([2, 2]) ['sample-2', 'sample-3']\n"
+  explanation: "`default_collate` recurses into dicts key-by-key: tensor values are stacked (`Tensor[B, 2]`) and string values are passed through as a Python list. The collated dict has the same keys as each sample, with batched leaves."
+  section: "5-collate-fn"
+  sectionTitle: "collate_fn"
+
+- id: q16
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import IterableDataset, DataLoader
+
+    class Counter(IterableDataset):
+        def __iter__(self):
+            for i in range(5):
+                yield i
+
+    loader = DataLoader(Counter(), batch_size=2)
+    for b in loader:
+        print(b.tolist())
+  accepted:
+    - "[0, 1]\n[2, 3]\n[4]"
+    - "[0, 1]\n[2, 3]\n[4]\n"
+  explanation: "An `IterableDataset` yielding ints — `default_collate` turns each batch-list of Python ints into a `LongTensor`. 5 items with `batch_size=2` gives batches of 2, 2, 1. `drop_last` defaults to `False`, so the tail `[4]` is yielded."
+  section: "2-iterable-dataset"
+  sectionTitle: "IterableDataset"
+
+- id: q17
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader
+
+    class Tagged(Dataset):
+        def __len__(self):
+            return 4
+        def __getitem__(self, i):
+            return torch.tensor(i), i  # tensor and a Python int
+
+    loader = DataLoader(Tagged(), batch_size=4, shuffle=False)
+    x, idx = next(iter(loader))
+    print(type(x).__name__, x.tolist())
+    print(type(idx).__name__, idx.tolist())
+  accepted:
+    - "Tensor [0, 1, 2, 3]\nTensor [0, 1, 2, 3]"
+    - "Tensor [0, 1, 2, 3]\nTensor [0, 1, 2, 3]\n"
+  explanation: "`default_collate` stacks the position-0 tensors into `Tensor[4]`, and converts the position-1 Python ints into a `LongTensor` as well (list of `int` → 1-D `LongTensor`). Both collated elements are `torch.Tensor`, not Python lists — the int-to-tensor promotion is one of the default collate behaviors to be aware of."
+  section: "5-collate-fn"
+  sectionTitle: "collate_fn"
+
+- id: q18
+  type: predict-output
+  code: |
+    import torch
+    from torch.utils.data import Dataset, DataLoader, RandomSampler
+
+    class Range(Dataset):
+        def __len__(self):
+            return 6
+        def __getitem__(self, i):
+            return torch.tensor(i)
+
+    torch.manual_seed(42)
+    loader = DataLoader(Range(), batch_size=6, sampler=RandomSampler(Range()))
+    for b in loader:
+        print(sorted(b.tolist()))
+  accepted:
+    - "[0, 1, 2, 3, 4, 5]"
+    - "[0, 1, 2, 3, 4, 5]\n"
+  explanation: "`RandomSampler` without `replacement` yields a permutation of all indices in `[0, len)`. With `batch_size=6` the one batch contains all six indices in some random order; sorting recovers `[0..5]`."
+  section: "4-samplers"
+  sectionTitle: "Samplers"
+
+- id: q19
+  type: fix-bug
+  prompt: "`TinyDataset` is supposed to let `DataLoader` iterate over five integer samples. The framework code below emulates what `DataLoader` does internally (uses `__len__` + `__getitem__`), but the test fails. Fix the class. Standard library only — do not import torch."
+  starter: |
+    class TinyDataset:
+        def __init__(self, n):
+            self.n = n
+            self._cursor = 0
+
+        def __getitem__(self, i):
+            # returns the current cursor value and advances (wrong!)
+            value = self._cursor
+            self._cursor += 1
+            return value
+  tests: |
+    def _fetch_batch(ds, indices):
+        # Emulates what DataLoader does: call __getitem__ for each index.
+        return [ds[i] for i in indices]
+
+    def test_getitem_is_a_pure_function_of_i():
+        ds = TinyDataset(5)
+        assert ds[0] == 0
+        assert ds[2] == 2
+        assert ds[4] == 4
+        # Calling the same index again must return the same thing.
+        assert ds[2] == 2
+
+    def test_getitem_does_not_depend_on_call_order():
+        ds = TinyDataset(5)
+        assert _fetch_batch(ds, [3, 1, 4]) == [3, 1, 4]
+        assert _fetch_batch(ds, [0, 2])    == [0, 2]
+
+    def test_len_reports_size():
+        assert len(TinyDataset(5)) == 5
+  explanation: "Two bugs. First, no `__len__` — add `def __len__(self): return self.n`. Second, `__getitem__` uses a mutable cursor so the return value depends on call order, violating the Dataset contract (samplers may request any index, workers each run their own copy, shuffled order differs per epoch). The fix: `def __getitem__(self, i): return i`, i.e. treat the dataset as a pure function from index to sample. Drop `self._cursor` entirely."
+  section: "1-dataset-protocol"
+  sectionTitle: "The Dataset protocol"
+
+- id: q20
+  type: fix-bug
+  prompt: "`StreamingDataset` is supposed to shard integer samples across `num_workers` so that across all workers, every sample is yielded exactly once. The starter yields every sample in every worker (4x duplication with 4 workers). Fix the sharding logic. Standard library only."
+  starter: |
+    class StreamingDataset:
+        def __init__(self, n):
+            self.n = n
+
+        def iter_for_worker(self, worker_id, num_workers):
+            # Currently ignores worker_id and yields everything in every worker.
+            for i in range(self.n):
+                yield i
+  tests: |
+    def _collect_all_workers(ds, num_workers):
+        # Simulate running __iter__ on each worker and concatenate.
+        all_items = []
+        for wid in range(num_workers):
+            all_items.extend(ds.iter_for_worker(wid, num_workers))
+        return all_items
+
+    def test_single_worker_yields_everything():
+        ds = StreamingDataset(10)
+        assert list(ds.iter_for_worker(0, 1)) == list(range(10))
+
+    def test_two_workers_are_disjoint_and_complete():
+        ds = StreamingDataset(10)
+        out = _collect_all_workers(ds, 2)
+        assert sorted(out) == list(range(10))
+
+    def test_four_workers_are_disjoint_and_complete():
+        ds = StreamingDataset(12)
+        out = _collect_all_workers(ds, 4)
+        assert sorted(out) == list(range(12))
+
+    def test_four_workers_uneven_division():
+        # 10 items, 4 workers -> counts like 3, 3, 2, 2 (any partition is fine)
+        ds = StreamingDataset(10)
+        out = _collect_all_workers(ds, 4)
+        assert sorted(out) == list(range(10))
+  explanation: "Add a modulo-sharding guard so each index is yielded by exactly one worker: `if i % num_workers == worker_id: yield i`. This is the same trick `IterableDataset` implementations use with `torch.utils.data.get_worker_info()` — each of the `num_workers` workers selects the subset of indices congruent to its `worker_id` mod `num_workers`. Across all workers every index is hit exactly once, which is the disjoint-and-complete invariant the tests check."
+  section: "2-iterable-dataset"
+  sectionTitle: "IterableDataset"
+
+- id: q21
+  type: fix-bug
+  prompt: "`collate_sequences` is supposed to pad variable-length integer-id sequences to the longest in the batch (padding with 0) and return a batched ids tensor plus a lengths list. The starter has bugs. Fix it. Standard library only — return plain nested lists, no torch."
+  starter: |
+    def collate_sequences(batch):
+        # batch is a list of dicts: [{"ids": [int, ...], "label": int}, ...]
+        # Expected output: {"ids": [[padded list], ...], "labels": [int, ...], "lengths": [int, ...]}
+        max_len = len(batch[0]["ids"])  # BUG: assumes first is longest
+        ids = []
+        for item in batch:
+            row = item["ids"]  # BUG: no padding applied
+            ids.append(row)
+        return {
+            "ids": ids,
+            "labels": [item["label"] for item in batch],
+            # BUG: lengths missing
+        }
+  tests: |
+    def test_pads_to_max_length():
+        batch = [
+            {"ids": [1, 2],          "label": 0},
+            {"ids": [3, 4, 5, 6],    "label": 1},
+            {"ids": [7],             "label": 0},
+        ]
+        out = collate_sequences(batch)
+        assert out["ids"] == [[1, 2, 0, 0], [3, 4, 5, 6], [7, 0, 0, 0]]
+
+    def test_lengths_are_original():
+        batch = [{"ids": [1, 2], "label": 0}, {"ids": [3, 4, 5], "label": 1}]
+        out = collate_sequences(batch)
+        assert out["lengths"] == [2, 3]
+
+    def test_labels_stacked_in_order():
+        batch = [{"ids": [1], "label": 9}, {"ids": [2, 3], "label": 8}, {"ids": [4], "label": 7}]
+        out = collate_sequences(batch)
+        assert out["labels"] == [9, 8, 7]
+
+    def test_single_item_batch():
+        batch = [{"ids": [5, 6, 7], "label": 1}]
+        out = collate_sequences(batch)
+        assert out["ids"]     == [[5, 6, 7]]
+        assert out["lengths"] == [3]
+        assert out["labels"]  == [1]
+  explanation: "Three bugs. (1) `max_len` must scan the whole batch: `max_len = max(len(item['ids']) for item in batch)`. (2) Each row must be padded: `row = item['ids'] + [0] * (max_len - len(item['ids']))`. (3) Include `lengths` in the output: `'lengths': [len(item['ids']) for item in batch]`. This mirrors what `torch.nn.utils.rnn.pad_sequence` plus a lengths tensor would do in real code — the stdlib version here makes the logic visible."
+  section: "5-collate-fn"
+  sectionTitle: "collate_fn"
+
+- id: q22
+  type: fix-bug
+  prompt: "`make_weights` should return per-sample weights for `WeightedRandomSampler` such that every class has equal expected sampling frequency, regardless of how many samples each class has. The starter uses the wrong weight formula, producing the opposite effect. Fix it. Standard library only."
+  starter: |
+    from collections import Counter
+
+    def make_weights(labels):
+        # Should weight rare classes MORE so they're sampled as often as common ones.
+        counts = Counter(labels)
+        # BUG: this weights common classes more, not less.
+        return [float(counts[lbl]) for lbl in labels]
+  tests: |
+    def test_rare_class_has_higher_per_sample_weight():
+        labels = [0] * 100 + [1] * 10  # class 1 is 10x rarer
+        w = make_weights(labels)
+        # any class-1 sample should outweigh any class-0 sample
+        assert w[-1] > w[0]
+
+    def test_total_weight_per_class_is_equal():
+        labels = [0] * 100 + [1] * 10
+        w = make_weights(labels)
+        total_0 = sum(wi for wi, lbl in zip(w, labels) if lbl == 0)
+        total_1 = sum(wi for wi, lbl in zip(w, labels) if lbl == 1)
+        assert abs(total_0 - total_1) < 1e-9
+
+    def test_three_classes_balance():
+        labels = [0] * 50 + [1] * 25 + [2] * 5
+        w = make_weights(labels)
+        totals = {c: 0.0 for c in (0, 1, 2)}
+        for wi, lbl in zip(w, labels):
+            totals[lbl] += wi
+        assert abs(totals[0] - totals[1]) < 1e-9
+        assert abs(totals[1] - totals[2]) < 1e-9
+  explanation: "The weight for a sample in class `c` should be `1 / count[c]`, not `count[c]`. That way each class contributes total weight `count[c] * (1 / count[c]) = 1`, so `WeightedRandomSampler` draws each class with equal expected frequency. The starter's `count[c]` scheme does the opposite — rare classes get tiny weights and are sampled even less often. Fix: `return [1.0 / counts[lbl] for lbl in labels]`."
+  section: "4-samplers"
+  sectionTitle: "Samplers"
+
+- id: q23
+  type: refactor
+  prompt: "`MyDataset` works but violates several conventions of the map-style Dataset protocol: it stores an unused length cache that can go stale, fetches items with a manual `for` loop inside `__getitem__`, and `__len__` calls the internal dunder. Refactor it to be idiomatic: remove `_cached_len`, let `__getitem__` index directly, and have `__len__` use `len` on the underlying list. All tests must pass. Standard library only."
+  starter: |
+    class MyDataset:
+        def __init__(self, items):
+            self._items = list(items)
+            self._cached_len = len(self._items)  # redundant cache
+
+        def __len__(self):
+            return self._items.__len__()
+
+        def __getitem__(self, i):
+            # walks the list manually instead of indexing it
+            count = 0
+            for x in self._items:
+                if count == i:
+                    return x
+                count += 1
+            raise IndexError(i)
+  tests: |
+    def test_len():
+        ds = MyDataset([10, 20, 30])
+        assert len(ds) == 3
+
+    def test_positive_index():
+        ds = MyDataset([10, 20, 30])
+        assert ds[0] == 10
+        assert ds[2] == 30
+
+    def test_negative_index():
+        ds = MyDataset([10, 20, 30])
+        assert ds[-1] == 30
+
+    def test_out_of_range_raises():
+        ds = MyDataset([10, 20, 30])
+        try:
+            _ = ds[5]
+        except IndexError:
+            return
+        assert False, "expected IndexError"
+
+    def test_iteration_via_getitem_fallback():
+        ds = MyDataset([10, 20, 30])
+        # legacy iteration protocol: Python calls __getitem__ with 0, 1, 2, ...
+        assert list(ds) == [10, 20, 30]
+  explanation: "Idiomatic version: drop `_cached_len` (stale-cache hazard); `__len__` returns `len(self._items)` (not `self._items.__len__()`, which bypasses the built-in and reads badly); `__getitem__` delegates to the list — `return self._items[i]` — which is O(1), supports negative indices for free, and raises `IndexError` automatically when out of range. The whole class becomes four lines. Calling dunders directly instead of built-ins signals an author who hasn't internalized the data model."
+  section: "1-dataset-protocol"
+  sectionTitle: "The Dataset protocol"
+
+- id: q24
+  type: refactor
+  prompt: "`WorkerSharder` yields integers `0..n-1` and manually tracks a counter `_emitted` inside `__iter__` to implement modulo sharding. Refactor: remove the `_emitted` counter; use `enumerate` (or just iterate `range`) and the sharding predicate directly. Also, the current code incorrectly mutates `self._emitted` — which means two concurrent iterators on the same instance share state. A generator-based fresh iterator fixes that. Standard library only."
+  starter: |
+    class WorkerSharder:
+        def __init__(self, n):
+            self.n = n
+            self._emitted = 0  # leaks across iterations
+
+        def __iter__(self):
+            self._emitted = 0  # manual reset is brittle
+            return self
+
+        def __next__(self):
+            # manual advance with state on self — not safe for multiple iterators
+            while self._emitted < self.n:
+                i = self._emitted
+                self._emitted += 1
+                if i % self._num_workers == self._worker_id:
+                    return i
+            raise StopIteration
+
+        def configure(self, worker_id, num_workers):
+            self._worker_id = worker_id
+            self._num_workers = num_workers
+  tests: |
+    def test_single_worker_yields_all():
+        ds = WorkerSharder(10)
+        ds.configure(0, 1)
+        assert list(ds) == list(range(10))
+
+    def test_two_workers_disjoint_complete():
+        all_out = []
+        for wid in range(2):
+            ds = WorkerSharder(10)
+            ds.configure(wid, 2)
+            all_out.extend(list(ds))
+        assert sorted(all_out) == list(range(10))
+
+    def test_two_independent_iterations_same_instance():
+        # Iterating the same instance twice must give the same full sequence.
+        ds = WorkerSharder(6)
+        ds.configure(0, 2)
+        first  = list(ds)
+        second = list(ds)
+        assert first == second
+
+    def test_four_workers_disjoint_complete():
+        all_out = []
+        for wid in range(4):
+            ds = WorkerSharder(20)
+            ds.configure(wid, 4)
+            all_out.extend(list(ds))
+        assert sorted(all_out) == list(range(20))
+  explanation: "Idiomatic version uses a generator in `__iter__`, eliminating `_emitted`, `__next__`, and the manual reset: `def __iter__(self):\n    for i in range(self.n):\n        if i % self._num_workers == self._worker_id:\n            yield i`. Every call to `iter(ds)` creates a fresh generator, so two iterations on the same instance are independent (the starter's `_emitted` was shared across calls — a real bug). No `__next__` method; no state leakage; half the lines. This is the `get_worker_info()`-driven sharding pattern reduced to its essentials."
+  section: "2-iterable-dataset"
+  sectionTitle: "IterableDataset"
+
+- id: q25
+  type: short-answer
+  question: "Why is it correct to say that, for a map-style `Dataset`, `__getitem__(i)` must be a pure function of `i`? What specifically breaks if it isn't?"
+  reference: "A map-style Dataset is consulted by samplers that may request any index in any order: `RandomSampler` yields a permutation, `WeightedRandomSampler` may request the same index multiple times, `SubsetRandomSampler` skips most indices. With `num_workers>0`, each worker process holds its own pickled copy of the dataset, so any mutable state advances independently in each worker. Across epochs, the shuffled order differs. If `__getitem__` depends on call order (e.g., advances a cursor, reads from a generator, returns different values on repeat calls), then: (a) the same `i` returns different samples in different workers or epochs, breaking reproducibility; (b) labels can silently drift out of sync with inputs if the cursor advances between input and label fetches; (c) repeat access via `WeightedRandomSampler` or validation passes gets the wrong item. Treating `__getitem__` as a pure function from index to sample is what lets PyTorch's sampler, worker, and shuffle machinery compose correctly."
+  explanation: "Key points the answer should hit: (1) samplers call indices in arbitrary order and may repeat them; (2) workers each hold an independent pickled copy of the dataset, so any per-instance cursor advances independently across workers; (3) the failure mode is silent — no crash, but labels can drift, repeated indices return different samples, and cross-epoch reproducibility breaks. A good answer distinguishes the Dataset contract (pure function) from IterableDataset (which *is* allowed to be stateful, because it owns its iteration order). An answer that just says 'because Python is functional' misses the actual mechanism."
+  section: "7-pitfalls"
+  sectionTitle: "Pitfalls"

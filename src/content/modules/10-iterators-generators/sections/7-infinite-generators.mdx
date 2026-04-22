@@ -1,0 +1,98 @@
+---
+kind: section
+title: "Infinite generators"
+order: 7
+moduleSlug: "10-iterators-generators"
+---
+
+Iterators are lazy, so nothing forbids one from being infinite. As long as the consumer doesn't ask for all of the values, an infinite stream is fine — and often the natural way to write something.
+
+`itertools` ships three infinite generators.
+
+**`count(start=0, step=1)` — integers up to infinity.**
+
+```python
+>>> from itertools import count
+>>> it = count()
+>>> next(it), next(it), next(it)
+(0, 1, 2)
+>>> it2 = count(10, 5)
+>>> next(it2), next(it2), next(it2)
+(10, 15, 20)
+```
+
+The canonical use is auto-numbering. Think of it as `range()` with no upper bound.
+
+**`cycle(iterable)` — loop forever.**
+
+```python
+>>> from itertools import cycle
+>>> it = cycle("abc")
+>>> [next(it) for _ in range(7)]
+['a', 'b', 'c', 'a', 'b', 'c', 'a']
+```
+
+`cycle` *buffers the input* the first time through — it has to, so it can replay it. Don't feed it a multi-gigabyte generator.
+
+**`repeat(value, times=None)` — same value over and over.**
+
+```python
+>>> from itertools import repeat
+>>> list(repeat("hi", 3))
+['hi', 'hi', 'hi']
+>>> it = repeat(0)          # infinite zeros
+>>> [next(it) for _ in range(4)]
+[0, 0, 0, 0]
+```
+
+With `times` given, `repeat` is bounded; without it, it's infinite. The common bounded use is as a fill stream for `zip` (`zip(keys, repeat(0))` to pair each key with zero).
+
+**Bounding them.**
+
+An infinite generator is only safe when you have a way to stop. Two standard techniques:
+
+```python
+>>> from itertools import islice, count, takewhile
+>>> list(islice(count(), 5))                        # first 5
+[0, 1, 2, 3, 4]
+>>> list(takewhile(lambda n: n < 100, count(step=7)))  # until predicate fails
+[0, 7, 14, 21, 28, 35, 42, 49, 56, 63, 70, 77, 84, 91, 98]
+```
+
+`islice` bounds by count; `takewhile` bounds by predicate. Both are lazy, so `count()` never runs past what's needed.
+
+Don't do this:
+
+```python
+>>> list(count())          # hangs forever, then MemoryError
+```
+
+`list()` consumes the entire iterator. With an infinite input, it never finishes.
+
+**The other infinite generator: `iter(callable, sentinel)`.**
+
+Remember the two-argument form of `iter` from section 1. It turns a poll-style callable into an iterator that stops when the callable returns the sentinel:
+
+```python
+with open("data.bin", "rb") as f:
+    for chunk in iter(lambda: f.read(4096), b""):
+        process(chunk)
+```
+
+Each `next()` calls `f.read(4096)`. When `read` returns `b""` (EOF), `StopIteration` fires and the `for` loop exits. This replaces the awkward `while True: chunk = f.read(...); if not chunk: break` pattern.
+
+Other uses:
+
+```python
+# Read lines from a socket-like object until it returns None
+for line in iter(conn.recv_line, None):
+    handle(line)
+
+# Pull from a queue until a sentinel marks "done"
+for job in iter(work_queue.get, STOP_SIGNAL):
+    run(job)
+```
+
+Anywhere you'd normally write `while True:` with a break-on-sentinel, `iter(callable, sentinel)` gives you a real iterator that plugs into the rest of the pipeline — `islice` it, `chain` it, `for` over it.
+
+> **Note:** a generator function that does `while True: yield ...` is also a perfectly good way to make an infinite stream. `count` and friends exist because they're implemented in C and slightly faster, but for anything non-trivial — a Fibonacci stream, a Markov chain, a backoff schedule — write a generator function.

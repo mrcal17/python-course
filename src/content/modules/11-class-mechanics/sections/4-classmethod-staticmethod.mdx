@@ -1,0 +1,81 @@
+---
+kind: section
+title: "classmethod and staticmethod"
+order: 4
+moduleSlug: "11-class-mechanics"
+---
+
+There are three flavors of function you can put in a class body: a plain method, a `@classmethod`, and a `@staticmethod`. All three are the same function object under the hood — the decorator just changes how the descriptor protocol binds them on lookup.
+
+| Decorator       | First arg     | Typical use                      |
+| --------------- | ------------- | -------------------------------- |
+| (none)          | `self`        | Instance behavior                |
+| `@classmethod`  | `cls`         | Alternative constructors, subclass-aware factories |
+| `@staticmethod` | nothing       | Utility functions grouped with the class |
+
+**Plain methods** are the default. Python passes the instance automatically when you call them through an instance. You've been writing these all along.
+
+**Classmethods** receive the class as the first argument. The canonical use is the **alternative constructor**:
+
+```python
+from datetime import date
+
+class Date:
+    def __init__(self, year: int, month: int, day: int) -> None:
+        self.year, self.month, self.day = year, month, day
+
+    @classmethod
+    def from_iso(cls, s: str):
+        y, m, d = s.split("-")
+        return cls(int(y), int(m), int(d))
+
+    @classmethod
+    def today(cls):
+        t = date.today()
+        return cls(t.year, t.month, t.day)
+```
+
+```python
+>>> Date.from_iso("2025-01-15")
+<Date object at 0x...>
+>>> Date.today()
+<Date object at 0x...>
+```
+
+The important detail is `return cls(...)` — not `return Date(...)`. If someone subclasses `Date`, their `SubDate.from_iso("2025-01-15")` correctly returns a `SubDate`, because `cls` is `SubDate` when called through the subclass. Hardcoding `Date(...)` would make the alternative constructor useless for subclasses. This is why `dict.fromkeys`, `datetime.fromtimestamp`, and `Path.home` are all classmethods rather than plain functions.
+
+**Staticmethods** are functions that happen to live in a class namespace. They don't receive `self` or `cls`; they don't care about instances or subclasses. The question to ask is "could this function live at module level?" If yes, and you're putting it on the class only for namespacing, use `@staticmethod`:
+
+```python
+class Temperature:
+    def __init__(self, celsius: float) -> None:
+        self.celsius = celsius
+
+    @staticmethod
+    def celsius_to_fahrenheit(c: float) -> float:
+        return c * 9 / 5 + 32
+```
+
+```python
+>>> Temperature.celsius_to_fahrenheit(100)
+212.0
+```
+
+You could have written `celsius_to_fahrenheit` as a module-level function. Putting it on `Temperature` is a judgment call about where readers would look for it. If it's purely utility with no reason to be overridden, `@staticmethod` says "this doesn't depend on the class." If you want subclasses to be able to override it (e.g. a `Kelvin` subclass changes the conversion), make it a `@classmethod` instead.
+
+**One more combination worth mentioning:** `@classmethod` + `@property`. Briefly allowed in Python 3.9–3.12 to stack them for a read-only class-level computed attribute:
+
+```python
+# Python 3.9-3.12 only; removed in 3.13
+class Config:
+    _data = {"debug": True}
+
+    @classmethod
+    @property
+    def summary(cls):
+        return f"{cls.__name__}: {cls._data}"
+```
+
+This was **removed in Python 3.13** because the combination had confusing interactions with descriptor chaining and was never really needed. If you want a class-level computed attribute today, the idiomatic alternatives are a metaclass property, a module-level function, or just a plain classmethod that users call with `()`. Don't write new code that relies on the stacked form.
+
+> **Note:** `@staticmethod` used to be required to avoid accidental `self` binding, but for pure utility functions many codebases skip it and just use module-level functions. It's fine either way; `@staticmethod` signals grouping intent and costs nothing.

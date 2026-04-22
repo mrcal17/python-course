@@ -1,0 +1,44 @@
+---
+kind: section
+title: "cProfile"
+order: 2
+moduleSlug: "33-profiling"
+---
+
+When the question stops being "which one-liner is faster" and becomes "my program takes 30 seconds and I don't know why", you want `cProfile`. It is the stdlib deterministic profiler: it hooks every function call and return, records the time in each, and at the end hands you a table of where your program spent its cycles.
+
+The simplest way to run it is as a module wrapper:
+
+```
+python -m cProfile -o out.prof my_script.py
+```
+
+That runs `my_script.py` under the profiler and writes a binary stats file to `out.prof`. You read that file with `pstats`:
+
+```python
+import pstats
+
+stats = pstats.Stats("out.prof")
+stats.strip_dirs()           # drop the file path prefix, shorter output
+stats.sort_stats("cumulative")
+stats.print_stats(20)        # top 20 rows
+```
+
+The output has six columns that matter:
+
+- `ncalls` — how many times the function was called.
+- `tottime` — total seconds spent *inside this function*, excluding time in anything it called.
+- `percall` — `tottime / ncalls`.
+- `cumtime` — total seconds including callees. If `main()` takes 10s and calls `parse()` which takes 9s, `main`'s `cumtime` is 10 and `parse`'s is 9.
+- `percall` (second one) — `cumtime / ncalls`.
+- `filename:lineno(function)` — where the function is.
+
+The sort order is the most important knob. `sort_stats("cumulative")` shows you the top of the call tree — useful for "why is the whole program slow." `sort_stats("tottime")` shows you the functions that burned the most time doing their own work — useful for "which function should I optimize first."
+
+Here is a concrete reading. Suppose you profile a script and the top `cumtime` row is `main()` at 12.4s, which calls `process_all()` at 12.0s, which calls `parse_record()` 50,000 times for `tottime` 8.0s. `parse_record` is your hot function — it did 8 seconds of its own work — and you now have a target.
+
+> **Note:** The `cProfile` overhead is not zero. Instrumenting every call adds perhaps 10-30% to runtime on a typical program. That's fine for relative comparisons — the hot function is still the hot function — but do not report "my program takes 12s" from a cProfile run as if that's the production number. Re-measure without the profiler once you've identified what to fix.
+
+One gotcha bites everyone eventually. You profile a script, the top-`tottime` row is `pickle.loads` or `json.loads` or `re.compile`, and you think "the standard library is slow." It isn't. What's actually happening is that your program spends most of its time deserializing, or parsing, or compiling regexes — and the fix is almost never to speed up the library, it's to *do less of it*. If `re.compile` is hot, you're compiling a regex inside a loop; hoist the compile out. If `json.loads` is hot, maybe you're parsing the same file twice, or parsing line-by-line when you could parse once. The profiler is pointing at the symptom; the cause is one level up the stack, which is why `cumtime` sorted by caller is often more illuminating than `tottime`.
+
+`pstats.Stats` can also filter: `stats.print_stats("my_module")` restricts the output to functions in files matching `my_module`. Useful when you're drowning in stdlib noise and only care about your own code.

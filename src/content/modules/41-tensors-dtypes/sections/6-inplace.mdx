@@ -1,0 +1,88 @@
+---
+kind: section
+title: "In-place operations (the trailing underscore)"
+order: 6
+moduleSlug: "41-tensors-dtypes"
+---
+
+PyTorch follows a naming convention borrowed from Ruby: methods with a trailing underscore mutate the tensor in place; the versions without the underscore return a new tensor and leave the original alone.
+
+```python
+>>> import torch
+>>> x = torch.tensor([1.0, 2.0, 3.0])
+>>> y = torch.tensor([10.0, 20.0, 30.0])
+>>> x + y                      # returns a new tensor
+tensor([11., 22., 33.])
+>>> x                          # unchanged
+tensor([1., 2., 3.])
+>>> x.add_(y)                  # in place; returns x too for chaining
+tensor([11., 22., 33.])
+>>> x                          # mutated
+tensor([11., 22., 33.])
+```
+
+The pattern is consistent across the API. `.add_()`, `.mul_()`, `.div_()`, `.sub_()`, `.pow_()`, `.zero_()`, `.fill_()`, `.normal_()`, `.uniform_()`, `.copy_()`, `.clamp_()`, `.abs_()`. Any time you see a method whose name ends in `_`, it mutates `self` and returns `self`. It's easy to overlook in a diff — `x.add(y)` and `x.add_(y)` are one character apart and mean completely different things.
+
+### Why you'd use them
+
+The obvious reason: memory. `x.add_(y)` reuses `x`'s buffer. `x + y` allocates a fresh buffer for the result. On a single 1000-element tensor this is invisible; on a 100-million-parameter gradient update, it's the difference between "fits on the GPU" and "OOM."
+
+The optimizer step is the canonical place in-place ops matter. A naive weight update would allocate a new tensor per parameter per step:
+
+```python
+param = param - lr * param.grad         # allocates a new tensor
+```
+
+The in-place form reuses the existing buffer:
+
+```python
+param.sub_(lr * param.grad)             # mutates in place
+```
+
+Or, even better, without the temporary for `lr * param.grad`:
+
+```python
+param.add_(param.grad, alpha=-lr)
+```
+
+This is exactly what `torch.optim.SGD.step()` does internally. Optimizers are written in the in-place dialect because anything else would double memory usage during the update.
+
+### The autograd pitfalls
+
+Here's where it gets interesting. In-place ops compose badly with autograd, and PyTorch will stop you from doing the unsafe versions.
+
+**Pitfall 1: in-place on a leaf that requires grad.**
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> x.add_(1)
+RuntimeError: a leaf Variable that requires grad is being used in an in-place
+operation.
+```
+
+A leaf with `requires_grad=True` is typically a model parameter. Mutating it in place would invalidate the graph that depends on its current value (if any forward pass has already used it, the stored activations assume its *previous* value). PyTorch refuses. The optimizer step gets around this by running under `torch.no_grad()`, which disables autograd tracking for the mutation — see `optimizer.zero_grad` and the `@torch.no_grad()` wrappers in the optimizer source.
+
+**Pitfall 2: in-place on a non-leaf whose graph still needs it.**
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> y = x * 2
+>>> z = y.sin()                      # backward needs cos(y), so y is saved
+>>> y.add_(1)                        # mutating y
+>>> z.sum().backward()
+RuntimeError: one of the variables needed for gradient computation has been
+modified by an inplace operation
+```
+
+When autograd saves a tensor for backward (here, `y` is needed because `d/dy sin(y) = cos(y)` at backward time), mutating that saved tensor invalidates the gradient. PyTorch detects this at `.backward()` time and raises. You won't see it until you actually call backward, which is unfortunate — the bug reports at the scene of the crime, not the scene of the crime's setup.
+
+### When is in-place safe?
+
+- Inside optimizer steps, under `torch.no_grad()` or `@torch.no_grad()`.
+- In inference code (no graph, no risk).
+- When initializing tensors: `weights.normal_(mean=0, std=0.01)` is fine because the tensor isn't in a graph yet.
+- When you *know* the tensor isn't saved for backward — which usually means it's a scratch tensor you just created, or it doesn't require grad.
+
+When is it unsafe? Pretty much anywhere in your forward pass on tensors that take part in autograd. If you find yourself reaching for an in-place op in the middle of a model, write the non-in-place version first and only optimize when the profiler says you need to. Memory wins from aggressive in-place in model code are usually small, and the autograd errors are painful.
+
+> **Note:** this is one place where PyTorch diverges cleanly from NumPy. NumPy's in-place ops (`+=`, `a.fill(0)`, `np.add(a, b, out=a)`) are purely a memory/performance choice — there's no autograd to worry about. In PyTorch you're balancing memory against graph correctness, and in most model code the graph wins.

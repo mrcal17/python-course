@@ -1,0 +1,45 @@
+---
+kind: section
+title: "String representation: __repr__ vs __str__"
+order: 3
+moduleSlug: "01-data-model"
+---
+
+Every object in Python has two string forms, and they have different jobs.
+
+`__repr__` is the *unambiguous* representation — aimed at developers. When you type an object's name into the REPL, when it appears inside a list or dict, when you call `repr(x)` — that's `__repr__` talking. The goal is that it contain enough information to identify the object; ideally, `eval(repr(x))` would recreate `x`. (Often impractical, but a good north star.)
+
+`__str__` is the *human-friendly* representation — aimed at end users. `print(x)` and `str(x)` call this one. It can be lossy, pretty, localized, whatever suits the display.
+
+Here's the kicker: if you define only `__repr__`, Python uses it for both. If you define only `__str__`, `__repr__` stays as the unhelpful default (`<__main__.Vector2D object at 0x7f...>`). So **if you only implement one, implement `__repr__`**.
+
+```python
+class Vector2D:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+
+    def __repr__(self) -> str:
+        return f"Vector2D({self.x!r}, {self.y!r})"
+
+    def __str__(self) -> str:
+        return f"({self.x}, {self.y})"
+```
+
+```python
+>>> v = Vector2D(3, 4)
+>>> v
+Vector2D(3, 4)
+>>> print(v)
+(3, 4)
+>>> repr(v)
+'Vector2D(3, 4)'
+>>> str(v)
+'(3, 4)'
+>>> [v, v]
+[Vector2D(3, 4), Vector2D(3, 4)]
+```
+
+Notice the `!r` in the f-string: that calls `repr` on `self.x` and `self.y`. That's what makes `repr(Vector2D("3", "4"))` produce `Vector2D('3', '4')` — with the quotes — rather than `Vector2D(3, 4)`, which would be ambiguous.
+
+> **Note:** A common bug: writing `def __repr__(self): return f"({self.x}, {self.y})"` and wondering why your vector looks indistinguishable from a tuple in the REPL. The whole point of `__repr__` is disambiguation. Include the type name.

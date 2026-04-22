@@ -1,0 +1,609 @@
+- id: q01
+  type: mcq
+  question: "What is the context manager protocol?"
+  choices:
+    - "A single method `__with__(self)` called by Python on entering a `with` block."
+    - "Two methods — `__enter__(self)` and `__exit__(self, exc_type, exc_value, traceback)` — where `__enter__`'s return value is bound to `as name` and `__exit__` runs on every exit path."
+    - "Any class that inherits from `contextlib.ContextManager`."
+    - "A decorator `@with` applied to a function, which Python then calls twice."
+  answer: 1
+  explanation: "The protocol is just the two dunder methods. Python calls `__enter__` when entering the block (its return value becomes `as name`), then calls `__exit__` when leaving — normal exit, exception, `return`, `break`, `continue`, any path. Inheritance and decorators are not required; any object with those two methods is a context manager."
+  section: "2-enter-exit"
+  sectionTitle: "__enter__ and __exit__"
+
+- id: q02
+  type: mcq
+  question: "A `with` block's body raises an exception. What determines whether the exception keeps propagating after `__exit__` runs?"
+  choices:
+    - "The exception is always swallowed — that's what `with` is for."
+    - "The exception is always propagated — `__exit__` cannot change that."
+    - "`__exit__`'s return value: truthy suppresses the exception, falsy (or `None`) lets it propagate."
+    - "Whether `__exit__` itself raises a new exception."
+  answer: 2
+  explanation: "`__exit__` controls propagation via its return value. Return `True` (or any truthy value) and Python treats the exception as handled. Return `None` / `False` and the exception continues propagating as if `__exit__` had never been called. Almost all context managers should return `None` — silently swallowing exceptions is a common source of hidden bugs. `contextlib.suppress` is the one idiom that makes suppression explicit and visible."
+  section: "2-enter-exit"
+  sectionTitle: "__enter__ and __exit__"
+
+- id: q03
+  type: mcq
+  question: "Why prefer `with open(path) as f:` over `f = open(path); try: ...; finally: f.close()`?"
+  choices:
+    - "`with` is faster at runtime — Python bytecode skips the setup overhead."
+    - "`with` makes setup and teardown one statement, can't forget the `finally`, and scales cleanly to multiple managers without nesting."
+    - "`try` / `finally` is deprecated in Python 3.12."
+    - "`with` enables garbage collection of the file; `try` / `finally` does not."
+  answer: 1
+  explanation: "The `with` version and the `try` / `finally` version do the same thing, but `with` keeps acquisition and release in a single statement, makes forgetting the cleanup impossible, and composes to multiple resources without nested indentation. None of the other options is true — `try` / `finally` is still valid Python, performance is comparable, and GC works the same either way."
+  section: "1-with-statement"
+  sectionTitle: "The with statement"
+
+- id: q04
+  type: mcq
+  question: "Inside a `@contextlib.contextmanager` generator, why do you wrap `yield` in `try` / `finally`?"
+  choices:
+    - "It's optional — the decorator handles exceptions for you."
+    - "Because if the `with` body raises, the exception is re-raised at the `yield`; without a `try` / `finally`, the teardown code after `yield` never runs."
+    - "Because Python deprecates bare generators in 3.12."
+    - "To catch `StopIteration` from the yield."
+  answer: 1
+  explanation: "`contextlib.contextmanager` routes an exception from the `with` body back into the generator by `.throw()`-ing it at the paused `yield`. If you didn't wrap with `try` / `finally`, the throw propagates out of the generator immediately and the teardown code below `yield` is skipped. This is exactly the resource leak `with` is supposed to prevent — except inside a generator-based context manager, *you* are implementing the guarantee, so *you* have to write the `try` / `finally`."
+  section: "3-contextlib-contextmanager"
+  sectionTitle: "@contextlib.contextmanager"
+
+- id: q05
+  type: mcq
+  question: "In `with a, b:` (two managers on one line), what is the exit order on a clean exit?"
+  choices:
+    - "`a.__exit__` runs first, then `b.__exit__` — left to right."
+    - "`b.__exit__` runs first, then `a.__exit__` — right to left (LIFO, same as nested `with`)."
+    - "Both run concurrently."
+    - "Only the outermost manager's `__exit__` runs; the inner one is skipped on clean exit."
+  answer: 1
+  explanation: "`with a, b:` is exactly equivalent to `with a: with b:`. Entry is left-to-right (`a` first, then `b`); exit is right-to-left (`b` first, then `a`). Last-in-first-out, just like a stack. This matters when teardown order is significant — for example, you close the file before releasing the lock that protects it, not after."
+  section: "4-nested-and-multiple"
+  sectionTitle: "Nested and multiple context managers"
+
+- id: q06
+  type: mcq
+  question: "When is `contextlib.ExitStack` the right tool?"
+  choices:
+    - "When you have exactly two context managers to run."
+    - "When you need `async with`."
+    - "When the number of context managers is dynamic (e.g. one per item in a list), or when you want all-or-nothing acquisition that safely unwinds on partial failure."
+    - "When you need to suppress exceptions."
+  answer: 2
+  explanation: "`ExitStack` solves two problems the comma/parenthesized `with` forms can't: (1) you don't know how many managers until runtime (`for p in paths: stack.enter_context(open(p))`), and (2) if acquisition of the Nth manager fails, the first N-1 are still cleaned up because they were registered with the stack. `AsyncExitStack` is the async sibling. Exception suppression is a job for `contextlib.suppress`."
+  section: "4-nested-and-multiple"
+  sectionTitle: "Nested and multiple context managers"
+
+- id: q07
+  type: mcq
+  question: "What does `contextlib.nullcontext(value)` do?"
+  choices:
+    - "Raises `TypeError` — `None` cannot be a context manager."
+    - "Runs `value.close()` on exit."
+    - "Returns `value` from `__enter__` and does nothing on `__exit__` — a no-op context manager for conditional-CM patterns."
+    - "Disables all other context managers in the block."
+  answer: 2
+  explanation: "`nullcontext(value)` is a do-nothing context manager whose `__enter__` returns `value`. It exists for conditional-manager patterns: `cm = lock if locking else nullcontext()` lets a single `with cm:` block work in both modes. It's also useful when a function accepts either a path (open a new file, needs closing) or an already-open file (must not close) — wrap the already-open case in `nullcontext(file)` and the `with` block does the right thing either way."
+  section: "5-contextlib-helpers"
+  sectionTitle: "contextlib helpers"
+
+- id: q08
+  type: mcq
+  question: "Why is `contextlib.suppress(FileNotFoundError)` better than `try: ... except FileNotFoundError: pass` around a single line?"
+  choices:
+    - "It's meaningfully faster at runtime."
+    - "It makes the intent — 'I know this might raise and I don't care' — visible at a glance and harder to misread as accidental swallowing."
+    - "It rethrows the exception after suppressing it."
+    - "It suppresses all exceptions, not just `FileNotFoundError`."
+  answer: 1
+  explanation: "`suppress` is readability, not performance. The `with suppress(FileNotFoundError):` header announces the intent loudly, so a reader doesn't mistake a three-line `try` / `except: pass` for a missing `log.exception` call. It's still the wrong tool when you want to *handle* the exception — there you use `try` / `except`. `suppress` specifically catches only the types you list; it doesn't catch everything."
+  section: "5-contextlib-helpers"
+  sectionTitle: "contextlib helpers"
+
+- id: q09
+  type: mcq
+  question: "Which statement about generator-based context managers is correct?"
+  choices:
+    - "Each call to the decorated function returns a fresh context manager — so `with make_cm():` works every time, but saving `cm = make_cm()` and using `cm` in two `with` blocks will fail on the second."
+    - "They can be entered from multiple threads simultaneously without issue."
+    - "They do not need `try` / `finally` around `yield` because the decorator handles it."
+    - "They cannot return a value from `__enter__` — `yield` must be bare."
+  answer: 0
+  explanation: "A `@contextmanager` generator is one-shot: each call returns a fresh context manager (a generator), and entering it advances the generator to its `yield`, which it can only do once. To make the manager work repeatedly, call the decorated function again each time — that's why `with transaction(conn):` works in a loop: you get a new generator per iteration. For true reusable/reentrant behavior, write a class or use `contextlib.ContextDecorator`."
+  section: "3-contextlib-contextmanager"
+  sectionTitle: "@contextlib.contextmanager"
+
+- id: q10
+  type: mcq
+  question: "What is the cleanest way to make a class method double as a decorator *and* a context manager (like `unittest.mock.patch`)?"
+  choices:
+    - "Define `__enter__`, `__exit__`, *and* `__call__` manually — there is no helper."
+    - "Inherit from `contextlib.ContextDecorator` (or use `@contextlib.contextmanager` on a generator, which already inherits from it) — it gives you decorator behavior for free from `__enter__` / `__exit__`."
+    - "Use `functools.wraps` on `__enter__`."
+    - "Define `__enter__` / `__exit__` and set `@staticmethod` on the class."
+  answer: 1
+  explanation: "`contextlib.ContextDecorator` is a tiny mixin that adds a `__call__` implementation: decorating a function with an instance of the class wraps the function body in `with self: ...`. Generator-based context managers (`@contextmanager`) already inherit from it, which is why `@timed('x')` works as both `with timed('x'):` and as a decorator on a function. That dual behavior is exactly what `unittest.mock.patch` uses."
+  section: "6-patterns"
+  sectionTitle: "Patterns"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Noisy:
+        def __enter__(self):
+            print("enter")
+            return "the handle"
+        def __exit__(self, exc_type, exc_value, tb):
+            print("exit")
+
+    with Noisy() as h:
+        print(h)
+  accepted:
+    - "enter\nthe handle\nexit"
+    - "enter\nthe handle\nexit\n"
+  explanation: "`__enter__` runs and prints `enter`, and its return value (`\"the handle\"`) is what `as h` binds to — not the `Noisy` instance itself. The body prints `the handle`. Then `__exit__` runs and prints `exit`. Return value of `__enter__` is the thing bound to `as name`; returning `self` is a common convention but not required."
+  section: "2-enter-exit"
+  sectionTitle: "__enter__ and __exit__"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Swallow:
+        def __enter__(self):
+            return self
+        def __exit__(self, exc_type, exc_value, tb):
+            if exc_type is ValueError:
+                print("caught ValueError")
+                return True
+            return None
+
+    try:
+        with Swallow():
+            raise ValueError("x")
+        print("after with 1")
+    except ValueError:
+        print("propagated 1")
+
+    try:
+        with Swallow():
+            raise TypeError("x")
+        print("after with 2")
+    except TypeError:
+        print("propagated 2")
+  accepted:
+    - "caught ValueError\nafter with 1\npropagated 2"
+    - "caught ValueError\nafter with 1\npropagated 2\n"
+  explanation: "First block: body raises `ValueError`. `__exit__` returns `True`, which suppresses the exception — so execution continues after the `with`, printing `after with 1`. Second block: body raises `TypeError`. `__exit__` returns `None` (falsy), so the exception keeps propagating and is caught by the outer `except`, printing `propagated 2`. Only a truthy return from `__exit__` suppresses."
+  section: "2-enter-exit"
+  sectionTitle: "__enter__ and __exit__"
+
+- id: q13
+  type: predict-output
+  code: |
+    from contextlib import contextmanager
+
+    @contextmanager
+    def tracer(name):
+        print(f"enter {name}")
+        try:
+            yield name
+        finally:
+            print(f"exit {name}")
+
+    with tracer("outer"), tracer("inner") as x:
+        print(f"body {x}")
+  accepted:
+    - "enter outer\nenter inner\nbody inner\nexit inner\nexit outer"
+    - "enter outer\nenter inner\nbody inner\nexit inner\nexit outer\n"
+  explanation: "Entry is left to right: outer first, then inner. `as x` binds to the inner manager's yielded value, `\"inner\"`. The body runs. Exit is right to left (LIFO): inner exits first, then outer. This is the same as writing `with tracer(\"outer\"): with tracer(\"inner\") as x: ...`."
+  section: "4-nested-and-multiple"
+  sectionTitle: "Nested and multiple context managers"
+
+- id: q14
+  type: predict-output
+  code: |
+    from contextlib import contextmanager
+
+    @contextmanager
+    def no_finally():
+        print("setup")
+        yield
+        print("teardown")
+
+    try:
+        with no_finally():
+            raise RuntimeError("boom")
+    except RuntimeError:
+        print("caught")
+  accepted:
+    - "setup\ncaught"
+    - "setup\ncaught\n"
+  explanation: "`no_finally` doesn't wrap its `yield` in `try` / `finally`. When the body raises, the exception is thrown back into the generator at the `yield`, which propagates straight out of the generator — so the `print(\"teardown\")` line after `yield` never runs. The exception is then caught by the outer `except`, printing `caught`. This is exactly the bug that motivates the `try` / `finally` rule for generator-based context managers."
+  section: "3-contextlib-contextmanager"
+  sectionTitle: "@contextlib.contextmanager"
+
+- id: q15
+  type: predict-output
+  code: |
+    from contextlib import ExitStack
+
+    class R:
+        def __init__(self, n):
+            self.n = n
+        def __enter__(self):
+            print(f"enter {self.n}")
+            return self
+        def __exit__(self, *exc):
+            print(f"exit {self.n}")
+
+    with ExitStack() as stack:
+        for i in range(3):
+            stack.enter_context(R(i))
+        print("body")
+  accepted:
+    - "enter 0\nenter 1\nenter 2\nbody\nexit 2\nexit 1\nexit 0"
+    - "enter 0\nenter 1\nenter 2\nbody\nexit 2\nexit 1\nexit 0\n"
+  explanation: "`ExitStack.enter_context` registers the manager and calls its `__enter__` immediately — so we see `enter 0`, `enter 1`, `enter 2` in order. The body prints. Then the stack unwinds in LIFO order on exit: 2, 1, 0. This dynamic-count behavior is the main reason to reach for `ExitStack` instead of a comma-separated `with`."
+  section: "4-nested-and-multiple"
+  sectionTitle: "Nested and multiple context managers"
+
+- id: q16
+  type: predict-output
+  code: |
+    import io
+    from contextlib import redirect_stdout
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        print("captured")
+    print("normal")
+    print(buf.getvalue(), end="")
+  accepted:
+    - "normal\ncaptured"
+    - "normal\ncaptured\n"
+  explanation: "Inside the `with`, `sys.stdout` points at `buf`, so `print(\"captured\")` writes into the `StringIO` instead of the terminal — nothing visible yet. On exit, stdout is restored, and `print(\"normal\")` writes normally. Finally we dump `buf.getvalue()` — which contains `\"captured\\n\"` — producing the second line of output. `end=\"\"` avoids a trailing blank line from the already-present newline in the buffer."
+  section: "5-contextlib-helpers"
+  sectionTitle: "contextlib helpers"
+
+- id: q17
+  type: predict-output
+  code: |
+    from contextlib import contextmanager
+
+    @contextmanager
+    def transaction(log):
+        log.append("begin")
+        try:
+            yield log
+        except Exception:
+            log.append("rollback")
+            raise
+        else:
+            log.append("commit")
+
+    log = []
+    try:
+        with transaction(log):
+            log.append("work")
+            raise ValueError("bad")
+    except ValueError:
+        pass
+
+    with transaction(log):
+        log.append("work2")
+
+    print(log)
+  accepted:
+    - "['begin', 'work', 'rollback', 'begin', 'work2', 'commit']"
+    - "['begin', 'work', 'rollback', 'begin', 'work2', 'commit']\n"
+  explanation: "First block: `begin` logged, `work` logged, `ValueError` raised. The `except Exception:` branch logs `rollback` and re-raises. The `except ValueError: pass` in the outer scope swallows it. Second block: `begin`, `work2`, no exception, so the `else` runs and logs `commit`. Classic commit-or-rollback pattern; the `raise` after `rollback` is what lets the caller still see the error."
+  section: "6-patterns"
+  sectionTitle: "Patterns"
+
+- id: q18
+  type: predict-output
+  code: |
+    from contextlib import contextmanager, nullcontext
+
+    @contextmanager
+    def locked():
+        print("lock acquired")
+        try:
+            yield
+        finally:
+            print("lock released")
+
+    for use_lock in (True, False):
+        cm = locked() if use_lock else nullcontext()
+        with cm:
+            print(f"work (locking={use_lock})")
+  accepted:
+    - "lock acquired\nwork (locking=True)\nlock released\nwork (locking=False)"
+    - "lock acquired\nwork (locking=True)\nlock released\nwork (locking=False)\n"
+  explanation: "First iteration: `use_lock=True`, `cm` is a real `locked()` manager — prints `lock acquired`, body prints, teardown prints `lock released`. Second iteration: `use_lock=False`, `cm` is `nullcontext()` — `__enter__` does nothing, body prints, `__exit__` does nothing. This is the conditional-CM pattern: one `with` block, two runtime behaviors."
+  section: "5-contextlib-helpers"
+  sectionTitle: "contextlib helpers"
+
+- id: q19
+  type: fix-bug
+  prompt: "`DBConn` should be usable as a context manager that closes the connection on every exit path. The tests fail. Fix it."
+  starter: |
+    class DBConn:
+        def __init__(self):
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+  tests: |
+    def test_used_as_context_manager_clean_exit():
+        c = DBConn()
+        with c as conn:
+            assert conn is c
+            assert c.closed is False
+        assert c.closed is True
+
+    def test_used_as_context_manager_on_exception():
+        c = DBConn()
+        try:
+            with c:
+                raise RuntimeError("boom")
+        except RuntimeError:
+            pass
+        assert c.closed is True
+
+    def test_exception_still_propagates():
+        c = DBConn()
+        raised = False
+        try:
+            with c:
+                raise ValueError("bad")
+        except ValueError:
+            raised = True
+        assert raised is True
+  explanation: "The starter has no `__enter__` / `__exit__`, so `with c:` raises `TypeError: object does not support the context manager protocol`. Add `def __enter__(self): return self` (so `as conn` binds to the instance) and `def __exit__(self, exc_type, exc_value, tb): self.close()` — with *no return statement*, so it returns `None` and exceptions keep propagating. Returning `True` from `__exit__` would make the third test fail, because the `ValueError` would be suppressed."
+  section: "2-enter-exit"
+  sectionTitle: "__enter__ and __exit__"
+
+- id: q20
+  type: fix-bug
+  prompt: "`safe_open` is supposed to guarantee the file is closed even if the body raises, but the `file.closed` check fails when the body raises. Fix it."
+  starter: |
+    from contextlib import contextmanager
+
+    @contextmanager
+    def safe_open(path, mode="r"):
+        f = open(path, mode)
+        yield f
+        f.close()
+  tests: |
+    import os
+    import tempfile
+
+    def _tmpfile():
+        fd, p = tempfile.mkstemp()
+        os.close(fd)
+        return p
+
+    def test_clean_exit_closes():
+        path = _tmpfile()
+        try:
+            with safe_open(path) as f:
+                data = f.read()
+            assert f.closed is True
+        finally:
+            os.unlink(path)
+
+    def test_exception_still_closes():
+        path = _tmpfile()
+        captured = {}
+        try:
+            try:
+                with safe_open(path) as f:
+                    captured["f"] = f
+                    raise RuntimeError("boom")
+            except RuntimeError:
+                pass
+            assert captured["f"].closed is True
+        finally:
+            os.unlink(path)
+  explanation: "The bug is classic: `yield f` is not wrapped in `try` / `finally`. When the body raises, the exception is thrown back into the generator at the `yield` and propagates straight out — so `f.close()` never runs. Fix: wrap it: `try: yield f\\n finally: f.close()`. This is the core rule for generator-based context managers: if there is a teardown that must happen, it belongs in a `finally` block around the `yield`."
+  section: "3-contextlib-contextmanager"
+  sectionTitle: "@contextlib.contextmanager"
+
+- id: q21
+  type: fix-bug
+  prompt: "`open_all` is supposed to open N files and guarantee they all get closed, even if one of the opens fails. The test shows a leak. Fix it using the right contextlib tool."
+  starter: |
+    from contextlib import contextmanager
+
+    @contextmanager
+    def open_all(paths):
+        files = [open(p) for p in paths]
+        try:
+            yield files
+        finally:
+            for f in files:
+                f.close()
+  tests: |
+    import os
+    import tempfile
+
+    def _tmpfile():
+        fd, p = tempfile.mkstemp()
+        os.close(fd)
+        return p
+
+    def test_all_close_on_partial_failure():
+        good = [_tmpfile() for _ in range(3)]
+        bad = "/does/not/exist/nope.txt"
+        try:
+            opened_refs = []
+            try:
+                with open_all(good + [bad]) as files:
+                    opened_refs.extend(files)
+            except (FileNotFoundError, OSError):
+                pass
+            # The three good files were opened before the bad one failed.
+            # Even though the context body never ran, they must all be closed.
+            # We can't access them directly after the failure — but the test
+            # succeeds by reaching this line without leaking file descriptors
+            # (verified by reopening them).
+            for p in good:
+                with open(p) as f:
+                    f.read()
+        finally:
+            for p in good:
+                os.unlink(p)
+  explanation: "The starter's bug: `[open(p) for p in paths]` runs the comprehension eagerly, and if the Nth open fails, the first N-1 are already open but the `try: yield` has never started — so the `finally` never runs, and they leak. The fix is `contextlib.ExitStack`: register each open on the stack as you go, and if any open fails, the stack unwinds and cleans up what was acquired so far. Replacement body:\n\n```\nfrom contextlib import ExitStack\n@contextmanager\ndef open_all(paths):\n    with ExitStack() as stack:\n        files = [stack.enter_context(open(p)) for p in paths]\n        yield files\n```\n\nNow the comprehension registers each file on the stack as it opens it, so a failure midway still triggers cleanup of the earlier opens."
+  section: "4-nested-and-multiple"
+  sectionTitle: "Nested and multiple context managers"
+
+- id: q22
+  type: fix-bug
+  prompt: "`override_attr` should temporarily set an attribute and restore it on exit — but the test shows the attribute isn't restored after an exception. Fix it."
+  starter: |
+    from contextlib import contextmanager
+
+    @contextmanager
+    def override_attr(obj, name, value):
+        old = getattr(obj, name)
+        setattr(obj, name, value)
+        yield
+        setattr(obj, name, old)
+  tests: |
+    class Box:
+        level = "info"
+
+    def test_restored_on_clean_exit():
+        b = Box()
+        with override_attr(b, "level", "debug"):
+            assert b.level == "debug"
+        assert b.level == "info"
+
+    def test_restored_on_exception():
+        b = Box()
+        try:
+            with override_attr(b, "level", "debug"):
+                raise RuntimeError("boom")
+        except RuntimeError:
+            pass
+        assert b.level == "info"
+
+    def test_nested_overrides():
+        b = Box()
+        with override_attr(b, "level", "warn"):
+            assert b.level == "warn"
+            with override_attr(b, "level", "debug"):
+                assert b.level == "debug"
+            assert b.level == "warn"
+        assert b.level == "info"
+  explanation: "Same bug as q20 in a different costume: `yield` is not wrapped in `try` / `finally`, so on exception the restore line is skipped. Fix: `try: yield\\n finally: setattr(obj, name, old)`. That's enough to make all three tests pass — the nested case works because each `override_attr` captures its own `old` before changing, so restoring on exit unwinds to exactly whatever the enclosing override had set."
+  section: "6-patterns"
+  sectionTitle: "Patterns"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `process_files` to use a single `with` statement and `contextlib.ExitStack` to manage a dynamic number of files. Remove the manual open/close bookkeeping and the `try` / `finally`. All tests must still pass."
+  starter: |
+    def process_files(paths):
+        files = []
+        results = []
+        try:
+            for p in paths:
+                files.append(open(p))
+            for f in files:
+                results.append(f.read())
+        finally:
+            for f in files:
+                try:
+                    f.close()
+                except Exception:
+                    pass
+        return results
+  tests: |
+    import os
+    import tempfile
+
+    def _tmpfile(contents):
+        fd, p = tempfile.mkstemp(text=True)
+        with os.fdopen(fd, "w") as f:
+            f.write(contents)
+        return p
+
+    def test_reads_all_files():
+        paths = [_tmpfile("one"), _tmpfile("two"), _tmpfile("three")]
+        try:
+            assert process_files(paths) == ["one", "two", "three"]
+        finally:
+            for p in paths:
+                os.unlink(p)
+
+    def test_empty_list():
+        assert process_files([]) == []
+  explanation: "With `ExitStack`, the whole thing collapses to:\n\n```\nfrom contextlib import ExitStack\ndef process_files(paths):\n    with ExitStack() as stack:\n        files = [stack.enter_context(open(p)) for p in paths]\n        return [f.read() for f in files]\n```\n\nOne `with`, one comprehension per phase, zero manual `try` / `finally`. The stack guarantees that every file that was successfully opened gets closed on exit — including in the middle-of-opening-failure case the starter didn't handle. Empty list works trivially: the stack has nothing registered, the `with` enters and exits, we return `[]`."
+  section: "4-nested-and-multiple"
+  sectionTitle: "Nested and multiple context managers"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `Timer` from a class-based context manager to a generator-based one using `@contextlib.contextmanager`. Keep the same public behavior: `with timer(label):` should print the elapsed time on exit, including when the body raises."
+  starter: |
+    import time
+
+    class Timer:
+        def __init__(self, label="block"):
+            self.label = label
+
+        def __enter__(self):
+            self._t0 = time.perf_counter()
+            return self
+
+        def __exit__(self, exc_type, exc_value, tb):
+            elapsed = time.perf_counter() - self._t0
+            print(f"{self.label}: {elapsed:.3f}s")
+            # return None -> exceptions propagate
+
+    # Users call it as:
+    #   with Timer("work"):
+    #       ...
+    #
+    # After refactor, users should be able to write:
+    #   with timer("work"):
+    #       ...
+  tests: |
+    import io
+    from contextlib import redirect_stdout
+
+    def test_prints_on_clean_exit():
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            with timer("x"):
+                pass
+        out = buf.getvalue()
+        assert out.startswith("x:")
+        assert out.endswith("s\n")
+
+    def test_prints_on_exception_and_propagates():
+        buf = io.StringIO()
+        raised = False
+        with redirect_stdout(buf):
+            try:
+                with timer("y"):
+                    raise RuntimeError("boom")
+            except RuntimeError:
+                raised = True
+        assert raised is True
+        assert buf.getvalue().startswith("y:")
+  explanation: "The refactor:\n\n```\nimport time\nfrom contextlib import contextmanager\n\n@contextmanager\ndef timer(label=\"block\"):\n    t0 = time.perf_counter()\n    try:\n        yield\n    finally:\n        print(f\"{label}: {time.perf_counter() - t0:.3f}s\")\n```\n\nThe `try` / `finally` is essential — it's what makes the exception-path test pass. Note that we do not `except` the exception, so propagation is automatic. The class form had a slightly easier job (Python guarantees `__exit__` runs); the generator form needs `try` / `finally` to preserve that guarantee for the teardown lines."
+  section: "3-contextlib-contextmanager"
+  sectionTitle: "@contextlib.contextmanager"
+
+- id: q25
+  type: short-answer
+  question: "Explain why `with a, b:` is safer than manually calling `a.__enter__()`, then `b.__enter__()`, then running the body, then `a.__exit__(...)` and `b.__exit__(...)`. Be specific about what can go wrong in the manual version."
+  reference: "The `with` statement is a stack: it only registers a manager's `__exit__` after that manager's `__enter__` has successfully returned. This gives three correctness properties the manual version misses. (1) If `b.__enter__()` raises, `a.__exit__` still runs — the machinery knows `a` was already entered. The manual version would jump to some cleanup block that has to know which enters completed, or leak `a`. (2) On exception in the body, both `__exit__`s are guaranteed to run, in reverse order, and exceptions from the teardowns don't mask the original — Python chains them via `__context__`. (3) Exit order is last-in-first-out automatically. In the manual version every one of those is your responsibility to get right with nested `try` / `finally`, and a single missing `finally` is a silent leak. `with` turns several correctness invariants into one statement."
+  explanation: "Key points: (a) partial-acquisition cleanup — if the second enter fails, the first exit still runs; (b) exception handling in teardown doesn't mask the original (Python chains via `__context__`); (c) LIFO exit order is automatic; (d) no missing-`finally` class of bugs. A good answer mentions the partial-failure case specifically, since that's the hardest thing to get right manually."
+  section: "1-with-statement"
+  sectionTitle: "The with statement"

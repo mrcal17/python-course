@@ -1,0 +1,69 @@
+---
+kind: section
+title: "Reference counting"
+order: 3
+moduleSlug: "36-cpython-internals-lite"
+---
+
+CPython's primary memory-management strategy is **reference counting**. Every object carries an integer field, the refcount, that tracks how many pointers currently refer to it. When you do `x = obj`, the refcount of `obj` increments. When you do `del x`, or `x` goes out of scope, or `x` is rebound to something else, the refcount decrements. When the count hits zero, the object is freed *immediately* — memory is reclaimed, `__del__` runs if defined, and any objects it held references to have their own refcounts decremented, potentially cascading.
+
+You can peek at the count:
+
+```python
+>>> import sys
+>>> x = object()
+>>> sys.getrefcount(x)
+2
+```
+
+Why 2 and not 1? Because `sys.getrefcount` receives `x` as an argument, which bumps the count for the duration of the call. This is the single most common gotcha: **the observed refcount is always one higher than the "real" count**. People see 2 for a freshly created object and assume there's a hidden reference somewhere. There isn't; it's the function argument.
+
+```python
+>>> a = []
+>>> sys.getrefcount(a)
+2                          # a + the argument to getrefcount
+>>> b = a
+>>> sys.getrefcount(a)
+3                          # a, b, and the argument
+>>> del b
+>>> sys.getrefcount(a)
+2
+```
+
+### Deterministic finalization
+
+The advantage of refcounting over a pure tracing GC is that cleanup is **deterministic and prompt**. When a file object's last reference drops, the file is closed immediately. When a socket's last reference drops, the socket is closed immediately. When an open database cursor's last reference drops, the cursor is released. This is why idioms like
+
+```python
+for line in open("data.txt"):
+    process(line)
+```
+
+...actually close the file promptly in CPython even though nobody wrote `with`. The file object has no other references; it is freed as soon as the loop ends. On a pure tracing GC (PyPy, Jython, a hypothetical alternative implementation) this is not guaranteed — the file might stay open for an arbitrarily long time until the collector happens to run. Code that relies on prompt cleanup is technically non-portable.
+
+> **Note:** Even though CPython makes this work, **always use `with` for resources.** It's self-documenting, it's portable to other Python implementations, and it works correctly in the presence of exceptions. Relying on refcount-timing to close files is a code smell.
+
+### Why `__del__` is risky
+
+`__del__` is the finalizer — Python calls it when the last reference to an object drops. It sounds useful. It is not useful in the way you probably want.
+
+Problems:
+
+1. **Exceptions inside `__del__` are swallowed.** If your finalizer raises, Python writes a warning to stderr and keeps going. Bugs in `__del__` are invisible.
+2. **`__del__` can resurrect the object.** If your finalizer binds `self` somewhere reachable, you've restored the refcount from zero to positive. That is allowed, and it is horrible.
+3. **`__del__` interferes with garbage collection.** Before Python 3.4, objects with `__del__` that were part of a reference cycle were simply *uncollectable* — they leaked forever, because the GC did not know what order to finalize them in. 3.4 (PEP 442) fixed this by making finalization order well-defined, but there's still a performance cost.
+4. **`__del__` runs during interpreter shutdown in unpredictable order.** Modules and globals may already be gone, so `__del__` implementations that reference module-level names can fail with weird `NameError`s at shutdown.
+
+Rule of thumb: **use `__enter__`/`__exit__` (context managers) and `try`/`finally`** for resource cleanup. Reserve `__del__` for the rare case where you genuinely need a last-chance finalizer — and when you do write one, keep it very short and log any exceptions yourself.
+
+### The cycle problem (preview)
+
+Refcounting has one fatal weakness: **reference cycles**.
+
+```python
+a = []
+b = [a]
+a.append(b)
+```
+
+Now `a` refers to `b` and `b` refers to `a`. Their refcounts are both at least 1 regardless of whether anything outside the cycle points at them. If you `del` both names, the refcounts drop from 2 to 1 — not to zero — and the memory leaks. Reference counting alone cannot handle this case. CPython added a secondary mechanism, the cyclic garbage collector, specifically to clean up cycles. That's the next section.

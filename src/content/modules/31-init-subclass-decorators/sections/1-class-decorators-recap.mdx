@@ -1,0 +1,65 @@
+---
+kind: section
+title: "Class decorators recap"
+order: 1
+moduleSlug: "31-init-subclass-decorators"
+---
+
+A **class decorator** is exactly what it sounds like: a function that takes a class and returns a class. Syntactically it works the same way as a function decorator — `@decorator` on the line above `class`:
+
+```python
+def add_repr(cls):
+    def __repr__(self):
+        attrs = ", ".join(f"{k}={v!r}" for k, v in vars(self).items())
+        return f"{cls.__name__}({attrs})"
+    cls.__repr__ = __repr__
+    return cls
+
+@add_repr
+class Point:
+    def __init__(self, x, y):
+        self.x, self.y = x, y
+
+>>> Point(1, 2)
+Point(x=1, y=2)
+```
+
+The decorator received the `Point` class after its body finished executing, bolted a `__repr__` onto it, and handed it back. Nothing magical — the name `Point` ends up bound to whatever the decorator returns, which in this case is the same class mutated in place.
+
+You've already used one class decorator without thinking about it: `@dataclass`. It does the same thing on a larger scale — reads the annotations off the class, synthesizes `__init__`, `__repr__`, `__eq__`, and friends, and returns the class. There is no metaclass involved. The entire `dataclasses` module is ordinary code that inspects `cls.__annotations__` and assigns new methods to `cls`.
+
+```python
+from dataclasses import dataclass
+
+@dataclass
+class Point:
+    x: float
+    y: float
+```
+
+Class decorators **compose**, same as function decorators. They apply bottom-up:
+
+```python
+@add_repr
+@dataclass
+class Point:
+    x: float
+    y: float
+```
+
+`@dataclass` runs first (synthesizing the dunders), then `@add_repr` runs on the result (overwriting the `__repr__` that `dataclass` just installed, if that's what you want).
+
+> **Note:** A class decorator can return a *different* class entirely — for example, wrap the original in a new subclass or create a fresh `type(...)` dynamically. In practice almost every class decorator you'll read or write mutates and returns the original, because that preserves identity (`isinstance` checks, `__name__`, everything).
+
+**Where class decorators stop being enough.** A class decorator fires on exactly one class: the one it's applied to. It does not fire on subclasses. If you write a `@registered` decorator that adds a class to a registry, and then someone subclasses the decorated class without re-applying the decorator, the subclass is not registered. You'd have to document "remember to decorate every subclass" — which is the kind of rule that gets forgotten six months into a project.
+
+```python
+@registered
+class Handler:
+    ...
+
+class EmailHandler(Handler):   # NOT registered — decorator didn't run on this
+    ...
+```
+
+That's the gap `__init_subclass__` was designed to close. Read on.

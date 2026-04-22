@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Generics, Variance, and Protocols"
+order: 23
+---
+
+Generics are the feature that lets you write `Stack[int]` and `Stack[str]` without writing `Stack` twice. The code is one class, parametrized by a type variable; the type checker specializes it at each call site and keeps your types honest. Without generics, a reusable container either has to fall back to `Any` (losing safety) or has to be rewritten per element type (losing reuse). Generics square the circle: one implementation, one type parameter, arbitrary concrete specializations.
+
+The classic Python way to spell a generic was `T = TypeVar("T")` at module level, then `class Stack(Generic[T]):` — a double-declaration that always felt a little tacked-on. Python 3.12 introduced PEP 695 syntax, which folds the type parameters into the `def` or `class` header: `def first[T](xs: list[T]) -> T:` and `class Stack[T]:`. Same semantics, much cleaner spelling. We'll use the new form throughout, while noting the older form so you can read code written before 3.12.
+
+Then there's **variance** — the part that makes people put generics aside and go back to `Any`. The question is: if `Dog` is a subclass of `Animal`, is `list[Dog]` a subclass of `list[Animal]`? The answer is *no*, and the reason is that you can `.append` to a list. Give me a `list[Animal]` and I can legally append a `Cat`; if that same list is secretly a `list[Dog]` under the hood, you now have a cat where a dog was supposed to be. Lists are **invariant** in their element type. But `Iterable[Dog]` *is* an `Iterable[Animal]` — you can only read from an iterable, not mutate it, so the "add a cat" trick can't happen. Iterables are **covariant**. Callables are **contravariant** in their arguments: a function that accepts any `Animal` is perfectly fine to use wherever a `Callable[[Dog], None]` is expected, because it'll happily accept a dog. Once you see the read-vs-write distinction, variance stops being magic and starts being obvious.
+
+Finally, **Protocols** are Python's answer to "how do I give static types to duck typing?" A `Protocol` is a structural type: anything with the right methods *is* an instance, whether or not it inherits from the protocol class. `class SupportsLen(Protocol)` with a `__len__` method is satisfied by `list`, `str`, `dict`, your custom class — no registration, no inheritance, just method presence. This is the static equivalent of the protocol idea from Module 1, and it's what makes typed Python feel like Python and not Java.
+
+This module covers TypeVars (with and without bounds), PEP 695 syntax, generic classes, variance (co/contra/invariant), Protocols and `@runtime_checkable`, and the modern extras `ParamSpec` and `Self`.
+
+Use the table of contents below to work through each section.

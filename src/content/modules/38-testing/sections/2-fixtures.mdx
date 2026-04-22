@@ -1,0 +1,95 @@
+---
+kind: section
+title: "Fixtures"
+order: 2
+moduleSlug: "38-testing"
+---
+
+A **fixture** is something a test needs in order to run: a prepared database, a temporary directory, a stub HTTP client, a loaded config. In `unittest` you put that setup in `setUp` and teardown in `tearDown`, which couples every test in a class to the same setup whether it needs it or not. Pytest replaces that with request-by-name injection: a fixture is a function, and a test gets a fixture by *naming it as a parameter*. If your test signature is `def test_foo(tmp_path):`, pytest sees the parameter `tmp_path`, finds the fixture called `tmp_path`, runs it, and passes its return value in.
+
+```python
+import pytest
+
+@pytest.fixture
+def sample_users():
+    return [{"name": "Ada", "age": 36}, {"name": "Linus", "age": 52}]
+
+def test_count(sample_users):
+    assert len(sample_users) == 2
+
+def test_first_name(sample_users):
+    assert sample_users[0]["name"] == "Ada"
+```
+
+Each test that names `sample_users` gets a freshly computed value. Tests that don't name it don't pay for it. That's the explicit-dependency model: the test signature is also the setup declaration.
+
+**Scopes** control how often a fixture is rebuilt. The default is `function`, meaning "once per test." If the fixture is expensive (spinning up a database, loading a large dataset) and the tests don't mutate it, you can widen the scope:
+
+```python
+@pytest.fixture(scope="module")
+def shared_db():
+    db = build_expensive_db()
+    return db
+```
+
+Now every test in the module shares one `shared_db`. The tradeoff is that if any test mutates it, the next test sees the mutation. `scope="session"` goes further — one instance for the entire test run, across all modules. The rule of thumb: narrow scope by default (isolated tests are easier to debug), widen only when the setup cost hurts or the object is genuinely a singleton (a process-wide connection pool, a compiled asset).
+
+**Cleanup** uses `yield` instead of `return`. The fixture runs up to the `yield`, the test consumes the yielded value, and then when the test ends, the fixture resumes after the `yield` for teardown:
+
+```python
+@pytest.fixture
+def tmp_log(tmp_path):
+    path = tmp_path / "run.log"
+    path.write_text("start\n")
+    yield path
+    # teardown: runs after the test, even if the test failed
+    print(f"test ran with log at {path}, size={path.stat().st_size}")
+```
+
+`yield`-based fixtures are exception-safe: the teardown runs even if the test raised. That makes them the right default for anything that opens, allocates, or connects — mirror `with`-statement semantics without writing a context manager.
+
+**Parametrized fixtures** let one fixture produce multiple values, and each test that uses it runs once per value. You access the current parameter via the `request` fixture (provided by pytest):
+
+```python
+@pytest.fixture(params=["sqlite", "postgres", "mysql"])
+def db_backend(request):
+    return request.param  # in practice, return a live connection for each
+```
+
+Now `def test_insert(db_backend):` runs three times — once per backend — and you get three lines of output in `-v` mode labeled `test_insert[sqlite]`, `test_insert[postgres]`, `test_insert[mysql]`. This is how you run the same test against a matrix of configurations without writing it three times.
+
+**`autouse=True`** makes a fixture run for every test in its scope without being named:
+
+```python
+@pytest.fixture(autouse=True)
+def reset_singleton():
+    yield
+    MySingleton.reset()
+```
+
+Use this *cautiously*. Autouse fixtures are invisible at the test site — someone reading `def test_foo():` has no clue that `reset_singleton` ran before and after. That's fine for genuinely global cleanup (clearing caches, resetting monkey-patched state, closing stray file handles) and costly for anything test-specific. If you find yourself thinking "I'll make it autouse so I don't have to name it everywhere" — consider that naming it *is* the documentation.
+
+> **Note:** Pytest ships a handful of built-in fixtures you'll see constantly: `tmp_path` (a unique temporary `pathlib.Path` per test, cleaned up automatically), `capsys` (captures `print` / stderr output for assertion), `monkeypatch` (safely sets and un-sets attributes, env vars, or dict keys for the duration of a test). You never have to define these — they're there whenever you name them.
+
+<details>
+<summary>Click to expand: fixtures calling fixtures</summary>
+
+Fixtures compose: one fixture can declare another as a parameter, and pytest will resolve the chain. This is how you build layered test contexts:
+
+```python
+@pytest.fixture
+def config(tmp_path):
+    return {"log_dir": tmp_path}
+
+@pytest.fixture
+def app(config):
+    return MyApp(config)
+
+def test_app_logs_to_tmp(app, tmp_path):
+    app.log("hi")
+    assert (tmp_path / "out.log").exists()
+```
+
+`tmp_path` is built once per test, `config` consumes it, `app` consumes `config`, and the test sees both `app` and the same `tmp_path`. Pytest caches per-test resolution, so `tmp_path` isn't rebuilt for each fixture that asks for it.
+
+</details>

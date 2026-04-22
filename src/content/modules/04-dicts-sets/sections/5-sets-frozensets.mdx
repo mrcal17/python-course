@@ -1,0 +1,101 @@
+---
+kind: section
+title: "Sets and frozensets"
+order: 5
+moduleSlug: "04-dicts-sets"
+---
+
+A `set` is a hash table without values — the bucket machinery is exactly the dict's, but each slot holds a key only. That gives you O(1) membership, O(1) insertion, and O(1) removal, plus the set-algebra operators as native syntax.
+
+```python
+>>> s = {1, 2, 3}        # set literal (note: {} is an empty dict, not an empty set!)
+>>> empty = set()        # this is the empty set
+>>> 2 in s
+True
+>>> s.add(4)
+>>> s.discard(99)        # no error if missing; use remove() to raise
+```
+
+### The algebra
+
+Set operations have operator forms that look like set-theory notation. They all return *new* sets.
+
+```python
+>>> a = {1, 2, 3, 4}
+>>> b = {3, 4, 5, 6}
+>>> a | b     # union
+{1, 2, 3, 4, 5, 6}
+>>> a & b     # intersection
+{3, 4}
+>>> a - b     # difference (in a but not b)
+{1, 2}
+>>> a ^ b     # symmetric difference (in exactly one)
+{1, 2, 5, 6}
+```
+
+The in-place variants (`|=`, `&=`, `-=`, `^=`) mutate the left operand. There are also method forms — `a.union(b)`, `a.intersection(b)`, etc. — with one useful difference: the method forms accept any iterable as the right operand, whereas the operators require a set on both sides.
+
+```python
+>>> a | [5, 6]
+TypeError: unsupported operand type(s) for |: 'set' and 'list'
+>>> a.union([5, 6])    # fine
+{1, 2, 3, 4, 5, 6}
+```
+
+Reach for the operators when both sides are already sets; reach for the methods when the right operand is an arbitrary iterable.
+
+### Set comprehensions
+
+Same grammar as list comprehensions, with braces:
+
+```python
+>>> {word.lower() for word in ["Apple", "apple", "BANANA", "banana"]}
+{'apple', 'banana'}
+```
+
+### Performance: `in` on a set vs a list
+
+This is one of the most important tradeoffs in practical Python. Membership (`x in collection`) is:
+
+- **O(1)** on a `set` or `dict` — one hash, one bucket probe.
+- **O(N)** on a `list` or `tuple` — walk every element until a match.
+
+The practical consequence: if you're testing membership more than a couple of times against the same collection, turning it into a set first is almost always a win.
+
+```python
+bad = [x for x in items if x in blacklist_as_list]   # O(len(items) * len(blacklist))
+good = set(blacklist_as_list)                         # O(len(blacklist)) once
+good_items = [x for x in items if x in good]          # O(len(items))
+```
+
+The second version is O(N+M) instead of O(N*M). For a thousand items against a thousand-entry blacklist, that's the difference between a microsecond and a millisecond. For a million against a million, it's unusable vs. instant.
+
+> **Note:** The break-even is *very* low. If you're doing more than about 3 membership tests against a 10-entry collection, converting to a set is already worth it. Don't think "my list is small, it's fine" — think "am I testing `in` in a loop?" If yes, it's a set.
+
+### `frozenset`: the hashable set
+
+Plain `set` is mutable — you can `.add`, `.discard`, `.pop` — and therefore unhashable. If you need a set that you can use as a dict key or stick inside another set, use `frozenset`. It has the same lookup methods and the same set-algebra operators, just no mutators.
+
+```python
+>>> fs = frozenset([1, 2, 3])
+>>> fs | {4}
+frozenset({1, 2, 3, 4})
+>>> {fs: "a tag"}         # frozenset as dict key
+{frozenset({1, 2, 3}): 'a tag'}
+>>> {fs, frozenset([1, 2])}   # set of frozensets
+{frozenset({1, 2, 3}), frozenset({1, 2})}
+```
+
+The archetypal use case: you want to key a dict on "the set of tags a document has" (order shouldn't matter, duplicates shouldn't matter). A tuple wouldn't work — `("a", "b")` and `("b", "a")` are different keys. A plain set isn't hashable. A `frozenset` gives you exactly the right semantics.
+
+```python
+>>> by_tagset: dict[frozenset[str], list[str]] = {}
+>>> for doc_id, tags in [(1, ["a", "b"]), (2, ["b", "a"]), (3, ["a"])]:
+...     by_tagset.setdefault(frozenset(tags), []).append(doc_id)
+>>> by_tagset
+{frozenset({'a', 'b'}): [1, 2], frozenset({'a'}): [3]}
+```
+
+Docs 1 and 2 have the same tags (up to order) and correctly collapse into the same key.
+
+> **Warning:** Sets are unordered. Iteration order is not specified and, in CPython, roughly follows hash order — which for integers looks "sorted" by accident and for strings looks random. If you need deterministic iteration, sort the set first (`sorted(s)`) or use a different structure. Don't write tests that assert on set iteration order.

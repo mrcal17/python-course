@@ -1,0 +1,94 @@
+---
+kind: section
+title: "Gradual adoption patterns"
+order: 6
+moduleSlug: "28-mixing-sync-async"
+---
+
+Here are three adoption patterns you can actually use this week. Each of them answers a different real question.
+
+### Pattern 1: wrapping a sync library with `asyncio.to_thread`
+
+You have an async codebase and a sync-only library you need to call from it. Build a thin async wrapper and use the library normally inside it.
+
+```python
+import asyncio
+import some_sync_db_driver as db
+
+class AsyncDB:
+    def __init__(self, conn_str: str) -> None:
+        self._conn = db.connect(conn_str)   # sync; fine to do once at startup
+
+    async def query(self, sql: str, *params) -> list:
+        return await asyncio.to_thread(self._conn.query, sql, *params)
+
+    async def execute(self, sql: str, *params) -> None:
+        await asyncio.to_thread(self._conn.execute, sql, *params)
+```
+
+Every method becomes a one-liner: `await asyncio.to_thread(sync_method, ...)`. You have not made the library fast; you have made it *await-compatible*. Every call still takes a thread from the pool for its duration, so watch pool sizing on high-concurrency workloads.
+
+When this stops scaling (thousands of concurrent queries saturating 32 threads), that is the signal to look for a native async driver. Until then, this pattern gets you unblocked without a rewrite.
+
+### Pattern 2: exposing an async API on top of a sync one
+
+You own a library that is currently sync and you want to offer an async-compatible surface without forking the codebase. Same mechanism, but now it's a deliberate public-API decision rather than a private hack:
+
+```python
+# my_lib/_sync.py
+class Client:
+    def get(self, path: str) -> bytes:
+        ...  # blocking HTTP
+
+# my_lib/_async.py
+import asyncio
+from ._sync import Client as _SyncClient
+
+class AsyncClient:
+    def __init__(self, *args, **kwargs) -> None:
+        self._sync = _SyncClient(*args, **kwargs)
+
+    async def get(self, path: str) -> bytes:
+        return await asyncio.to_thread(self._sync.get, path)
+```
+
+Users who want sync import `Client`. Users who want async import `AsyncClient`. The implementation lives once, in the sync version. The async version is a forwarder. When you eventually rewrite the internals natively async, you flip the dependency (sync forwards to async via a bridge) and no caller's API breaks.
+
+### Pattern 3: keeping a sync facade on an async library
+
+The reverse: your library is internally async (maybe because the underlying SDK is), but a lot of your users do not want to adopt asyncio at all. You expose a sync-looking API that hides a background event loop.
+
+```python
+import asyncio
+import threading
+
+class SyncFacade:
+    def __init__(self) -> None:
+        self._loop = asyncio.new_event_loop()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        asyncio.set_event_loop(self._loop)
+        self._loop.run_forever()
+
+    def get(self, url: str) -> bytes:
+        future = asyncio.run_coroutine_threadsafe(self._async_get(url), self._loop)
+        return future.result()
+
+    async def _async_get(self, url: str) -> bytes:
+        # real async implementation here
+        ...
+
+    def close(self) -> None:
+        self._loop.call_soon_threadsafe(self._loop.stop)
+        self._thread.join()
+```
+
+From the user's point of view, `SyncFacade().get(url)` is a normal blocking call. Internally, a background thread runs an event loop forever, and each sync call submits a coroutine via `run_coroutine_threadsafe` and blocks on the result. This is the `AsyncBridge` pattern, and it is what the capstone asks you to build.
+
+> **Note:** The three patterns differ in *who holds the thread*. Pattern 1: async caller submits a sync call to a worker thread. Pattern 2: same, but presented as a library API. Pattern 3: sync caller submits a coroutine to a worker-loop thread. In all three the cost is "one thread switch per call" — which is roughly a microsecond. The cost of *getting it wrong* (deadlocked loops, unhashable state corruption across threads, surprise blocking) is much higher. The rules from section 5 matter.
+
+### What's next
+
+Module 29 is **Practical Concurrency Patterns** — bounded worker pools, rate limiters, circuit breakers, graceful shutdown, structured concurrency with task groups (`asyncio.TaskGroup` from 3.11). The bridges you learned here are the plumbing; the next module is the house you build on top of them.

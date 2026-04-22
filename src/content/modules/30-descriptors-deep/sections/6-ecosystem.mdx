@@ -1,0 +1,76 @@
+---
+kind: section
+title: "Ecosystem examples"
+order: 6
+moduleSlug: "30-descriptors-deep"
+---
+
+The payoff for learning descriptors in depth is that three of the most widely used libraries in the Python ecosystem — Django's ORM, SQLAlchemy, and pydantic — are all built on variations of the same protocol. Reading their source stops being mysterious; you recognize the building blocks. This section sketches what each does and where to look if you want to dig further.
+
+### Django model fields
+
+A Django model looks like this:
+
+```python
+from django.db import models
+
+class Article(models.Model):
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    published_at = models.DateTimeField(null=True)
+```
+
+Each `Field` subclass (`CharField`, `TextField`, `DateTimeField`) is a descriptor factory of exactly the kind section 5 described. Calling `CharField(max_length=200)` produces a descriptor instance, which the class body binds to `title`. At class-creation time, Django's metaclass (`ModelBase`) runs `__set_name__`-equivalent logic on every field: it collects them into `Article._meta.fields`, installs accessors (`__get__` / `__set__`) that route reads and writes through the field's `to_python` and `get_prep_value` methods, and uses that schema to generate SQL, form classes, and serializers.
+
+The interesting wrinkle is that Django's fields are technically not the direct `__get__`/`__set__` descriptors on `Article`. Django's metaclass replaces each field with a **descriptor wrapper** — `DeferredAttribute` for plain fields, `ForwardManyToOneDescriptor` for foreign keys, and so on. The original `Field` object lives on `Article._meta`; the class attribute on `Article` itself is the wrapper descriptor that delegates to it. That two-layer split lets Django separate the *field definition* (what SQL column, what constraints, what default) from the *attribute behavior* (lazy loading, caching, relation traversal).
+
+If you want to read one file: Django's `django/db/models/query_utils.py` has `DeferredAttribute`, which is the clearest single example of the descriptor pattern in the codebase. Roughly 30 lines, does exactly what you'd expect.
+
+### SQLAlchemy column declarations
+
+SQLAlchemy's Core/ORM split makes the descriptor story slightly different. A declarative model:
+
+```python
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+class Base(DeclarativeBase):
+    pass
+
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(64))
+    email: Mapped[str] = mapped_column(String(128))
+```
+
+`mapped_column(...)` returns a configuration object, not a descriptor. SQLAlchemy's declarative metaclass then walks the class body, collects every `mapped_column`, and **replaces** each one with an `InstrumentedAttribute` — a descriptor that SQLAlchemy installs in place. That's what `User.name` is at runtime, and that's what makes expressions like `User.name == "Ada"` produce a SQL `WHERE` clause (it's calling `InstrumentedAttribute.__eq__`, which returns a `BinaryExpression` object, not a boolean).
+
+Same pattern as Django: a declarative spec in the class body gets replaced by a descriptor by a metaclass. The descriptor's `__get__` and `__set__` tie into a per-instance state manager (SQLAlchemy calls it `InstanceState`, and it uses a variant of the `WeakKeyDictionary`-on-descriptor storage strategy we covered in section 2, because SQLAlchemy supports slotted mapped classes).
+
+If you want to read the source: `sqlalchemy/orm/attributes.py`, class `InstrumentedAttribute`. It's denser than Django's but follows the same descriptor shape — `__get__`, `__set__`, `__delete__`, plus machinery for dirty tracking so the unit-of-work knows which fields changed.
+
+### Pydantic validation on assignment
+
+Pydantic is the odd one out. Fields on a pydantic model look like plain type annotations, and there's no factory call visible in the class body:
+
+```python
+from pydantic import BaseModel
+
+class User(BaseModel):
+    name: str
+    age: int
+```
+
+Pydantic v1 used descriptors; pydantic v2 rebuilt the core in Rust (`pydantic-core`) for performance, and the field layer on top is driven by `__pydantic_core_schema__`, not by per-field descriptors. But the user-visible behavior — validation on assignment when `model_config["validate_assignment"] = True` — is still implemented via a `__setattr__` override on the base class, which is a different protocol with the same effect. Every assignment goes through the override, which looks up the field's validator and runs it before the value lands on the instance.
+
+So pydantic v2 is a cautionary tale: descriptors are the default Python way to validate on assignment, but when you need to validate thousands of fields per request per second, you trade descriptors for a compiled validator graph. The choice there is about scale, not about which is conceptually cleaner.
+
+Worth reading: pydantic v1's `fields.py` has the old descriptor-based approach, which is much closer to what we built in section 4. Pydantic v2's source is mostly Rust; the Python side is a thin wrapper.
+
+### The common structure
+
+All three libraries do roughly the same thing: declare the schema in a class body using a factory per field; at class-creation time, a metaclass (or an `__init_subclass__`) collects the declarations into a registry; runtime attribute access goes through descriptors (or a single `__setattr__` override, in pydantic v2's case) that route reads and writes through the schema. The capstone for this module is a stripped-down version of exactly this pattern: `Model` + `Field` subclasses, `__init_subclass__` to collect fields, descriptors to intercept access, and a serialize/deserialize pair to round-trip through a dict.
+
+### What's next
+
+You've now seen how descriptors scale from a single `@property` all the way up to a declarative ORM layer. Next up: **Metaclasses** — the class-level hook that Django and SQLAlchemy use to do the field-collection and replacement described above. Descriptors control attribute access; metaclasses control class creation. Together they're the whole story behind every framework that makes a class body look like a DSL.

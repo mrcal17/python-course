@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Recursion"
+order: 9
+---
+
+Recursion is a precise tool, not a philosophy. A function that calls itself can express tree traversals, divide-and-conquer algorithms, parsers, and backtracking searches in a way that an equivalent loop almost never matches for clarity. The code shape follows the data shape: if the data is recursive — a tree, a nested expression, a directory with subdirectories — then a recursive function writes itself. If the data is linear, recursion is almost always the wrong tool in Python, and this module is partly about being honest about that.
+
+Python in particular puts guardrails around recursion that don't exist in every language. There's no tail-call optimization: a tail-recursive function eats a fresh stack frame per call, same as any other recursion. There's a default recursion limit — roughly 1000 frames — that exists so a runaway recursive function produces a `RecursionError` instead of segfaulting the interpreter. Each call carries a memory cost (locals, the return address, the frame object itself), and call/return overhead is real. None of this makes recursion bad. It makes it *the right tool for some shapes of problem and the wrong tool for others*, and the point of this module is to develop the taste to tell them apart.
+
+We'll start with the two-part anatomy every recursive function has — a base case that stops it, and a recursive case that reduces the input toward the base — and look at the three classic ways this goes wrong: missing base case, unreachable base case, wrong reduction. Then a careful look at why CPython doesn't optimize tail calls (it's a deliberate decision, not an oversight) and what the recursion limit actually protects. We'll work through the kinds of problems where recursion really does win — tree traversal, divide-and-conquer, parsers — and the kinds where it shouldn't be your first reach. We'll convert a recursive tree traversal to an iterative one with an explicit stack, which is the technique you need when recursion depth becomes a problem. Then memoization with `functools.cache` — the reason the recursive Fibonacci goes from exponential to linear with a one-line decorator, and the pitfalls that make memo wrong (non-hashable arguments, side effects, time-sensitive results). Finally, mutual recursion: two functions calling each other, Python's forward-reference limits, and how to structure it so the interpreter can resolve the names.
+
+The capstone is `ExprTree`: a small evaluator for arithmetic expressions represented as nested tuples. Every operation in it — `evaluate`, `variables`, `substitute`, `depth`, `pretty`, `simplify` — is naturally recursive, and the tree shape is exactly the shape where recursion is the right tool.
+
+Use the table of contents below to work through each section.

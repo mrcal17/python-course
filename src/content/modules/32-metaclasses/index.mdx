@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Metaclasses"
+order: 32
+---
+
+Most Python codebases never need a metaclass. The features that used to require one — auto-registering subclasses, validating declared schemas, teaching descriptors their own attribute name — have had lighter replacements since Python 3.6: `__init_subclass__`, `__set_name__`, and plain class decorators. Between them they cover perhaps 95% of what metaclasses historically did, with syntax that looks like ordinary class code and composes cleanly across libraries. If you find yourself reaching for a metaclass, the first question to ask is whether one of those three tools would do the same job.
+
+Still, the remaining 5% matters, and metaclasses are the final piece of Python's object-model puzzle. A metaclass controls **class creation itself** — not what happens when an instance is built, but what happens when `class Foo: ...` finishes executing. That distinction unlocks things the lighter tools cannot do: capturing the order in which names appear in a class body (before the body has even become a dict), rejecting a class entirely before it ever enters the module namespace, substituting a different object for the class that `class` syntax would normally produce, enforcing cross-cutting invariants on a whole hierarchy without relying on subclass cooperation. `enum.Enum` is the canonical example — its metaclass walks the class body, collects uppercase assignments as members, and rebuilds the class so that `Color.RED` is already a `Color` instance. You can't write `enum.Enum` with `__init_subclass__` alone; you need to reshape the class before it's finalized.
+
+This module works through the object-model story that makes metaclasses intelligible. A class is an object. Every object has a type. A class's type is its *metaclass*, usually `type`. When you write `class Point: ...`, Python is calling `type("Point", (object,), namespace)` on your behalf, and you can intercept that call. We'll write a small metaclass, look at the hooks (`__new__`, `__init__`, `__call__`, `__prepare__`), see where each one sits in the class-creation pipeline, and work through the cases where a metaclass really is the right answer. Then we'll look at modern alternatives and the pitfalls — metaclass conflicts in multiple inheritance, the debugging tax, and why mature libraries like Django have steadily moved metaclass logic behind narrower hooks.
+
+The capstone builds a `MiniEnum` — a minimal version of `enum.Enum`, metaclass and all. Uppercase class-body assignments become singleton members with `name` and `value` attributes; `list(MyEnum)` iterates in definition order; duplicate values raise at class-define time. It's a small program, but writing it forces you to meet every metaclass hook at least once, and to see why the stdlib's `enum` module was metaclass-shaped from day one.
+
+Use the table of contents below to work through each section.

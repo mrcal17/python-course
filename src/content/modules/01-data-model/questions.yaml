@@ -1,0 +1,498 @@
+- id: q01
+  type: mcq
+  question: "What is a 'dunder method' in Python?"
+  choices:
+    - "A method whose name starts and ends with double underscores, used by Python itself to implement built-in operations like `len(x)`, `x + y`, or `x[0]`."
+    - "A private method, equivalent to `private` in Java, that cannot be called from outside the class."
+    - "A decorator that marks a method as double-wrapped by Python at import time."
+    - "Any method defined inside a class that overrides a parent class method."
+  answer: 0
+  explanation: "Dunder (double-underscore) methods are the Python data model hooks. Python invokes them behind the scenes when you use built-in syntax: `len(x)` calls `x.__len__()`, `x + y` calls `x.__add__(y)`. They are not private and not tied to inheritance."
+  section: "1-protocol"
+  sectionTitle: "The protocol idea"
+
+- id: q02
+  type: mcq
+  question: "Given only `__len__` is defined on a class (no `__bool__`), what does `bool(obj)` return when `len(obj)` is 0?"
+  choices:
+    - "`True` — objects are always truthy by default."
+    - "`False` — Python falls back to `__len__` when `__bool__` is missing; length 0 is falsy."
+    - "It raises `TypeError` because `__bool__` was not defined."
+    - "`None` — `bool()` returns whatever `__len__` returns."
+  answer: 1
+  explanation: "When `__bool__` is absent, Python falls back to `__len__`: an object is truthy if its length is non-zero. If neither is defined, the default is `True`."
+  section: "5-bool"
+  sectionTitle: "Truthiness"
+
+- id: q03
+  type: mcq
+  question: "Which statement best describes the difference between `__repr__` and `__str__`?"
+  choices:
+    - "`__repr__` is called by `print()`; `__str__` is called by `repr()`."
+    - "`__repr__` should be an unambiguous developer-facing representation; `__str__` should be a readable end-user representation. When `__str__` is missing, Python falls back to `__repr__`."
+    - "They are aliases — Python treats them identically."
+    - "`__str__` must return bytes; `__repr__` must return a string."
+  answer: 1
+  explanation: "`repr()` and the REPL call `__repr__` (aim: unambiguous, ideally reproducible). `str()`, `print()`, and f-strings call `__str__` (aim: readable). If `__str__` is not defined, `str(obj)` falls back to `__repr__`, which is why giving a class a good `__repr__` is the bare minimum."
+  section: "3-repr-str"
+  sectionTitle: "String representation"
+
+- id: q04
+  type: mcq
+  question: "Your class defines `__len__`. Which line is the most Pythonic way to get its length?"
+  choices:
+    - "`obj.__len__()`"
+    - "`obj.len()`"
+    - "`len(obj)`"
+    - "`obj.length`"
+  answer: 2
+  explanation: "You should almost never call dunders directly. The built-in `len()` is the Python syntax that triggers `__len__`. Calling `obj.__len__()` bypasses optimizations (for built-in types `len()` is implemented in C via the length slot) and signals you do not understand the data model."
+  section: "7-zen"
+  sectionTitle: "The zen of dunders"
+
+- id: q05
+  type: mcq
+  question: "A class defines `__getitem__` but no `__iter__`. What happens when you write `for x in obj:`?"
+  choices:
+    - "`TypeError: 'Foo' object is not iterable`."
+    - "Python falls back to `__getitem__`, calling it with integer indices 0, 1, 2, ... until `IndexError` is raised."
+    - "The loop runs forever."
+    - "It iterates, but only if `__len__` is also defined."
+  answer: 1
+  explanation: "This is the legacy iteration protocol. If `__iter__` is missing, Python's iteration machinery calls `__getitem__(0)`, `__getitem__(1)`, ..., stopping on `IndexError`. This is also why `in` works on sequences that only define `__getitem__`."
+  section: "2-french-deck"
+  sectionTitle: "A worked example: a deck of cards"
+
+- id: q06
+  type: predict-output
+  code: |
+    class Cart:
+        def __init__(self, items):
+            self.items = items
+        def __len__(self):
+            return len(self.items)
+
+    empty = Cart([])
+    full = Cart(["apple", "pear"])
+    print(bool(empty), bool(full))
+    if not empty:
+        print("cart is empty")
+  accepted:
+    - "False True\ncart is empty"
+    - "False True\ncart is empty\n"
+  explanation: "With no `__bool__`, Python consults `__len__`. `len(empty)` is 0 so `bool(empty)` is `False`; `len(full)` is 2 so `bool(full)` is `True`. `not empty` is therefore `True`, so the message prints. This is why `if mylist:` is the idiomatic emptiness check."
+  section: "5-bool"
+  sectionTitle: "Truthiness"
+
+- id: q07
+  type: predict-output
+  code: |
+    class Range3:
+        def __getitem__(self, i):
+            if i >= 3:
+                raise IndexError
+            return i * 10
+
+    r = Range3()
+    print(list(r))
+    print(20 in r)
+    print(99 in r)
+  accepted:
+    - "[0, 10, 20]\nTrue\nFalse"
+    - "[0, 10, 20]\nTrue\nFalse\n"
+  explanation: "Without `__iter__` or `__contains__`, Python falls back to `__getitem__` for both iteration and membership. Iteration asks for 0, 1, 2, then 3 which raises `IndexError`, ending the loop. Membership (`in`) iterates and checks equality, so `20 in r` is `True` and `99 in r` is `False`."
+  section: "2-french-deck"
+  sectionTitle: "A worked example: a deck of cards"
+
+- id: q08
+  type: predict-output
+  code: |
+    class Always:
+        def __bool__(self):
+            return False
+        def __len__(self):
+            return 5
+
+    a = Always()
+    print(bool(a))
+    print(len(a))
+    print("yes" if a else "no")
+  accepted:
+    - "False\n5\nno"
+    - "False\n5\nno\n"
+  explanation: "When both `__bool__` and `__len__` are defined, `__bool__` wins — Python only falls back to `__len__` if `__bool__` is absent. So `bool(a)` is `False` and the conditional prints `no`, even though the length is 5."
+  section: "5-bool"
+  sectionTitle: "Truthiness"
+
+- id: q09
+  type: mcq
+  question: "A class defines `__repr__` but not `__str__`. What does `str(obj)` return?"
+  choices:
+    - "The default `<Foo object at 0x...>` form."
+    - "`TypeError: __str__ not defined`."
+    - "The result of `__repr__` — Python falls back to it when `__str__` is missing."
+    - "An empty string."
+  answer: 2
+  explanation: "`object.__str__` is defined to call `__repr__`. That fallback is why a good `__repr__` is enough to give your object sensible behavior under both `repr()` and `str()`/`print()`/f-strings — and why you should almost always define `__repr__` first."
+  section: "3-repr-str"
+  sectionTitle: "String representation"
+
+- id: q10
+  type: fix-bug
+  prompt: "The `Money` class should compare equal when amount and currency match, but the tests fail. Fix it."
+  starter: |
+    class Money:
+        def __init__(self, amount, currency):
+            self.amount = amount
+            self.currency = currency
+  tests: |
+    def test_same_values_are_equal():
+        assert Money(10, "USD") == Money(10, "USD")
+    def test_different_amount_not_equal():
+        assert Money(10, "USD") != Money(20, "USD")
+    def test_different_currency_not_equal():
+        assert Money(10, "USD") != Money(10, "EUR")
+    def test_not_equal_to_unrelated_type():
+        assert Money(10, "USD") != "10 USD"
+  explanation: "The default `__eq__` inherited from `object` compares identity (`is`), so two distinct `Money` instances are never equal even with matching fields. The fix is to define `__eq__` that compares `self.amount` and `self.currency` and returns `NotImplemented` (or `False`) for non-`Money` operands. Example: `def __eq__(self, other): return isinstance(other, Money) and self.amount == other.amount and self.currency == other.currency`."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q11
+  type: refactor
+  prompt: "Refactor `Deck` to be properly Pythonic. Remove the manual loop inside `__getitem__`, remove the redundant attribute `_n`, and stop calling `obj.__len__()` directly inside `count_if`. All tests must continue to pass."
+  starter: |
+    class Deck:
+        def __init__(self, cards):
+            self._cards = list(cards)
+            self._n = len(self._cards)
+
+        def __len__(self):
+            return self._n
+
+        def __getitem__(self, i):
+            # walk the list manually instead of indexing it
+            count = 0
+            for c in self._cards:
+                if count == i:
+                    return c
+                count += 1
+            raise IndexError(i)
+
+        def count_if(self, pred):
+            total = 0
+            i = 0
+            while i < self.__len__():
+                if pred(self.__getitem__(i)):
+                    total += 1
+                i += 1
+            return total
+  tests: |
+    def test_len():
+        d = Deck(["A", "K", "Q"])
+        assert len(d) == 3
+    def test_indexing():
+        d = Deck(["A", "K", "Q"])
+        assert d[0] == "A"
+        assert d[2] == "Q"
+    def test_iteration():
+        d = Deck(["A", "K", "Q"])
+        assert list(d) == ["A", "K", "Q"]
+    def test_membership():
+        d = Deck(["A", "K", "Q"])
+        assert "K" in d
+        assert "J" not in d
+    def test_count_if():
+        d = Deck(["A", "K", "Q", "A"])
+        assert d.count_if(lambda c: c == "A") == 2
+  explanation: "A Pythonic version delegates to the underlying list: `__len__` returns `len(self._cards)` (no `_n` cache that can go stale), and `__getitem__` returns `self._cards[i]` (O(1) instead of a manual loop, and you inherit slicing for free). Inside `count_if`, replace `self.__len__()` with `len(self)` and `self.__getitem__(i)` with `self[i]` — or better, rewrite the whole method as `sum(1 for c in self if pred(c))`. Calling dunders directly bypasses Python's normal lookup rules and signals the author did not understand the data model."
+  section: "7-zen"
+  sectionTitle: "The zen of dunders"
+
+- id: q12
+  type: mcq
+  question: "Which of these is the recommended way to compute the representation of an object for debugging?"
+  choices:
+    - "`obj.__repr__()`"
+    - "`repr(obj)`"
+    - "`str(obj.__repr__)`"
+    - "`obj.repr`"
+  answer: 1
+  explanation: "Use the built-in `repr()` rather than calling the dunder directly. Dunders are the hooks Python calls for you via syntax or built-ins; calling `obj.__repr__()` works but is non-idiomatic and skips the normal lookup rules (which look up dunders on the *type*, not the instance)."
+  section: "7-zen"
+  sectionTitle: "The zen of dunders"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Evens:
+        def __init__(self, n):
+            self._data = [2 * i for i in range(n)]
+        def __getitem__(self, idx):
+            return self._data[idx]
+        def __len__(self):
+            return len(self._data)
+
+    e = Evens(5)
+    print(e[2])
+    print(e[-1])
+    print(e[1:4])
+    print(len(e))
+  accepted:
+    - "4\n8\n[2, 4, 6]\n5"
+    - "4\n8\n[2, 4, 6]\n5\n"
+  explanation: "Because `__getitem__` delegates to a list, you inherit list indexing semantics for free: positive indices (`e[2]` is 4), negative indices (`e[-1]` is 8), and slicing (`e[1:4]` is `[2, 4, 6]`). Python passes a `slice` object straight through to the list. `len(e)` calls `__len__`."
+  section: "2-french-deck"
+  sectionTitle: "A worked example: a deck of cards"
+
+- id: q14
+  type: fix-bug
+  prompt: "`Point` defines `__eq__` but equal points are missing from a set they were added to. Fix the class so the tests pass."
+  starter: |
+    class Point:
+        def __init__(self, x, y):
+            self.x = x
+            self.y = y
+        def __eq__(self, other):
+            return isinstance(other, Point) and self.x == other.x and self.y == other.y
+  tests: |
+    def test_equal_points_are_equal():
+        assert Point(1, 2) == Point(1, 2)
+    def test_equal_points_in_set():
+        s = {Point(1, 2)}
+        assert Point(1, 2) in s
+    def test_set_deduplicates():
+        assert len({Point(1, 2), Point(1, 2), Point(3, 4)}) == 2
+  explanation: "Defining `__eq__` without `__hash__` silently sets `__hash__` to `None`, making the class unhashable — but the first test accidentally works because the starter has *not* set `__hash__` to None yet; the real bug bites when you put points in a set or actually try. Add `def __hash__(self): return hash((self.x, self.y))` so equal points hash the same way and land in the same bucket. The invariant: `a == b` must imply `hash(a) == hash(b)`."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q15
+  type: short-answer
+  question: "Why does Python require that `a == b` imply `hash(a) == hash(b)`? What breaks if you violate this?"
+  reference: "Hash-based containers like `set` and `dict` use `hash()` to pick a bucket, then `==` to find the object within that bucket. If two equal objects hash to different buckets, the container looks in the wrong bucket entirely and reports the item as missing — so `x in my_set` can return `False` even though an equal object was inserted. Symptoms include mysterious KeyErrors, sets that appear to contain duplicates, and `dict` keys that cannot be retrieved. The rule only goes one way: equal-implies-same-hash; unequal objects may share a hash (a collision), and that is fine because `==` disambiguates within the bucket."
+  explanation: "Key points the answer should hit: (1) `set`/`dict` first hash to pick a bucket, then use `==` to search within; (2) equal objects landing in different buckets makes them effectively invisible to the container; (3) the invariant is one-directional — collisions (unequal objects sharing a hash) are allowed and normal. A partial answer that only says 'both must match' without explaining the bucket mechanism is missing the 'why'."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q16
+  type: mcq
+  question: "A class inherits the default `__eq__` from `object` (does not override it). Two instances have identical attributes. What does `a == b` return?"
+  choices:
+    - "`True` — Python compares attribute dictionaries automatically."
+    - "`False` — the default `__eq__` compares identity, so two distinct instances are never equal."
+    - "`TypeError: __eq__ not defined`."
+    - "`None` — undefined behavior."
+  answer: 1
+  explanation: "`object.__eq__` is defined as identity comparison, equivalent to `is`. Two freshly constructed instances are distinct objects, so `a == b` is `False` regardless of attribute values. To get value-based equality you must override `__eq__`."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q17
+  type: predict-output
+  code: |
+    class Card:
+        def __init__(self, rank, suit):
+            self.rank, self.suit = rank, suit
+        def __repr__(self):
+            return f"Card({self.rank!r}, {self.suit!r})"
+        def __str__(self):
+            return f"{self.rank} of {self.suit}"
+
+    c = Card("A", "spades")
+    print(c)
+    print(repr(c))
+    print([c])
+  accepted:
+    - "A of spades\nCard('A', 'spades')\n[Card('A', 'spades')]"
+    - "A of spades\nCard('A', 'spades')\n[Card('A', 'spades')]\n"
+  explanation: "`print(c)` calls `__str__`, giving the readable form. `repr(c)` calls `__repr__`. A container's `__repr__` (here, `list`) formats its contents using `repr()` on each element — so printing `[c]` shows the repr of the card, not its str. This is a key reason `__repr__` should be unambiguous and ideally look like valid Python."
+  section: "3-repr-str"
+  sectionTitle: "String representation"
+
+- id: q18
+  type: fix-bug
+  prompt: "`TodoList` should be falsy when empty so users can write `if not todos:`. Fix it."
+  starter: |
+    class TodoList:
+        def __init__(self):
+            self.items = []
+        def add(self, item):
+            self.items.append(item)
+        def __bool__(self):
+            return True
+  tests: |
+    def test_empty_is_falsy():
+        t = TodoList()
+        assert not t
+    def test_nonempty_is_truthy():
+        t = TodoList()
+        t.add("write tests")
+        assert t
+    def test_bool_reflects_contents():
+        t = TodoList()
+        assert bool(t) is False
+        t.add("x")
+        assert bool(t) is True
+  explanation: "The starter hard-codes `__bool__` to `True`, so empty lists are truthy. Two reasonable fixes: either make `__bool__` return `bool(self.items)`, or delete `__bool__` entirely and define `__len__` instead so Python falls back to length. Preferring `__len__` is usually better because you get `len(t)` for free and keep truthiness consistent with length."
+  section: "5-bool"
+  sectionTitle: "Truthiness"
+
+- id: q19
+  type: predict-output
+  code: |
+    class Take3:
+        def __init__(self):
+            self.calls = []
+        def __getitem__(self, i):
+            self.calls.append(i)
+            if i >= 3:
+                raise IndexError
+            return i
+
+    t = Take3()
+    for x in t:
+        pass
+    print(t.calls)
+  accepted:
+    - "[0, 1, 2, 3]"
+    - "[0, 1, 2, 3]\n"
+  explanation: "The iteration fallback calls `__getitem__` with 0, 1, 2, 3. At 3 the `IndexError` signals 'stop' and the loop exits normally. So `__getitem__` is invoked four times even though only three values are yielded — the recorder sees `[0, 1, 2, 3]`."
+  section: "6-iter"
+  sectionTitle: "Iteration"
+
+- id: q20
+  type: mcq
+  question: "You define `__eq__` on a class but not `__hash__`. What is the hashability of instances?"
+  choices:
+    - "They remain hashable with the default identity-based hash."
+    - "They become unhashable — Python sets `__hash__` to `None`, so `hash(obj)` and putting them in a set raises `TypeError`."
+    - "They become hashable only if `__eq__` compares all attributes."
+    - "They are hashable but the hash is always 0."
+  answer: 1
+  explanation: "When you define `__eq__`, Python silently sets `__hash__ = None`. This is deliberate: the default identity hash would violate the `a == b => hash(a) == hash(b)` invariant with your new equality. You must explicitly define `__hash__` (consistent with `__eq__`) to make instances hashable again, or accept that they cannot be set/dict keys."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q21
+  type: predict-output
+  code: |
+    class Box:
+        def __init__(self, v):
+            self.v = v
+
+    a = Box(10)
+    b = Box(10)
+    c = a
+    print(a == b)
+    print(a == c)
+    print(a is c)
+  accepted:
+    - "False\nTrue\nTrue"
+    - "False\nTrue\nTrue\n"
+  explanation: "`Box` inherits the default identity-based `__eq__`, so `a == b` is `False` (different objects). `c = a` binds the same object, so `a == c` is `True` and `a is c` is also `True`. To make value-based equality work you would have to define `__eq__` explicitly."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q22
+  type: mcq
+  question: "Which of these classes is safely usable as a `dict` key?"
+  choices:
+    - "A mutable class with `__eq__` based on a mutable list attribute, and `__hash__` returning `hash(tuple(self.items))`."
+    - "An immutable class where `__eq__` compares a frozen tuple of fields and `__hash__` hashes that same tuple."
+    - "A class with only `__eq__` defined and no `__hash__`."
+    - "A class that defines `__hash__` to always return 0, with identity-based equality."
+  answer: 1
+  explanation: "Hashability requires immutability of the fields that determine equality, because hash codes must never change while the object is in a container. Option A mutates hash-relevant state. Option C is unhashable (defining `__eq__` sets `__hash__=None`). Option D is technically legal but violates `a == b => hash(a) == hash(b)` in the other direction (two objects with equal hash but not equal under `==`) — it hurts performance catastrophically but also typically indicates a design mistake. Option B follows the rules: equal objects always hash the same, and the fields cannot change."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q23
+  type: fix-bug
+  prompt: "`Counter` is supposed to be iterable and `sum_all` should return the total of its values. The tests fail — find and fix the bug. Hint: the code calls a dunder directly where it should use a built-in."
+  starter: |
+    class Counter:
+        def __init__(self, nums):
+            self._nums = list(nums)
+        def __getitem__(self, i):
+            return self._nums[i]
+        def sum_all(self):
+            total = 0
+            i = 1
+            while i <= self.__getitem__.__self__._nums.__len__():
+                total += self.__getitem__(i)
+                i += 1
+            return total
+  tests: |
+    def test_sum_matches_iteration():
+        c = Counter([3, 1, 4, 1, 5])
+        assert c.sum_all() == sum(c)
+    def test_for_loop_works():
+        c = Counter([10, 20, 30])
+        total = 0
+        for x in c:
+            total += x
+        assert total == 60
+    def test_sum_small():
+        c = Counter([7])
+        assert c.sum_all() == 7
+  explanation: "Two bugs, both caused by reaching for dunders and private state instead of built-ins. First, `i = 1` starts one past the beginning and `i <= len` stops one past the end — an off-by-one that drops the first element and tries to index one too far. Second, the whole thing should read `for x in self: total += x` (or `return sum(self)`). Rule of thumb: `len(x)` not `x.__len__()`, `x[i]` not `x.__getitem__(i)`, and iterate with a `for` loop instead of a manual index. The `for` loop works because `__getitem__` is defined, so Python's iteration fallback supplies 0, 1, 2, ... until `IndexError`."
+  section: "7-zen"
+  sectionTitle: "The zen of dunders"
+
+- id: q24
+  type: predict-output
+  code: |
+    class Broken:
+        def __init__(self, v):
+            self.v = v
+        def __eq__(self, other):
+            return isinstance(other, Broken) and self.v == other.v
+        def __hash__(self):
+            return id(self)  # BAD: inconsistent with __eq__
+
+    a = Broken(1)
+    b = Broken(1)
+    print(a == b)
+    s = {a}
+    print(b in s)
+  accepted:
+    - "True\nFalse"
+    - "True\nFalse\n"
+  explanation: "`a == b` is `True` because `__eq__` compares `v`. But `__hash__` returns `id(self)`, so `a` and `b` have different hashes and go to different buckets. `b in s` looks in `b`'s bucket, does not find `a` there, and returns `False` — even though `a == b`. This is exactly the bug the `a == b => hash(a) == hash(b)` invariant prevents."
+  section: "4-eq-hash"
+  sectionTitle: "Equality and hashing"
+
+- id: q25
+  type: refactor
+  prompt: "`FibSeq` works but manually tracks an index and re-walks the sequence on every `__next__` call. Refactor it to use a generator-based `__iter__` that yields Fibonacci numbers up to (but not including) `limit`. Remove the `__next__` method and the `_pos` field."
+  starter: |
+    class FibSeq:
+        def __init__(self, limit):
+            self.limit = limit
+            self._pos = 0
+        def __iter__(self):
+            self._pos = 0
+            return self
+        def __next__(self):
+            # recompute the _pos-th fib from scratch each call (wasteful)
+            a, b = 0, 1
+            for _ in range(self._pos):
+                a, b = b, a + b
+            if a >= self.limit:
+                raise StopIteration
+            self._pos += 1
+            return a
+  tests: |
+    def test_fib_under_20():
+        assert list(FibSeq(20)) == [0, 1, 1, 2, 3, 5, 8, 13]
+    def test_fib_empty():
+        assert list(FibSeq(0)) == []
+    def test_fib_one():
+        assert list(FibSeq(1)) == [0]
+    def test_two_independent_iterations():
+        f = FibSeq(10)
+        assert list(f) == list(f)
+  explanation: "A generator-based `__iter__` is dramatically clearer and each call produces a fresh independent iterator: `def __iter__(self):\n    a, b = 0, 1\n    while a < self.limit:\n        yield a\n        a, b = b, a + b`. No `_pos`, no `__next__`, no O(n) recompute per step — the `yield` statements are what make the function an iterator. This also fixes a subtle bug in the starter: because the same object is both iterable and iterator, iterating twice on one instance did not reset correctly between full iterations."
+  section: "6-iter"
+  sectionTitle: "Iteration"

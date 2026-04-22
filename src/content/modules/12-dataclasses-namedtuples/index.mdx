@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Dataclasses, NamedTuple, and Record Types"
+order: 12
+---
+
+Sooner or later every Python codebase collects a pile of little classes that do almost nothing. A `Point` with `x` and `y`. A `User` with `id`, `name`, `email`. A `Config` with half a dozen settings. You write `__init__` to bind the attributes, then `__repr__` so they print nicely, then `__eq__` so two equal users compare equal, then `__hash__` to use them as dict keys, and by the time you're done, fifteen lines of machinery sit around four fields of data. This is the **record type** problem: a class whose entire purpose is to hold named fields, and where all the interesting behavior is the boilerplate.
+
+Python gives you three good answers in the standard library, plus one honorable mention. `collections.namedtuple` has been around since Python 2.6 and produces a tuple subclass where fields are also named attributes — immutable, compact, and a drop-in wherever a tuple fits. `typing.NamedTuple` is the same underlying idea with a modern class-statement syntax that supports type hints and mixed-in methods. And `@dataclass`, added in 3.7 and steadily improved since, is the general-purpose record type: it reads class-level type annotations and writes `__init__`, `__repr__`, `__eq__`, and (optionally) `__hash__`, `__lt__`, `__slots__`, and more — based on decorator flags you pick.
+
+Choosing well matters more than it looks. Reach for a namedtuple and you also get tuple-ness: positional unpacking, `sorted`-compatibility without extra work, cheap memory, and immutability by default. Reach for a dataclass and you get mutability by default, named-only access, slots on request, computed fields via `__post_init__`, and more room to grow into behavior. Reach for the wrong one and you'll either find yourself fighting immutability on an object that wants to change, or paying for `dict`-style attribute storage on objects you have millions of. None of the three is a superset of the others.
+
+This module walks through all three: the hand-written record-type boilerplate they replace, how each of the three is spelled, the options you can turn on for `@dataclass`, and how to pick between them for a given job. We'll close with a pointer toward `attrs` and Pydantic, which extend the same idea with validation and parsing — out of scope for this course, but worth knowing the shape of when the stdlib tools stop being enough.
+
+Use the table of contents below to work through each section.

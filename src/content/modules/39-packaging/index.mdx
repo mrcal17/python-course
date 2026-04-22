@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Packaging"
+order: 39
+---
+
+Python packaging has a deserved reputation as a decade-long mess. If you were around for any of it — `distutils` versus `setuptools`, `easy_install` versus `pip`, `setup.py` with imperative code that ran at install time, `requirements.txt` without a lockfile, `pipenv` and `poetry` each with their own opinions, `virtualenv` predating `venv`, eggs, wheels, `MANIFEST.in`, the great `pyproject.toml` migration — you remember. It was not fun. Every tutorial contradicted the last one; every project had its own config file shape; every attempt at "the one true way" fractured the ecosystem a little further. Writing a pip-installable Python package in 2018 involved explaining yourself to six different tools and reading at least three PEPs.
+
+The good news is that 2024–2026 is, at long last, calm. The ecosystem converged. There is now a stack small enough to fit in one module's head, and it works. `pyproject.toml` is the single-source-of-truth manifest — metadata, dependencies, CLI entry points, build configuration, tool settings, all in one TOML file. `venv` (in the standard library since 3.3) is how you isolate per-project dependencies. `uv`, a Rust-based installer/resolver from Astral, is the fast near-drop-in for `pip` that most of the ecosystem is adopting; `pip` itself is still the reference implementation and still works fine. `hatchling` or `setuptools` is the build backend that turns your source tree into a wheel. `python -m build` produces the wheel and sdist. `twine upload` publishes to PyPI. That's the whole stack. The legacy pieces — `setup.py`, `setup.cfg`, `MANIFEST.in`, the `distutils` module itself (removed in 3.12) — are gone or going.
+
+This module teaches the modern stack and nothing else. We'll start with what "module" and "package" actually mean at the language level (the thing that gets imported), then walk up the abstractions: `pyproject.toml` as the manifest, `venv` for isolation, `pip` and `uv` as the installers that read the manifest, `python -m build` and `twine` for publishing. We'll cover entry points (how `[project.scripts]` turns a Python function into a shell command), and finish with semantic versioning and the real-world conventions around pinning dependencies — when you pin strictly, when you use lower bounds, and why applications lockfile while libraries don't.
+
+The capstone is the thing every Python developer needs to do at least once and most haven't: build a `pip`-installable CLI package from scratch, complete with a `pyproject.toml`, a source layout, a console entry point, an optional `[dev]` extra, and tests. You will run `python -m build`, watch a wheel appear in `dist/`, `pip install` it into a fresh environment, and see your command on `PATH`. That workflow — source tree to `dist/*.whl` to installed CLI — is the one everybody uses and almost nobody teaches end-to-end.
+
+Use the table of contents below to work through each section.

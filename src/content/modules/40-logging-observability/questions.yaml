@@ -1,0 +1,587 @@
+- id: q01
+  type: mcq
+  question: "Why is `log.info('user %s logged in', user_id)` (with `%s` and a separate argument) preferred over `log.info(f'user {user_id} logged in')`?"
+  choices:
+    - "f-strings are not supported by the `logging` module; they raise a `TypeError`."
+    - "The `%s` form lets `logging` skip string formatting when the message is below the effective level, saving work for filtered-out records."
+    - "The two forms are equivalent; the `%s` form is just older and less readable."
+    - "f-strings evaluate variables lazily, which breaks logging in multithreaded code."
+  answer: 1
+  explanation: "Both forms work. The difference is timing: an f-string is formatted *before* `logging` sees it, so even a `DEBUG` message that is going to be filtered out has already done the string work. The `%s` form defers interpolation to the handler layer, which checks the level first and skips formatting when the record is going to be dropped. It matters in hot paths and for expensive `repr`-heavy arguments."
+  section: "1-print-vs-logging"
+  sectionTitle: "print vs logging"
+
+- id: q02
+  type: mcq
+  question: "A fresh script runs `import logging; logging.info('hello')` and nothing appears. Why?"
+  choices:
+    - "`logging.info` is a no-op unless you first call `logging.enable()`."
+    - "The root logger's default level is `WARNING`, so `INFO` records are filtered out before a handler ever sees them."
+    - "`logging.info` requires a logger name as the first argument."
+    - "`INFO` messages are only written when the program exits; the buffer was flushed on shutdown."
+  answer: 1
+  explanation: "The root logger's default level is `WARNING`, and module-level shortcuts like `logging.info(...)` emit on the root. The `INFO` record is filtered out at the logger stage. The fix is either `logging.basicConfig(level=logging.INFO)` (which also installs a handler) or explicitly calling `logging.getLogger().setLevel(logging.INFO)` plus adding a handler."
+  section: "2-levels-hierarchy"
+  sectionTitle: "Levels and the logger hierarchy"
+
+- id: q03
+  type: mcq
+  question: "What does `logging.getLogger('mypkg.db').propagate = True` mean (this is the default)?"
+  choices:
+    - "Records emitted on this logger are also passed to the logger's ancestors (`mypkg` and the root) so their handlers see the record too."
+    - "The logger silently retries failed handler emission on the next call."
+    - "The logger's level automatically rises to match the most verbose handler."
+    - "Records are duplicated to all sibling loggers at the same depth in the tree."
+  answer: 0
+  explanation: "Propagation walks up the tree. A record emitted on `mypkg.db` is offered to `mypkg.db`'s handlers, then to `mypkg`'s handlers, then to the root's handlers (unless propagation is disabled along the way). This is what lets an application configure the root once and have library records flow naturally to the app's handlers."
+  section: "2-levels-hierarchy"
+  sectionTitle: "Levels and the logger hierarchy"
+
+- id: q04
+  type: mcq
+  question: "At the top of a module in a library you maintain, what should the logger line be?"
+  choices:
+    - "`log = logging.getLogger('mylib')`"
+    - "`log = logging.getLogger(__name__)`"
+    - "`log = logging.basicConfig()`"
+    - "`log = logging.root`"
+  answer: 1
+  explanation: "`logging.getLogger(__name__)` names the logger after the module's dotted path (e.g. `mylib.db.pool`), which slots it into the hierarchy automatically. This is what lets users of your library say 'make `mylib.db` verbose' without touching the rest of the tree. Hard-coding the package name works but loses per-module granularity."
+  section: "5-library-logging"
+  sectionTitle: "Logging from libraries (the rule)"
+
+- id: q05
+  type: mcq
+  question: "Your library's `__init__.py` contains `logging.getLogger(__name__).addHandler(logging.NullHandler())`. What problem does this solve?"
+  choices:
+    - "It speeds up log emission by pre-warming the handler cache."
+    - "It ensures the library's records are never duplicated when propagation is enabled."
+    - "It silences the 'no handlers could be found' warning (and its modern 'last resort' equivalent) when the application has not configured logging."
+    - "It rate-limits noisy `DEBUG` messages to one per second."
+  answer: 2
+  explanation: "`NullHandler` is a handler that does nothing, attached so that the library's logger tree always has at least one handler. If the host application never configures logging, records still find *a* handler (the null one) and are quietly consumed instead of triggering `logging`'s fallback warning. Propagation still works normally, so when the application does configure the root, records flow up and out."
+  section: "5-library-logging"
+  sectionTitle: "Logging from libraries (the rule)"
+
+- id: q06
+  type: mcq
+  question: "Which statement about `logging.basicConfig` is correct?"
+  choices:
+    - "It can be called repeatedly to change logging configuration on the fly."
+    - "After the first successful call, subsequent calls are no-ops unless `force=True` is passed (or handlers are cleared manually)."
+    - "It configures every module's logger individually."
+    - "It raises `RuntimeError` if called more than once."
+  answer: 1
+  explanation: "`basicConfig` checks whether the root logger already has handlers; if so, it returns without doing anything. This is the reason many 'my logging config has no effect' bugs exist — something else (a library, pytest, an earlier call) already initialized the root. The escape hatches are `force=True` (Python 3.8+) or `logging.getLogger().handlers.clear()` before calling."
+  section: "6-config"
+  sectionTitle: "Configuration"
+
+- id: q07
+  type: mcq
+  question: "Which of the three pillars of observability is the right tool for 'what is the p99 request latency over the last 5 minutes across all traffic'?"
+  choices:
+    - "Logs — grep the access log and compute percentiles."
+    - "Metrics — a latency histogram scraped by a time-series database."
+    - "Traces — sample a few requests and inspect them."
+    - "None of the above; this requires a custom-built system."
+  answer: 1
+  explanation: "Metrics are designed exactly for aggregate numeric answers over time. A `Histogram` records latency distributions cheaply, and a metrics backend (Prometheus, etc.) computes percentiles at query time. Logs would work but are enormously more expensive to store and query for this kind of aggregate; traces are for single-request deep dives, not aggregate statistics."
+  section: "7-beyond-logs"
+  sectionTitle: "Beyond logs: metrics and traces"
+
+- id: q08
+  type: mcq
+  question: "A dictConfig contains `{'version': 1, 'handlers': {...}, 'root': {'level': 'DEBUG', 'handlers': ['console', 'file']}}`. The `console` handler has `level: INFO` and the `file` handler has `level: WARNING`. A `log.info('hello')` call is made from some module. What happens?"
+  choices:
+    - "Nothing; the root's `DEBUG` level is overridden to the strictest handler level."
+    - "The console handler emits it; the file handler does not (its level is `WARNING`, above `INFO`)."
+    - "Both handlers emit it; handler levels are ignored when the root level is more permissive."
+    - "It raises a `ValueError` because mismatched handler levels are forbidden."
+  answer: 1
+  explanation: "Two filter stages. The logger's level (`DEBUG` at the root) lets the `INFO` record through to be created. The handlers then each apply their own level filter independently: `console` at `INFO` emits, `file` at `WARNING` rejects. That per-handler level is precisely how you send INFO to the console and keep only `WARNING+` in the log file."
+  section: "3-handlers-formatters"
+  sectionTitle: "Handlers and formatters"
+
+- id: q09
+  type: mcq
+  question: "Why is stdout-JSON (one JSON object per line, written to stdout) the modern default for application logging in containerized environments?"
+  choices:
+    - "Because JSON compresses better than plain text."
+    - "Because the container runtime captures stdout into a stream that a log shipper parses and forwards, decoupling your program from storage/rotation concerns."
+    - "Because `FileHandler` is not supported inside containers."
+    - "Because stdin-JSON is reserved for security-critical logs."
+  answer: 1
+  explanation: "In containers, stdout is captured by the runtime and handed to whatever log-collection infrastructure is in place (Fluent Bit, Vector, cloud provider agent, etc.). Your program's job is to write one structured record per line; rotation, shipping, storage, and indexing are infrastructure concerns. This is simpler and more portable than the old pattern of writing to `/var/log/app.log` and arranging for something to rotate and forward it."
+  section: "4-structured-logging"
+  sectionTitle: "Structured logging"
+
+- id: q10
+  type: mcq
+  question: "Your program emits `log.info('user login', extra={'user_id': 42})` and the JSON formatter correctly produces `{\"message\": \"user login\", \"user_id\": 42, ...}`. Now you change it to `extra={'message': 'user login'}`. What happens at runtime?"
+  choices:
+    - "The record is emitted; `extra` values silently override built-in `LogRecord` attributes."
+    - "A `KeyError` (or similar) is raised because `message` collides with a reserved `LogRecord` attribute name."
+    - "The key is silently dropped and the log line is emitted without it."
+    - "The record's level is downgraded to `DEBUG`."
+  answer: 1
+  explanation: "Any key in `extra` becomes an attribute of the `LogRecord`, and `logging` refuses to let you clobber built-ins like `message`, `asctime`, `levelno`, `name`, etc. — you get a `KeyError` at format time. The practical workaround is to prefix your keys (e.g. `ctx_user_id`) or filter known collisions out before passing the dict in."
+  section: "4-structured-logging"
+  sectionTitle: "Structured logging"
+
+- id: q11
+  type: predict-output
+  code: |
+    import logging
+
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+    log = logging.getLogger("myapp")
+
+    log.debug("a debug message")
+    log.info("an info message")
+    log.warning("a warning message")
+  accepted:
+    - "INFO myapp: an info message\nWARNING myapp: a warning message"
+    - "INFO myapp: an info message\nWARNING myapp: a warning message\n"
+  explanation: "`basicConfig` sets the root's level to `INFO`, so `DEBUG` is filtered out before any handler sees it. The `myapp` logger's effective level is inherited from the root (`INFO`). `INFO` and `WARNING` pass; `DEBUG` does not. The `StreamHandler` installed by `basicConfig` writes to `stderr` (captured here as normal output for the purpose of the question)."
+  section: "2-levels-hierarchy"
+  sectionTitle: "Levels and the logger hierarchy"
+
+- id: q12
+  type: predict-output
+  code: |
+    import logging
+
+    logging.basicConfig(level=logging.WARNING)
+    logging.basicConfig(level=logging.DEBUG)  # second call
+
+    log = logging.getLogger()
+    log.debug("hello")
+  accepted:
+    - ""
+    - "\n"
+  explanation: "The second `basicConfig` call is a no-op because the root logger already has a handler from the first call. The effective level stays at `WARNING`, so `DEBUG` is filtered out and nothing is printed. To make the second call take effect you would pass `force=True` (Python 3.8+) or clear the handlers manually first."
+  section: "6-config"
+  sectionTitle: "Configuration"
+
+- id: q13
+  type: predict-output
+  code: |
+    import logging
+
+    # Configure root at INFO with a simple formatter
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    h = logging.StreamHandler()
+    h.setFormatter(logging.Formatter("%(name)s %(levelname)s %(message)s"))
+    root.addHandler(h)
+
+    parent = logging.getLogger("a")
+    child = logging.getLogger("a.b")
+
+    parent.warning("from parent")
+    child.info("from child")
+  accepted:
+    - "a WARNING from parent\na.b INFO from child"
+    - "a WARNING from parent\na.b INFO from child\n"
+  explanation: "Both records propagate up to the root, which has the handler installed. The root's level is `INFO`, so both `INFO` and `WARNING` pass. Each record carries its original logger's name (`a` and `a.b`) — propagation doesn't rewrite the name, it just passes the same record to ancestor handlers."
+  section: "2-levels-hierarchy"
+  sectionTitle: "Levels and the logger hierarchy"
+
+- id: q14
+  type: predict-output
+  code: |
+    import logging
+
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG)
+    h = logging.StreamHandler()
+    h.setLevel(logging.ERROR)
+    h.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+    root.addHandler(h)
+
+    log = logging.getLogger("svc")
+    log.info("info-level")
+    log.warning("warning-level")
+    log.error("error-level")
+  accepted:
+    - "ERROR error-level"
+    - "ERROR error-level\n"
+  explanation: "Two filter stages. The logger's effective level is `DEBUG`, so *all three records are created*. But the handler's level is `ERROR`, so only the `error-level` message is emitted. `INFO` and `WARNING` are created, propagate up to the root, reach the handler, and are dropped there."
+  section: "3-handlers-formatters"
+  sectionTitle: "Handlers and formatters"
+
+- id: q15
+  type: predict-output
+  code: |
+    import logging
+
+    # Child has its own handler AND propagates to the root
+    root = logging.getLogger()
+    root.addHandler(logging.StreamHandler())
+    root.handlers[0].setFormatter(logging.Formatter("root: %(message)s"))
+    root.setLevel(logging.INFO)
+
+    child = logging.getLogger("child")
+    child.addHandler(logging.StreamHandler())
+    child.handlers[0].setFormatter(logging.Formatter("child: %(message)s"))
+
+    child.info("hi")
+  accepted:
+    - "child: hi\nroot: hi"
+    - "child: hi\nroot: hi\n"
+  explanation: "The child has its own handler, which emits first. Then because `child.propagate` is `True` by default, the same record is passed up to the root, whose handler emits it a second time with its own formatter. This is the most common source of 'my logs are duplicated' — attaching handlers to both a child logger and the root."
+  section: "3-handlers-formatters"
+  sectionTitle: "Handlers and formatters"
+
+- id: q16
+  type: predict-output
+  code: |
+    import logging
+
+    class CollectHandler(logging.Handler):
+        def __init__(self):
+            super().__init__()
+            self.records = []
+        def emit(self, record):
+            self.records.append((record.name, record.levelname, record.getMessage()))
+
+    ch = CollectHandler()
+    root = logging.getLogger()
+    root.handlers.clear()
+    root.setLevel(logging.DEBUG)
+    root.addHandler(ch)
+
+    lib = logging.getLogger("mylib.core")
+    lib.info("starting")
+    lib.warning("flaky")
+
+    for r in ch.records:
+        print(r)
+  accepted:
+    - "('mylib.core', 'INFO', 'starting')\n('mylib.core', 'WARNING', 'flaky')"
+    - "('mylib.core', 'INFO', 'starting')\n('mylib.core', 'WARNING', 'flaky')\n"
+  explanation: "The `mylib.core` logger has no handler of its own, no explicit level (so it inherits `DEBUG` from the root). Records propagate to the root and are captured by `CollectHandler`. The logger's name is preserved across propagation — the record says `mylib.core`, not `root`."
+  section: "5-library-logging"
+  sectionTitle: "Logging from libraries (the rule)"
+
+- id: q17
+  type: predict-output
+  code: |
+    import logging
+
+    root = logging.getLogger()
+    root.handlers.clear()
+    root.setLevel(logging.DEBUG)
+    root.addHandler(logging.StreamHandler())
+    root.handlers[0].setFormatter(logging.Formatter("%(message)s"))
+
+    child = logging.getLogger("svc")
+    child.propagate = False
+    child.addHandler(logging.StreamHandler())
+    child.handlers[0].setFormatter(logging.Formatter("child: %(message)s"))
+
+    child.warning("event")
+  accepted:
+    - "child: event"
+    - "child: event\n"
+  explanation: "The child has `propagate = False`, so the record is handed only to the child's own handler and does not walk up to the root. The root's handler never sees it, so only one line is printed, formatted by the child's formatter. This is how you opt an entire subtree out of the root's configuration."
+  section: "3-handlers-formatters"
+  sectionTitle: "Handlers and formatters"
+
+- id: q18
+  type: predict-output
+  code: |
+    import logging
+
+    class EnvFilter(logging.Filter):
+        def filter(self, record):
+            record.env = "prod"
+            return True
+
+    root = logging.getLogger()
+    root.handlers.clear()
+    root.setLevel(logging.INFO)
+    h = logging.StreamHandler()
+    h.addFilter(EnvFilter())
+    h.setFormatter(logging.Formatter("[%(env)s] %(levelname)s %(message)s"))
+    root.addHandler(h)
+
+    logging.info("boot")
+    logging.warning("slow")
+  accepted:
+    - "[prod] INFO boot\n[prod] WARNING slow"
+    - "[prod] INFO boot\n[prod] WARNING slow\n"
+  explanation: "A `Filter` subclass can both filter records (by returning `True`/`False`) and mutate them (by adding attributes). Here it unconditionally returns `True` and stamps `env = 'prod'` on every record, which the formatter then picks up via `%(env)s`. This is the stdlib-native way to add a fixed context field without a custom formatter."
+  section: "4-structured-logging"
+  sectionTitle: "Structured logging"
+
+- id: q19
+  type: fix-bug
+  prompt: "This library module does two wrong things for a library. Fix both so the module emits records but does not configure global logging."
+  starter: |
+    # mylib/work.py
+    import logging
+
+    logging.basicConfig(level=logging.DEBUG)  # WRONG for a library
+    log = logging.getLogger("mylib")           # WRONG: hard-coded name
+
+    def do_work(x):
+        log.info("processing %s", x)
+        return x * 2
+  tests: |
+    def test_does_not_configure_root():
+        # After importing, the root should not have handlers added by this module
+        import logging
+        # Simulate a fresh root
+        root = logging.getLogger()
+        root.handlers.clear()
+
+        # Re-run the module's logic in a fresh module namespace
+        import types
+        ns = types.ModuleType("work")
+        src = open(__file__.replace("tests", "starter"), "r").read()
+        exec(src, ns.__dict__)
+
+        # After import, the root should still have no handlers
+        assert root.handlers == [], f"library must not configure root: {root.handlers!r}"
+
+    def test_logger_uses_module_name_pattern():
+        import starter
+        # Acceptable: any dotted name that starts with 'mylib' — ideally __name__-based
+        name = starter.log.name
+        assert "mylib" in name, f"logger name should be in the mylib tree, got {name!r}"
+  explanation: "Two rules are being broken. (1) A library must never call `basicConfig`; applications own that. Delete the call. (2) Hard-coding `'mylib'` as the logger name loses per-module granularity — use `logging.getLogger(__name__)` so each module in the package gets a logger matching its dotted path. The fixed module is two lines: `import logging; log = logging.getLogger(__name__)`. Also add a `NullHandler` in the package's `__init__.py`, not in every module."
+  section: "5-library-logging"
+  sectionTitle: "Logging from libraries (the rule)"
+
+- id: q20
+  type: fix-bug
+  prompt: "`setup_logging` is intended to reconfigure logging every time it's called, but after the first call subsequent calls silently do nothing. Fix it."
+  starter: |
+    import logging
+
+    def setup_logging(level):
+        logging.basicConfig(level=level, format="%(levelname)s %(message)s")
+        return logging.getLogger()
+  tests: |
+    def test_second_call_takes_effect():
+        import logging
+        root = logging.getLogger()
+        root.handlers.clear()
+        from starter import setup_logging
+
+        setup_logging(logging.WARNING)
+        first_level = root.getEffectiveLevel()
+
+        setup_logging(logging.DEBUG)
+        second_level = root.getEffectiveLevel()
+
+        assert first_level == logging.WARNING
+        assert second_level == logging.DEBUG, (
+            f"second call should change level to DEBUG, got {second_level}"
+        )
+
+    def test_no_handler_accumulation():
+        import logging
+        root = logging.getLogger()
+        root.handlers.clear()
+        from starter import setup_logging
+
+        setup_logging(logging.INFO)
+        n1 = len(root.handlers)
+        setup_logging(logging.INFO)
+        n2 = len(root.handlers)
+        assert n1 == n2, f"handlers should not accumulate: {n1} then {n2}"
+  explanation: "`basicConfig` is a no-op after the first call because the root already has handlers. Two fixes: pass `force=True` (Python 3.8+), which clears existing handlers first, or manually `logging.getLogger().handlers.clear()` before calling. The fix: `logging.basicConfig(level=level, format='...', force=True)`. This is the single most common cause of 'my logging config changes have no effect'."
+  section: "6-config"
+  sectionTitle: "Configuration"
+
+- id: q21
+  type: fix-bug
+  prompt: "This JSON-logging attempt crashes with `KeyError` the moment it runs. Fix the call so the same `user_id` context is attached to the record."
+  starter: |
+    import json
+    import logging
+
+    class JsonFormatter(logging.Formatter):
+        def format(self, record):
+            return json.dumps({
+                "level": record.levelname,
+                "message": record.getMessage(),
+                "user_id": getattr(record, "user_id", None),
+            })
+
+    def emit(log, uid):
+        # BUG: something here collides with a reserved LogRecord attribute
+        log.info("login", extra={"message": "login", "user_id": uid})
+  tests: |
+    def test_emit_does_not_raise():
+        import io, logging
+        from starter import JsonFormatter, emit
+
+        buf = io.StringIO()
+        h = logging.StreamHandler(buf)
+        h.setFormatter(JsonFormatter())
+        log = logging.getLogger("fix21")
+        log.handlers.clear()
+        log.addHandler(h)
+        log.setLevel(logging.INFO)
+        log.propagate = False
+
+        emit(log, 42)  # must not raise
+        assert '"user_id": 42' in buf.getvalue()
+  explanation: "`extra={'message': ...}` collides with the built-in `LogRecord.message` attribute and raises a `KeyError` at record-creation time. The fix is to remove the `'message'` key from `extra` — the message text is already being passed as the first positional arg (`'login'`). The rule: `extra` keys must not collide with built-in `LogRecord` attributes (`message`, `asctime`, `levelno`, `name`, `args`, etc.); prefix your custom keys if you're accepting user input."
+  section: "4-structured-logging"
+  sectionTitle: "Structured logging"
+
+- id: q22
+  type: fix-bug
+  prompt: "Every INFO message gets printed twice. Find and remove the duplication without losing any logging destination."
+  starter: |
+    import logging
+
+    def setup():
+        logging.basicConfig(level=logging.INFO, format="root: %(message)s")
+        child = logging.getLogger("svc")
+        h = logging.StreamHandler()
+        h.setFormatter(logging.Formatter("svc: %(message)s"))
+        child.addHandler(h)
+        return child
+  tests: |
+    def test_no_duplication():
+        import io, logging, sys
+        # Fresh root
+        root = logging.getLogger()
+        root.handlers.clear()
+        for name in ("svc",):
+            logging.getLogger(name).handlers.clear()
+            logging.getLogger(name).propagate = True
+
+        from starter import setup
+        log = setup()
+
+        # Redirect stderr for basicConfig's default handler + child's handler
+        captured = io.StringIO()
+        # Replace all existing handlers' streams with our buffer
+        for h in logging.getLogger().handlers + log.handlers:
+            if isinstance(h, logging.StreamHandler):
+                h.stream = captured
+
+        log.info("hello")
+        lines = [l for l in captured.getvalue().splitlines() if l.strip()]
+        assert len(lines) == 1, f"expected 1 line, got {len(lines)}: {lines!r}"
+  explanation: "The child has its own handler AND propagation is on (default), so the record is emitted twice: once by the child's handler, once by the root's (installed by `basicConfig`). Two fixes, pick one: (1) set `child.propagate = False` so the record stops at the child; (2) don't attach a handler to the child at all — let the root do everything. For an application, option 2 is usually the right call: configure the root, let every logger propagate to it, and you'll never see duplicates."
+  section: "3-handlers-formatters"
+  sectionTitle: "Handlers and formatters"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor this messy logging setup to use `dictConfig`. Match the current behavior: root at INFO, a console StreamHandler at INFO with a plain format, and a FileHandler at WARNING+ writing to `app.log` with a different format. All current behavior must be preserved; tests verify the resulting root/handler structure."
+  starter: |
+    import logging
+
+    def setup_logging():
+        root = logging.getLogger()
+        root.setLevel(logging.INFO)
+
+        console = logging.StreamHandler()
+        console.setLevel(logging.INFO)
+        console.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+        root.addHandler(console)
+
+        file_h = logging.FileHandler("app.log")
+        file_h.setLevel(logging.WARNING)
+        file_h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s: %(message)s"))
+        root.addHandler(file_h)
+  tests: |
+    def test_root_level_is_info():
+        import logging
+        logging.getLogger().handlers.clear()
+        from starter import setup_logging
+        setup_logging()
+        assert logging.getLogger().getEffectiveLevel() == logging.INFO
+
+    def test_two_handlers_on_root():
+        import logging
+        logging.getLogger().handlers.clear()
+        from starter import setup_logging
+        setup_logging()
+        assert len(logging.getLogger().handlers) == 2
+
+    def test_handler_levels():
+        import logging
+        logging.getLogger().handlers.clear()
+        from starter import setup_logging
+        setup_logging()
+        levels = sorted(h.level for h in logging.getLogger().handlers)
+        assert levels == [logging.INFO, logging.WARNING]
+  explanation: "A `dictConfig` version is declarative and reconfigurable: `logging.config.dictConfig({'version': 1, 'disable_existing_loggers': False, 'formatters': {'plain': {'format': '%(levelname)s %(message)s'}, 'detailed': {'format': '%(asctime)s %(levelname)s: %(message)s'}}, 'handlers': {'console': {'class': 'logging.StreamHandler', 'level': 'INFO', 'formatter': 'plain'}, 'file': {'class': 'logging.FileHandler', 'level': 'WARNING', 'formatter': 'detailed', 'filename': 'app.log'}}, 'root': {'level': 'INFO', 'handlers': ['console', 'file']}})`. Benefits: the config is a plain dict (can load from YAML/TOML), `dictConfig` replaces the config on every call instead of silently no-oping like `basicConfig`, and it scales to dozens of handlers/loggers without procedural code."
+  section: "6-config"
+  sectionTitle: "Configuration"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor this module so it's a library-appropriate shape: no `basicConfig`, no hard-coded logger name, and a `NullHandler` attached at package level. Assume this code lives at `mylib/processor.py` and you can also edit `mylib/__init__.py` (shown as a comment in the starter)."
+  starter: |
+    # mylib/__init__.py  (currently empty)
+
+    # mylib/processor.py
+    import logging
+
+    logging.basicConfig(level=logging.INFO)
+    log = logging.getLogger("mylib")
+
+    def process(item):
+        log.info("processing: %s", item)
+        if item is None:
+            log.error("got None item")
+            return 0
+        return len(item)
+  tests: |
+    def test_import_does_not_add_handlers_to_root():
+        import logging
+        logging.getLogger().handlers.clear()
+        import starter  # simulated mylib.processor
+        assert logging.getLogger().handlers == [], (
+            "library import must not add handlers to the root logger"
+        )
+
+    def test_logger_uses_dunder_name():
+        import starter
+        # The name should come from __name__, not be hard-coded to 'mylib'
+        # In this flattened layout __name__ will be 'starter' — but the test
+        # verifies the author used __name__, by checking that log.name equals
+        # starter.__name__.
+        assert starter.log.name == starter.__name__
+
+    def test_process_emits_info_and_error_via_propagation():
+        import logging
+        records = []
+
+        class Collect(logging.Handler):
+            def emit(self, record):
+                records.append((record.levelname, record.getMessage()))
+
+        root = logging.getLogger()
+        root.handlers.clear()
+        root.setLevel(logging.DEBUG)
+        root.addHandler(Collect())
+
+        import starter
+        starter.process("abc")
+        starter.process(None)
+
+        levels = [lvl for lvl, _ in records]
+        assert "INFO" in levels
+        assert "ERROR" in levels
+  explanation: "The library-shaped version: remove `basicConfig` entirely, change the logger line to `log = logging.getLogger(__name__)`, and add `logging.getLogger(__name__).addHandler(logging.NullHandler())` in `mylib/__init__.py`. That's it. The module now emits records via `__name__`-based loggers, never configures the root, and the `NullHandler` silences the 'no handlers' fallback if the application doesn't configure logging. Records still propagate normally, so an application that does configure the root will receive them. This is the single most important discipline when writing a library: emit records, configure nothing."
+  section: "5-library-logging"
+  sectionTitle: "Logging from libraries (the rule)"
+
+- id: q25
+  type: short-answer
+  question: "Explain the difference between logs, metrics, and traces, and give one example question each is best suited to answer."
+  reference: "Logs are an event stream: individual timestamped messages, each about one thing that happened. They are best for 'what happened on this request / at this moment / in this module' — rich per-event detail, answered by reading or querying the log. Metrics are aggregated numeric measurements over time (counters, gauges, histograms). They are best for 'how is the system behaving in aggregate right now' — e.g. requests per second, p99 latency, error rate over 5 minutes — because they are cheap to store and index at scale. Traces are per-request distributed timelines: each span represents a unit of work, spans are linked by a trace ID, and a whole trace shows one request's path across services. They are best for 'which of the services this request touched caused the slowness' — end-to-end latency breakdown of a single request. Logs and metrics can overlap (you can compute rates from logs, at high cost); traces and logs overlap at a single-request level, but traces are structured for causal reconstruction while logs are not. Production systems run all three because each is the cheapest/clearest tool for a different question."
+  explanation: "A full answer should cover: (1) what each one *is* (event stream / aggregate numbers / per-request timeline); (2) when each is the right tool (root-cause investigation / real-time aggregate health / single-request debugging across services); (3) at least one concrete example per pillar. Bonus points for noting that the three pillars are complementary rather than competing — modern production systems run all three. A partial answer that names the three without distinguishing what questions they answer is missing the key insight."
+  section: "7-beyond-logs"
+  sectionTitle: "Beyond logs: metrics and traces"

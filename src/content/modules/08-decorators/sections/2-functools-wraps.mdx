@@ -1,0 +1,70 @@
+---
+kind: section
+title: "functools.wraps"
+order: 2
+moduleSlug: "08-decorators"
+---
+
+The naive decorator from the previous section has a quiet bug. Watch:
+
+```python
+def log_calls(func):
+    def wrapper(*args, **kwargs):
+        return func(*args, **kwargs)
+    return wrapper
+
+@log_calls
+def add(x, y):
+    """Add two numbers."""
+    return x + y
+```
+
+```python
+>>> add.__name__
+'wrapper'
+>>> add.__doc__  # None
+>>> help(add)
+Help on function wrapper in module __main__:
+wrapper(*args, **kwargs)
+```
+
+The decorator replaced `add` with `wrapper`, and `wrapper`'s introspectable metadata — its name, its docstring, its signature — is what the world now sees. The original `add` function (with its docstring and real parameter names) is buried in `wrapper`'s closure. To debuggers, to `help()`, to documentation generators, to logging formatters, to anything that reads `func.__name__` for display, every decorated function now looks identical and nameless. Stack traces print `wrapper` instead of `add`. `inspect.signature(add)` reports `(*args, **kwargs)` instead of `(x, y)`. This is a debugging and documentation disaster at scale.
+
+The fix is `functools.wraps`, a decorator-for-decorators that copies the relevant attributes from the wrapped function onto the wrapper:
+
+```python
+import functools
+
+def log_calls(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        return func(*args, **kwargs)
+    return wrapper
+```
+
+```python
+>>> add.__name__
+'add'
+>>> add.__doc__
+'Add two numbers.'
+>>> import inspect
+>>> inspect.signature(add)
+<Signature (x, y)>
+```
+
+Under the hood, `@functools.wraps(func)` copies `__module__`, `__name__`, `__qualname__`, `__annotations__`, `__doc__`, and the `__dict__`, and sets `__wrapped__` to the original function. Everything a reflection-based tool might look at now reflects the real function, not the wrapper. You should reach for `@functools.wraps(func)` on *every* decorator you write; treat it as muscle memory.
+
+The `__wrapped__` attribute is the escape hatch for tooling that really does need the underlying function. If you want to get past a wrapper and call the original:
+
+```python
+>>> add.__wrapped__(2, 3)
+5  # no logging; we bypassed the wrapper
+```
+
+`inspect.unwrap(add)` walks the chain, following `__wrapped__` until it hits a function with no such attribute. That's how `inspect.signature` can report the original signature — it unwraps first, then inspects.
+
+Why this matters for pytest, specifically, is worth a word. Pytest reads docstrings and parameter names when formatting test output. A decorated fixture whose `__name__` is `wrapper` shows up as `wrapper` in error messages, parametrize IDs, and the help text. Frameworks that build routes, form handlers, or admin interfaces from decorated functions also tend to look at `__name__` and `__doc__` for default names and tooltips. An undecorated decorator (so to speak) silently corrupts all of this. A single `@functools.wraps(func)` prevents all of it.
+
+There is a near-twin, `functools.update_wrapper(wrapper, wrapped)`, that does the same thing but takes the wrapper and wrapped as arguments rather than decorator/decorated pair. `functools.wraps(func)` is literally `functools.partial(functools.update_wrapper, wrapped=func)` — sugar so you can write it as a decorator on top of `wrapper` rather than as a standalone call. Both are valid; `@functools.wraps` is idiomatic.
+
+> **Rule of thumb:** If your decorator returns a new function (which is almost always), wrap that function with `@functools.wraps(func)`. Decorators that return the original function unmodified (registration-only patterns) don't need it — the name, doc, and signature are already correct.

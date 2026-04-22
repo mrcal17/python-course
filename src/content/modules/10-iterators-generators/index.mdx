@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Iterators and Generators"
+order: 10
+---
+
+Look closely at almost any Python program and you'll find iteration everywhere, often in disguise. `for x in things` is iteration. `if item in things` is iteration. `a, b, c = triple` is iteration. `list(gen)`, `sum(nums)`, `sorted(xs)`, `min(rows, key=...)` are iteration. Even `*rest` in a function call, `{**a, **b}` in dict merging, and `for line in file` are iteration. All of these ultimately speak the same protocol, and the nice thing about a protocol is that once you understand it, the whole language suddenly seems less magical and a lot more composable.
+
+That protocol is the **iterator protocol**: two dunders, `__iter__` and `__next__`, a sentinel exception `StopIteration`, and the informal split between an *iterable* (something you can start iterating) and an *iterator* (something that is mid-iteration and remembers where it is). Every `for` loop in Python is desugared to `iter()` plus repeated `next()` calls; every `in` check falls back to iterating; every `*args` spread does the same. This module works through the protocol carefully so you know exactly what Python is doing when it unpacks your objects.
+
+The second half of the module is generators, which are the easy way to participate. A generator function — any `def` with a `yield` inside — is syntactic sugar for writing an iterator. The function body becomes a resumable coroutine: it runs until it hits a `yield`, hands the value out, and freezes its local state until the next `next()` call. You get pause-and-resume execution, lazy evaluation, and potentially infinite streams for the cost of one keyword. Generator *expressions* — `(x*x for x in xs)` — extend this to a compact expression syntax that often slides into function calls with no extra parentheses. Between them, you'll rarely write `__iter__`/`__next__` by hand again.
+
+Combined, iterators and generators unlock a style of programming that streams data through transformations instead of materializing it. A 50 GB log file you can't load into RAM? Open it, pipe it through a chain of filters and mappers, and feed the survivors into an aggregator — with total memory proportional to one line, not the whole file. The `itertools` module in the standard library is a toolkit for exactly this: `chain`, `islice`, `groupby`, `tee`, `accumulate`, and a dozen more primitives that compose like Lego. By the end of the module you should reach for this style as naturally as you reach for a list comprehension.
+
+We'll close with the advanced corner — `send`, `throw`, `close` — which turn generators into bidirectional coroutines. This was the original foundation for asynchronous Python before `async`/`await` took over, and it's worth seeing so the history makes sense, but you won't use it often in new code.
+
+Use the table of contents below to work through each section.

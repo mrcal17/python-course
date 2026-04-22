@@ -1,0 +1,58 @@
+---
+kind: section
+title: "DataLoader basics"
+order: 3
+moduleSlug: "46-dataset-dataloader"
+---
+
+With a `Dataset` in hand, the `DataLoader` does the rest of the work. The typical construction call:
+
+```python
+from torch.utils.data import DataLoader
+
+loader = DataLoader(
+    dataset,
+    batch_size=64,
+    shuffle=True,
+    num_workers=4,
+    pin_memory=True,
+    drop_last=False,
+)
+
+for batch in loader:
+    x, y = batch
+    # x.shape == (64, ...), y.shape == (64, ...)
+    ...
+```
+
+Each keyword changes something different:
+
+- **`batch_size`** — how many samples per batch. The default `collate_fn` turns a list of `batch_size` per-sample outputs into a single batched output by stacking along a new leading dimension.
+- **`shuffle=True`** — passes the indices `0..len(dataset)-1` through a `RandomSampler` before batching. Under the hood this is equivalent to `sampler=RandomSampler(dataset)`; you cannot set both. Irrelevant (and forbidden) for `IterableDataset`.
+- **`num_workers=N`** — spawn `N` worker processes that call `__getitem__` in parallel. `0` means "do it in the main process" and is the right choice for debugging. More on this in the workers section.
+- **`pin_memory=True`** — allocate batches in page-locked CPU memory so they can be copied to GPU via DMA. Essentially free throughput if you're training on CUDA. Has no effect on CPU-only training.
+- **`drop_last=True`** — if the dataset size isn't divisible by `batch_size`, throw out the last short batch. Usually wanted for training (`BatchNorm` stats go funny on tiny batches) and not wanted for evaluation.
+- **`collate_fn=callable`** — how to combine a list of per-sample outputs into a batch. Default is `default_collate`, which stacks tensors. We'll dig into custom collation in a later section.
+
+The `shuffle=True` / `sampler=` relationship is worth staring at:
+
+```python
+# These three are equivalent:
+DataLoader(ds, batch_size=64, shuffle=True)
+DataLoader(ds, batch_size=64, sampler=RandomSampler(ds))
+DataLoader(ds, batch_size=64, sampler=RandomSampler(ds, replacement=False))
+
+# This raises ValueError — you can't pass both:
+DataLoader(ds, batch_size=64, shuffle=True, sampler=my_sampler)
+```
+
+`shuffle` is a *convenience flag* for the two most common samplers. The moment you need anything more interesting — weighted sampling for class imbalance, a subset of indices, a distributed sampler across GPUs — you build the sampler explicitly and leave `shuffle` unset.
+
+> **Note:** `DataLoader` itself is an iterable, not an iterator. Each `for batch in loader:` loop creates a fresh iterator via `iter(loader)` — which is what lets you loop over it multiple times (epochs). If you hold onto the iterator explicitly (`it = iter(loader)`) and exhaust it, a new `for` loop will create a new one from scratch.
+
+<details>
+<summary>Click to expand: the `drop_last=False` edge case</summary>
+
+With `drop_last=False` (the default), the last batch may be smaller than `batch_size`. This is usually fine, but two things bite: (1) the batched shape is `(batch_size_actual, ...)` not `(batch_size, ...)`, so any downstream code that hardcodes the batch dimension breaks; and (2) `BatchNorm` running-stats update is weighted by batch size, so a tiny tail batch contributes disproportionately. For train loops, `drop_last=True` is the safer default; for eval, you want every sample so `drop_last=False`.
+
+</details>

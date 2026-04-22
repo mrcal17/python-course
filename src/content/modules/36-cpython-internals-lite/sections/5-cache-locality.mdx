@@ -1,0 +1,53 @@
+---
+kind: section
+title: "List, dict, and cache locality"
+order: 5
+moduleSlug: "36-cpython-internals-lite"
+---
+
+Here is a fact that confuses people the first time they hear it: a Python `list` is not an array of values. It is an array of **pointers to values**.
+
+In C, `int arr[1000]` lays out a thousand ints in a single contiguous block of memory. Each int is right next to the next one. When you iterate, the CPU's prefetcher is very happy: it reads a cache line, you consume it, it prefetches the next line. Sequential access is essentially free.
+
+A Python `list[int]` of length 1000 is laid out very differently. The list itself holds an array of 1000 pointers, 8 bytes each, contiguous in memory. But each pointer goes off to a separate `PyLongObject` elsewhere on the heap — 28 bytes each, allocated at different times, scattered wherever the allocator felt like putting them. Iterating the list walks the pointer array sequentially (cache-friendly) but dereferencing each pointer hops around the heap (cache-unfriendly). On modern hardware the pointer-chasing is often the dominant cost.
+
+```
+Python list:
+    [ptr][ptr][ptr][ptr][ptr]...    (contiguous)
+      |    |    |    |    |
+      v    v    v    v    v
+    [hdr|42] [hdr|17] [hdr|3] ...   (scattered, 28 bytes each)
+
+NumPy ndarray (int64):
+    [hdr] [42 | 17 | 3 | 99 | ...]  (header + contiguous 8-byte ints)
+```
+
+This is the concrete reason NumPy is so much faster for numeric work. It isn't "NumPy uses C" in some hand-wavy way; it's that NumPy stores its numbers in a single contiguous buffer where the CPU can stream them, while a Python list of the same numbers forces the CPU to chase pointers across the heap. `np.array([1, 2, 3]).sum()` and `sum([1, 2, 3])` compute the same result; at length one million they differ by 50x or more, and most of the gap is memory layout, not arithmetic.
+
+> **Note:** `list` indexing is O(1). That is correct. It is also not free — "O(1)" is about asymptotic complexity, not constant factors. A single `L[i]` on a well-warmed cache is a few nanoseconds; on a cold cache, with the pointer target living on a different page, it can be a few hundred. Big-O hides a lot.
+
+### Dicts: open addressing
+
+Python's `dict` is a hash table that uses **open addressing** — all entries live in a single flat table, and collisions are resolved by probing. The probe sequence is deterministic (based on the hash), so lookup is: compute `hash(key)`, pick a slot, check if the key matches, if not probe the next slot, and so on until you hit the key or an empty slot.
+
+This is different from the "bucket of linked lists" hash-table design you might have seen in a Java `HashMap` textbook. Open addressing gives CPython dicts much better cache locality — a lookup that succeeds in a few probes touches one or two cache lines of the table and nothing else. The Python dict is famously well-engineered; a lot of everyday Python performance depends on it being fast, because `globals()`, attribute lookup on instances, and keyword-argument packing all go through dicts.
+
+Since 3.7, dicts also **preserve insertion order**, which was a side effect of the 3.6 "compact dict" implementation and was promoted to a language guarantee in 3.7. The compact implementation stores an array of indices separately from the hash-table entries; the entries array reflects insertion order, and iteration walks that array directly.
+
+```python
+>>> d = {}
+>>> d["z"] = 1
+>>> d["a"] = 2
+>>> list(d)
+['z', 'a']   # insertion order, not sorted
+```
+
+### Attribute lookup is dict lookup
+
+Every normal Python object has a `__dict__` — a dict mapping attribute names to values. When you write `obj.x`, Python goes through the descriptor protocol and eventually falls back to a dict lookup of `"x"` in `obj.__dict__` (or the class's dict for methods). Every method call involves at least one dict lookup.
+
+This is why `__slots__` is sometimes used for performance: it replaces the per-instance dict with a fixed C array of attribute slots, saving both memory and the dict-lookup cost per attribute access. For a class you instantiate millions of times, `__slots__` can be a meaningful win; for a class you instantiate twice, it's a pointless complication.
+
+### The takeaway
+
+Python's container and object implementations are cleverly engineered but fundamentally unavoidable: every value is a pointer, every lookup is a dict lookup somewhere, and every list is an array of pointers. For numerical work at scale, drop to NumPy or a compiled kernel (Numba, Cython, C extensions). For everyday code, don't bother — the cost of fighting the runtime exceeds the cost of letting it do its thing. Profile first, optimize the one function that matters.

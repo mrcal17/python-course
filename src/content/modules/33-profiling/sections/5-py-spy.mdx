@@ -1,0 +1,38 @@
+---
+kind: section
+title: "py-spy and sampling profilers"
+order: 5
+moduleSlug: "33-profiling"
+---
+
+`cProfile` and `line_profiler` are *deterministic* — they hook every call, which means they see everything, at the cost of adding overhead and requiring you to run the program under the profiler from the start. That's fine for a 30-second script. It is not fine for a Django server in production that's been running for three days and is suddenly pinned at 100% CPU. You cannot restart it under `cProfile`; you need to ask the *currently running process* what it's doing.
+
+That's a *sampling profiler*. Every few milliseconds it interrupts the target process, reads the Python call stack, and records what function was executing. Over thousands of samples, the functions that showed up most often are — by the law of large numbers — the ones that ate the most CPU. It's not exact the way `cProfile` is, but it's often exact enough, and it costs almost nothing.
+
+The canonical sampling profiler for Python is `py-spy` (`pip install py-spy`, then `py-spy` is available as a command). Its killer feature is *zero instrumentation*: you point it at a running Python process by PID and it attaches without the target knowing.
+
+```
+py-spy top --pid 12345
+```
+
+That pops up a `top`-like live view — the functions currently burning CPU, updated in real time. You can watch a production process handle traffic and see the hot spots change across code paths. To capture a recording rather than watch live:
+
+```
+py-spy record -o flame.svg --pid 12345 --duration 30
+```
+
+That samples for 30 seconds and writes an SVG flame graph. Flame graphs read left-to-right alphabetically (no time meaning) and bottom-to-top by call depth (the caller at the bottom, callees stacked on top). The *width* of each box is how much CPU time that frame saw. A wide box near the top is a hot leaf function; a wide box near the bottom is a hot call path. You learn to read them very fast — the eye goes straight to the widest plateau.
+
+When is sampling better than deterministic?
+
+- **Production.** `cProfile` overhead is a non-starter on a live server. `py-spy`'s overhead is typically under 5%, and you can detach at any time.
+- **Long-running processes.** `cProfile` of a program that ran for two days produces a stats file that's useless — everything is averaged across too much work. A sampling profiler lets you record only the interesting window.
+- **Programs you didn't start under the profiler.** The attach-by-PID model means no code changes, no relaunches. Crucial for debugging something you can reproduce only in a specific environment.
+- **C extensions.** `py-spy` can also see into C extensions (with `--native`), which is where `cProfile` goes blind — `cProfile` can only report "time was spent inside this C function," not what the C function did internally.
+
+When is deterministic still better?
+
+- **Reproducible short runs.** If the program takes 10 seconds and you can run it as many times as you like, `cProfile` gives you exact call counts, which is information `py-spy` cannot give you. Knowing `parse()` was called 50,000 times matters when you're deciding whether to cache.
+- **Tiny hot spots.** Sampling at, say, 100 Hz will completely miss a function that only runs for 2 ms total, no matter how slow *per call* it is.
+
+The rule of thumb: for development and short scripts, start with `cProfile`. For production and long-running services, start with `py-spy`. And if you ever find yourself trying to profile a hang — a program that isn't finishing — `py-spy dump --pid 12345` prints the current stack traces of every Python thread, which is often the fastest way to figure out where it got stuck.

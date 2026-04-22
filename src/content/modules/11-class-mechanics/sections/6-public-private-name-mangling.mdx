@@ -1,0 +1,83 @@
+---
+kind: section
+title: "Public, private, and _mangled"
+order: 6
+moduleSlug: "11-class-mechanics"
+---
+
+Python has no `private` keyword. It has two underscore conventions, only one of which involves the interpreter at all.
+
+**Single leading underscore `_name` — convention only.** This is a signal to human readers: "this is an implementation detail; don't touch it from outside the class/module." The interpreter does nothing with it. `obj._cache` is just as accessible as `obj.cache`. The only language-level effect is on `from module import *`, which skips names starting with an underscore — and you shouldn't be using `import *` in new code anyway.
+
+```python
+class Cache:
+    def __init__(self):
+        self._store = {}  # convention: "leave me alone"
+
+    def get(self, key):
+        return self._store.get(key)
+```
+
+A caller who writes `cache._store["key"] = "value"` is not committing a crime. They are violating a convention. Python's philosophy here is "we're all consenting adults" — if you really need to poke at internals (debugging, monkey-patching a broken library), nothing stops you. If you don't need to, use the public API.
+
+**Double leading underscore `__name` (with no trailing underscores) — name mangling.** This one *is* an interpreter feature. When Python compiles a class body, any identifier that starts with exactly two underscores and doesn't end with two underscores gets rewritten to `_ClassName__name`:
+
+```python
+class Counter:
+    def __init__(self):
+        self.__count = 0
+
+    def bump(self):
+        self.__count += 1
+```
+
+```python
+>>> c = Counter()
+>>> c.bump()
+>>> c.__count
+Traceback (most recent call last):
+  ...
+AttributeError: 'Counter' object has no attribute '__count'
+>>> c._Counter__count
+1
+>>> c.__dict__
+{'_Counter__count': 1}
+```
+
+The attribute is still accessible — it's named `_Counter__count` — but you have to spell the mangled name to get at it from outside. From inside the class body, you write `self.__count` and the compiler rewrites every occurrence for you.
+
+**This is not a privacy mechanism.** It is a **name collision mechanism** for multiple inheritance. Consider:
+
+```python
+class Base:
+    def __init__(self):
+        self.__state = "base"  # mangled to _Base__state
+    def get(self):
+        return self.__state    # also mangled to _Base__state
+
+class Sub(Base):
+    def __init__(self):
+        super().__init__()
+        self.__state = "sub"   # mangled to _Sub__state
+    def get_sub(self):
+        return self.__state    # mangled to _Sub__state
+```
+
+```python
+>>> s = Sub()
+>>> s.get(), s.get_sub()
+('base', 'sub')
+>>> s.__dict__
+{'_Base__state': 'base', '_Sub__state': 'sub'}
+```
+
+`Base` and `Sub` both use the name `__state` internally, and they don't collide. Each gets its own mangled name, each method sees its own version. Without mangling, the subclass's assignment would clobber the base class's attribute and any `Base` method reading `self.__state` would see the subclass's value — a subtle bug that's extremely hard to find in a deep inheritance chain.
+
+That is the entire purpose. Name mangling exists so that a library author can store internal state in a base class without worrying that some user's subclass will accidentally overwrite it by using the same attribute name. Privacy is a side effect, not the goal.
+
+When should you use `__double_underscore`?
+
+- **In a base class that's designed to be subclassed**, for attributes that the subclass shouldn't care about (internal bookkeeping, cached state).
+- **Never** as a general "make this private" tool. Use `_single_underscore` for that. Double-underscore is surprising to readers, harder to test from outside, and if you ever need to override it in a subclass you're stuck with the mangled name.
+
+> **Note:** `__dunder__` — double underscore on both sides — is *not* mangled. That's the protocol-method convention (`__init__`, `__repr__`, etc.). Mangling only applies to `__name` with zero-or-one trailing underscore. This is why `__init__` on a subclass correctly overrides `__init__` on the parent without any collision.

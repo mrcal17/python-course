@@ -1,0 +1,27 @@
+---
+kind: section
+title: "Why type hints"
+order: 1
+moduleSlug: "22-type-hints-basics"
+---
+
+Three concrete wins, one honest caveat.
+
+**Win one: bugs you catch before shipping.** A static checker reads your annotated code and tells you, at development time, that you passed a `str` where an `int` was expected, accessed an attribute that doesn't exist, or forgot to handle the `None` case of an optional return. These are not hypothetical bugs — they are the single most common category of error in real Python code, and they normally surface only when the relevant branch runs in production. A ten-second run of `mypy` catches a week of shallow bugs in a codebase of any size.
+
+**Win two: docstrings that cannot lie.** A function signature is the first thing a reader sees:
+
+```python
+def parse_timestamp(raw: str, tz: str | None = None) -> datetime:
+    ...
+```
+
+That signature answers three questions — what the function takes, what defaults exist, and what it returns — in a form a human can skim and a tool can verify. Prose docstrings drift; they say "returns a dict" six months after the function was changed to return a dataclass. An annotation can't drift the same way, because the next run of the checker will fail the moment the signature and body disagree.
+
+**Win three: tooling that suddenly works.** An IDE without type information has to guess. Autocomplete suggestions are noisy; "go to definition" on a method call picks the wrong class; renaming a symbol misses usages or hits false ones. Once the code is annotated, the editor's language server has real type information to work with, and these operations go from flaky to reliable. This is the benefit users notice first once they adopt hints — not the bug-catching, the fact that their editor suddenly got smart.
+
+**The honest caveat: no runtime enforcement.** Python does not check annotations at call time. `def add(x: int, y: int) -> int: return x + y; add("a", "b")` runs and returns `"ab"`. If you want runtime validation — checking inputs at API boundaries, say — you reach for a library like `pydantic`, which reads the annotations and generates validators. The standard library's `typing` module is strictly for static analysis.
+
+The final property worth understanding up front: Python's typing is **gradual**. An unannotated parameter or return is treated as `Any`, meaning "I don't know, and I won't complain." You can add annotations to one function today, ten more next week, and a checker will happily verify the typed portions while leaving the rest alone. There is no big-bang migration. In practice you start by annotating the public API of one module, watch a few bugs get caught, and grow outward from there.
+
+> **Note:** Annotations are optional but cumulative — once you add them to a function, call sites with wrong types start getting flagged. This is exactly what you want, but it can feel noisy the first day. Stick with it; by day three the checker has found real bugs and you won't go back.

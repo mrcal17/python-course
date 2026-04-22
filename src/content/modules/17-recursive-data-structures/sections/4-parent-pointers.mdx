@@ -1,0 +1,106 @@
+---
+kind: section
+title: "Parent pointers"
+order: 4
+moduleSlug: "17-recursive-data-structures"
+---
+
+If you decide your tree needs parent pointers, the naive implementation — a plain `self.parent = parent_node` — works, but it creates a reference cycle between every parent and every child. The cycle is minor and Python handles it automatically, but it's avoidable, and the fix teaches a useful tool (`weakref`) that comes up in caches, observers, and any time you need a pointer that doesn't keep its target alive.
+
+### The cycle
+
+```python
+class Node:
+    def __init__(self, value) -> None:
+        self.value = value
+        self.parent: "Node | None" = None
+        self.children: list["Node"] = []
+
+    def add_child(self, child: "Node") -> None:
+        child.parent = self
+        self.children.append(child)
+```
+
+After `parent.add_child(child)`, two things are true simultaneously:
+
+1. `parent.children` holds a strong reference to `child`.
+2. `child.parent` holds a strong reference to `parent`.
+
+Each node's refcount is now (at least) 1 from the other. Drop the external reference to `parent` — assign `None` to the variable, let the function that built the tree return — and the reference count on `parent` is still 1 because `child.parent` is holding it. The reference count on `child` is also still 1 because `parent.children` is holding it. Neither can be freed by plain refcounting; they sit in memory until Python's generational cyclic garbage collector runs a sweep and notices the isolated cycle.
+
+For one tree this is invisible. For a long-running program creating and discarding many trees, those unreclaimed cycles accumulate between GC passes and show up as growing memory usage. And cyclic GC has its own costs: `__del__` methods on objects in a cycle used to be skipped entirely (before Python 3.4), and even now they're a known footgun — see the next section.
+
+### `weakref.ref` breaks the cycle
+
+A `weakref.ref(obj)` is a reference to `obj` that **does not** count toward `obj`'s refcount. If every other reference to `obj` goes away, the object is freed as normal; the weakref becomes a "dead" reference that returns `None` when called.
+
+```python
+import weakref
+
+class Node:
+    def __init__(self, value) -> None:
+        self.value = value
+        self._parent_ref: "weakref.ref[Node] | None" = None
+        self.children: list["Node"] = []
+
+    @property
+    def parent(self) -> "Node | None":
+        if self._parent_ref is None:
+            return None
+        return self._parent_ref()   # dereference; may return None if dead
+
+    @parent.setter
+    def parent(self, value: "Node | None") -> None:
+        self._parent_ref = weakref.ref(value) if value is not None else None
+
+    def add_child(self, child: "Node") -> None:
+        child.parent = self
+        self.children.append(child)
+```
+
+Now only the parent → child direction is a strong reference. The child → parent direction is weak and doesn't pin the parent in memory. When the tree goes out of scope:
+
+- The external reference to the root drops.
+- The root's refcount drops to zero (nothing else pointed to it; the children's weakrefs don't count).
+- The root is freed immediately, which releases its `children` list, which drops the refcounts on each child node. Each child is freed, which drops the refcounts on *their* children, and the whole tree collapses cleanly in one refcount-driven pass — no cyclic GC needed.
+
+### `weakref.proxy` for transparent access
+
+`weakref.ref(obj)` requires an explicit call — `self._parent_ref()` — to dereference. If you'd rather the weak reference act like the object directly (so `node.parent.name` works without `()`s), use `weakref.proxy`:
+
+```python
+import weakref
+
+child.parent = weakref.proxy(parent)   # acts like `parent` but is weak
+```
+
+`child.parent.value` now works directly. The gotcha: if the target has been garbage-collected, accessing the proxy raises `ReferenceError` instead of returning `None`. Choose the form that matches how you want absence to signal: `ref` for "might be dead, handle it," `proxy` for "must be alive, explode if not."
+
+### `weakref.finalize` for cleanup hooks
+
+A related tool: `weakref.finalize(obj, func, *args)` registers a callback that runs exactly once, when `obj` is about to be garbage-collected. It's the clean replacement for `__del__` in most cases (Section 5 explains why) and is what you'd use to log "the tree was freed" or to close a resource associated with a node:
+
+```python
+import weakref
+
+def log_deletion(name: str) -> None:
+    print(f"node {name!r} freed")
+
+node = Node("root")
+weakref.finalize(node, log_deletion, node.value)
+# ... later, when node is no longer referenced, `log_deletion("root")` runs.
+```
+
+Finalizers fire on ordinary refcount-to-zero collection *and* on cyclic-GC cleanup, and they run even if the object is in a cycle. They're strictly safer than `__del__`.
+
+### When weakrefs aren't worth it
+
+Weakrefs are not free. Each weakref is an extra allocation; dereferencing is a function call; the `weakref`-compatible types have to support it (builtin types like `int`, `tuple`, and `str` don't). For a small tree that lives the lifetime of the program, plain parent pointers are fine — the cycle is harmless and the cyclic GC will eventually clean up. The time to reach for `weakref` is when you:
+
+- Create and discard many trees in a loop and want deterministic cleanup.
+- Have resource-heavy nodes (file handles, network sockets, large buffers) whose early cleanup matters.
+- Want to write `__del__`-style cleanup that actually runs in the presence of cycles — use `finalize`, not `__del__`.
+
+The capstone at the end of this module uses `weakref.ref` for its parent pointers precisely to demonstrate the clean collapse: dropping the root frees every node immediately, and the tests verify that behavior with `weakref.finalize` callbacks.
+
+> **Note:** `weakref` doesn't work on every object. Built-in types like `int`, `tuple`, `str`, and `list` don't support weakrefs — they don't have the `__weakref__` slot. User-defined classes support them by default, unless you've defined `__slots__` without including `"__weakref__"` in it. If `weakref.ref(x)` raises `TypeError: cannot create weak reference to 'foo' object`, that's what happened.

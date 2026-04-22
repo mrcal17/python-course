@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Exceptions in Depth"
+order: 37
+---
+
+Everyone who writes Python knows `try` and `except`. You wrap a line, you name an exception, you do something in the handler. That's five minutes of tutorial material, and for years you can write perfectly functional code on exactly that much. Then one day a production traceback reads "During handling of the above exception, another exception occurred" followed by three stack dumps, and you realize you don't actually know what that sentence means, why it's there, or which of the three exceptions is the one you should be chasing. Or a colleague's code review rejects your `except Exception: pass` and you can't articulate why it's worse than `except Exception: log.warning(...)`, only that it is. Or you adopt `asyncio.TaskGroup` and get back an `ExceptionGroup` — a thing you've never handled before — and reach for `except` only to find it doesn't work.
+
+This module is the "second pass" over exceptions. The goal is not to teach `try`/`except` — you know that — but to fill in the machinery that turns exceptions from a panic button into a design tool. The four-block `try` (with `else` and `finally`, both of which most code ignores) is a real structuring device, not a curiosity. Exception chaining is how Python preserves causality across a stack, and knowing the difference between `raise X from y` and a bare `raise X` inside a handler is the difference between a debuggable traceback and a confusing one. Exception groups, new in 3.11, are how concurrent code reports partial failures without having to pick one exception to surface. Custom exception hierarchies are how library authors let their callers catch errors at exactly the granularity they want.
+
+Running underneath all of it is one rule: **catch narrowly, catch early, swallow nothing silently.** A bare `except:` is almost always wrong — it eats `KeyboardInterrupt`. An `except Exception: pass` is the single most common way a bug becomes invisible. Using exceptions for control flow on a hot path is often fine (EAFP is Pythonic), but not always — and knowing when to switch to LBYL is part of the judgment this module tries to cultivate.
+
+This module covers the four-block `try`, the exception class hierarchy, defining your own exception classes, implicit and explicit chaining (`__cause__` vs `__context__`), exception groups and `except*`, the anti-patterns worth recognizing on sight, and how to re-raise cleanly without losing information. The capstone builds a batch pipeline that collects per-item failures into an `ExceptionGroup` so callers can handle all the pipeline's failures at once with `except*`.
+
+Use the table of contents below to work through each section.

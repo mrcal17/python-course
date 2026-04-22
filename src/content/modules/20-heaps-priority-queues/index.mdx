@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Heaps and Priority Queues"
+order: 20
+---
+
+Every few weeks of writing code you run into the same shape of problem: *I have a pile of things, and I keep needing the smallest (or largest) one that's still in the pile*. The event loop needs the next-firing timer. The pathfinder needs the frontier node with the lowest cost. The stream processor needs to know if this new score belongs in the top-10. The merge-k-sorted-lists algorithm needs the smallest head across all the heads. A sorted list would work, but you pay O(n) to keep it sorted on every insertion. A full sort would work, but you pay O(n log n) every time a single item changes. What you actually want is a data structure that gives you O(log n) insert, O(log n) pop-smallest, and O(1) peek-smallest — and doesn't bother keeping the other items in any particular order. That's a **heap**.
+
+A heap is the "give me the minimum" data structure. It's not a tree in the usual sense — it's an array where the parent-child relationship is *implied by index arithmetic*, and where the only invariant maintained is that every parent is less than or equal to its children. That's enough to make the root always the minimum, and it's cheap to restore after a push or pop because only one root-to-leaf path needs fixing. Everything else about the heap is intentionally disordered; the elements at index 5 and index 6 have no defined relationship to each other. That looseness is why the operations are so fast.
+
+Python's `heapq` module is a thin, functional wrapper around this idea. There's no `Heap` class — you hand `heapq` a plain `list`, and its functions (`heappush`, `heappop`, `heapify`, `heappushpop`, `heapreplace`, `nlargest`, `nsmallest`) maintain the heap invariant on that list. This is unusual for a Python module, and occasionally surprising — you can print a "heap" and see what looks like a shuffled list — but it's also what makes `heapq` so light. No wrapper object, no attribute lookup overhead, no copying; the list *is* the heap.
+
+This module covers the heap invariant and why the array layout works, the `heapq` API and its subtler members (`heapify` is O(n), not O(n log n)), the priority-queue pattern with tie-breaking, two problem archetypes that heaps turn from quadratic into linearithmic (top-K over a stream, running-median maintenance), and the alternatives — `queue.PriorityQueue` for threaded code, `sortedcontainers.SortedList` for when you need more than just the minimum. The capstone is an event scheduler: the kind of min-heap-backed priority queue that sits under every discrete-event simulator, every timer wheel, and every cooperative scheduler you've ever used.
+
+Use the table of contents below to work through each section.

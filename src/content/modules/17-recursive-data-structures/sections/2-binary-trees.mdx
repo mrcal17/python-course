@@ -1,0 +1,83 @@
+---
+kind: section
+title: "Binary trees"
+order: 2
+moduleSlug: "17-recursive-data-structures"
+---
+
+A binary tree is the simplest *branching* recursive structure. A node holds a value and references to up to two child nodes — conventionally called `left` and `right` — either of which may be `None`.
+
+```python
+class Node:
+    def __init__(self, value, left=None, right=None) -> None:
+        self.value = value
+        self.left: "Node | None" = left
+        self.right: "Node | None" = right
+```
+
+That's the whole definition. A leaf is a node with both children `None`. An empty tree is a `None` root. A non-empty tree is "a root value, plus a left subtree (itself a binary tree), plus a right subtree (itself a binary tree)." The recursive structure in the definition is exactly the recursive structure you'll write functions to walk over.
+
+```python
+root = Node(1,
+            left=Node(2, left=Node(4), right=Node(5)),
+            right=Node(3))
+```
+
+```
+        1
+       / \
+      2   3
+     / \
+    4   5
+```
+
+### Three canonical uses
+
+**Expression trees.** An arithmetic expression like `(3 + 4) * (5 - 1)` has a natural tree shape: the root is `*`, its left subtree is `(3 + 4)`, its right subtree is `(5 - 1)`. Leaf nodes are constants or variables; internal nodes are operators. Every expression evaluator in every interpreter — including the one Python itself uses to run your code — walks a tree of this shape. We built a tuple-based version of this in Module 9's capstone (`ExprTree`).
+
+```python
+# (3 + 4) * (5 - 1) as an expression tree
+expr = Node("*",
+            left=Node("+", left=Node(3), right=Node(4)),
+            right=Node("-", left=Node(5), right=Node(1)))
+```
+
+**Decision trees.** A classifier that asks yes-or-no questions ("is the pixel brighter than 128?", "is the feature count above the threshold?") routes an input left or right at each internal node and returns a label at a leaf. Random forests, gradient-boosted trees, and old-school expert systems are all variations on this.
+
+**Binary search trees (BSTs).** A BST is a binary tree with an ordering invariant: for every node, all values in its left subtree are less than the node's value, and all values in its right subtree are greater. The invariant is what makes lookup O(log n) on a balanced tree — at each node you eliminate half the remaining values. Python's standard library doesn't ship a BST (it ships `dict` and `set`, which are hashtables, and `sortedcontainers` on PyPI for ordered collections), but you'll meet BSTs constantly in algorithms work.
+
+```python
+# A tiny BST: every left descendant < node, every right descendant > node
+bst = Node(8,
+           left=Node(3,
+                     left=Node(1),
+                     right=Node(6, left=Node(4), right=Node(7))),
+           right=Node(10, right=Node(14, left=Node(13))))
+```
+
+### Traversals (named here, implemented in Module 18)
+
+There are three classical depth-first traversals of a binary tree, distinguished by *when* the current node's value is emitted relative to the recursion into its children:
+
+- **Pre-order** — visit this node, then recurse left, then recurse right. Useful for cloning a tree, or printing a tree structure with the parent before its children.
+- **In-order** — recurse left, then visit this node, then recurse right. On a BST this yields values in sorted order, which is the easiest way to see that a BST "is" a sorted sequence.
+- **Post-order** — recurse left, then recurse right, then visit this node. Useful for deleting a tree (you free children before parents) and for expression evaluation (you evaluate operands before applying the operator).
+
+There's also **level-order** (or **breadth-first**) traversal, which visits all nodes at depth 0, then all at depth 1, and so on — implemented iteratively with a queue rather than recursively.
+
+All four traversals will be implemented in Module 18, where they're the main event. For this module, it's enough to know the structure is here and the traversal shapes exist.
+
+> **Note:** The `Node` class above is deliberately bare — just a value and two child pointers. You could use a `@dataclass`, a `namedtuple`, or even a plain `tuple(value, left, right)` to represent the same thing. The last section of this module compares those representations; for now, the class form is the most readable.
+
+<details>
+<summary>Click to expand: why not just nested tuples?</summary>
+
+Module 9's `ExprTree` used `("+", left, right)` tuples instead of a class. That's a valid encoding and it's cheap — tuples are small and immutable — but it has three drawbacks for trees you expect to grow or walk many times:
+
+1. **No identity.** Two tuples with the same contents are equal and hash to the same value. If you need to distinguish two leaves that happen to both hold `7`, you cannot — a class gives each `Node` instance a distinct identity.
+2. **No methods.** You can't write `node.depth()` on a tuple — you'd need a free function `depth(node)` that pattern-matches the tuple shape.
+3. **Immutable.** If you want to mutate a subtree in place (for instance, to balance a BST by rotation), tuples cannot help; you'd have to rebuild the whole path.
+
+Classes trade memory and a little verbosity for these capabilities. For arithmetic expressions that you evaluate and throw away, tuples are fine. For a long-lived BST or a decision tree you keep mutating, use a class.
+
+</details>

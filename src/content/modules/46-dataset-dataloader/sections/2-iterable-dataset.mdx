@@ -1,0 +1,62 @@
+---
+kind: section
+title: "IterableDataset"
+order: 2
+moduleSlug: "46-dataset-dataloader"
+---
+
+The map-style `Dataset` assumes you know, at construction time, exactly how many samples you have and how to fetch the i-th one. That's fine for ImageNet or a Parquet file on disk. It's wrong for streaming logs off Kafka, reading an unbounded event firehose, or processing a compressed `.jsonl.gz` that you don't want to scan just to count lines. For those cases, PyTorch has `IterableDataset`: you implement `__iter__` instead of `__getitem__`, and there is no `__len__`.
+
+```python
+import torch
+from torch.utils.data import IterableDataset
+
+class LinesDataset(IterableDataset):
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    def __iter__(self):
+        with open(self.path) as f:
+            for line in f:
+                yield line.strip()
+```
+
+The DataLoader now iterates your dataset until it's exhausted, collating yielded items into batches of `batch_size`. You cannot set `shuffle=True` on an IterableDataset — there's no index space to permute — and you must not pass a `sampler`. What you can do is bake sampling or shuffling logic into `__iter__` itself (reservoir sampling, shuffle buffers, etc.).
+
+The surprise comes with multiple workers. If you set `num_workers=4` and leave `__iter__` as written above, you don't get 4x throughput — you get 4x *duplication*. Each worker runs the full `__iter__` independently and yields every line; the DataLoader receives every sample four times. To fix this, you shard inside `__iter__` using `torch.utils.data.get_worker_info()`:
+
+```python
+import torch
+from torch.utils.data import IterableDataset, get_worker_info
+
+class LinesDataset(IterableDataset):
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    def __iter__(self):
+        info = get_worker_info()
+        if info is None:
+            # Single-process: yield everything.
+            worker_id, num_workers = 0, 1
+        else:
+            worker_id, num_workers = info.id, info.num_workers
+
+        with open(self.path) as f:
+            for i, line in enumerate(f):
+                if i % num_workers == worker_id:
+                    yield line.strip()
+        # Worker 0 yields lines 0, 4, 8, ...
+        # Worker 1 yields lines 1, 5, 9, ...
+        # ...
+```
+
+`get_worker_info()` returns `None` when called from the main process (i.e. `num_workers=0`) and a `WorkerInfo` namedtuple-like object (`id`, `num_workers`, `seed`, `dataset`) when called inside a worker. The trick above — take only indices where `i % num_workers == worker_id` — is the simplest correct sharding scheme. More elaborate schemes (shard by file, shard by hash, shard by byte offset) exist, but the invariant is the same: across all workers, every sample is yielded by exactly one worker.
+
+> **Note:** An `IterableDataset` without `__len__` makes `len(dataloader)` raise, because PyTorch doesn't know how many batches a full pass will produce. You can implement `__len__` on an IterableDataset if you happen to know the count; PyTorch will use it for progress bars but still treats the dataset as iterable for ordering purposes.
+
+<details>
+<summary>Click to expand: why a generator in `__iter__` and not returning an iterator?</summary>
+
+Both work. A generator function (`__iter__` with `yield`) is just a concise way to return a one-shot iterator — each call to `__iter__` produces a fresh generator, which is what the DataLoader expects (one fresh iterator per epoch). If you return the same iterator object across calls, the second epoch finds it already exhausted. Generators sidestep that class of bug, which is why they're the idiomatic implementation.
+
+</details>

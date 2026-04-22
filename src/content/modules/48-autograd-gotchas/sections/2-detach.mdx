@@ -1,0 +1,61 @@
+---
+kind: section
+title: "detach"
+order: 2
+moduleSlug: "48-autograd-gotchas"
+---
+
+`x.detach()` returns a new tensor that **shares the same underlying storage** as `x` but is not part of the autograd graph. The returned tensor has `requires_grad=False` and `grad_fn is None`. Any op on it builds no graph. But the data bytes are the same bytes as `x`, so mutating one through in-place operations mutates the other.
+
+```python
+>>> import torch
+>>> x = torch.randn(3, requires_grad=True)
+>>> y = x.detach()
+>>> y.requires_grad
+False
+>>> y.grad_fn is None
+True
+>>> y.data_ptr() == x.data_ptr()
+True
+```
+
+`detach()` is what you reach for when you need to look at a tensor's *value* without paying for the graph. Three canonical uses.
+
+**Logging and metrics.** You want accuracy, a histogram of activations, or the mean of some intermediate — but you don't want those metric computations showing up as a graph branch that `backward()` has to traverse or that holds memory alive. `activations.detach().mean().item()` does the right thing: detach first (no graph from this point), then compute (no graph construction), then `.item()` (pull out the Python scalar).
+
+**Freezing a teacher model.** In knowledge distillation, the teacher produces targets the student learns to match. You want gradients to flow through the student's predictions and the loss — but you do *not* want gradients flowing through the teacher's forward pass, because you're not training the teacher. The standard pattern:
+
+```python
+with torch.no_grad():
+    teacher_logits = teacher(inputs)
+# ...or equivalently, detach the output:
+teacher_logits = teacher(inputs).detach()
+```
+
+Either works for a forward-only use. `no_grad()` is slightly faster because it skips graph bookkeeping during the teacher forward pass itself, but `detach()` gives you a tensor you can use in later graph-building ops without the graph extending back into the teacher.
+
+**Breaking a recurrence.** For truncated backprop through time (TBPTT) in RNNs, you detach the hidden state between truncation windows so gradients from window N+1 don't flow back through window N's graph:
+
+```python
+hidden = hidden.detach()
+```
+
+Same tensor values, fresh leaf, no backward path into the past.
+
+### Interaction with `requires_grad`
+
+`x.detach()` always returns a tensor with `requires_grad=False`. If you need a detached tensor that *itself* tracks gradients (because it's about to become a new leaf in a new graph — unusual, but comes up when manually implementing target networks), you chain:
+
+```python
+>>> fresh_leaf = x.detach().clone().requires_grad_(True)
+>>> fresh_leaf.grad_fn is None
+True
+>>> fresh_leaf.requires_grad
+True
+>>> fresh_leaf.is_leaf
+True
+```
+
+The `.clone()` is important — without it, `fresh_leaf` would share storage with `x` and any in-place op on `fresh_leaf` would corrupt `x`'s autograd bookkeeping. More on that next section.
+
+> **Note:** You'll see `.data` in older PyTorch code (`x.data` instead of `x.detach()`). They look similar, but `.data` is the older, more dangerous form: it gives you the underlying tensor without telling autograd anything, so in-place ops via `.data` can silently invalidate gradients that depend on the old values. `detach()` at least plays nice with the version counter that catches that bug. Prefer `detach()` always; treat `.data` as a legacy construct you avoid unless you have a specific reason.

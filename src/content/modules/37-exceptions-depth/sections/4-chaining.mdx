@@ -1,0 +1,108 @@
+---
+kind: section
+title: "Exception chaining"
+order: 4
+moduleSlug: "37-exceptions-depth"
+---
+
+When one exception triggers another, Python preserves both. This is exception chaining, and the traceback that reads "During handling of the above exception, another exception occurred" is it in action. Understanding the mechanics tells you what that message means, when to welcome it, and how to suppress it when it's not helpful.
+
+Every exception instance has two relevant attributes:
+
+- `__context__` — set implicitly when a new exception is raised while another exception was being handled.
+- `__cause__` — set explicitly with `raise NewError(...) from original_error`.
+
+They look similar in the traceback but mean different things. `__context__` says "this happened while we were dealing with the other one" — it's a coincidence, or it's incidental, or it's a bug. `__cause__` says "this was *caused by* the other one" — the author deliberately connected them.
+
+**Implicit chaining (`__context__`).** If a handler raises a new exception without explicit `from`, Python sets `__context__` to the original:
+
+```python
+try:
+    d["missing"]
+except KeyError:
+    raise RuntimeError("processing failed")
+```
+
+Traceback:
+
+```
+KeyError: 'missing'
+
+During handling of the above exception, another exception occurred:
+
+RuntimeError: processing failed
+```
+
+Both exceptions appear. The `KeyError` is on `__context__` of the `RuntimeError`. This is not magic — it's Python recording that something went wrong *inside* a handler, which is almost always signal: either you didn't handle the inner exception correctly, or the outer exception is a translation you should be explicit about.
+
+**Explicit chaining (`__cause__`).** Use `raise X from y` when the new exception is a deliberate wrapping or translation of the original:
+
+```python
+try:
+    value = int(raw)
+except ValueError as e:
+    raise ConfigError(f"port must be integer, got {raw!r}") from e
+```
+
+Traceback:
+
+```
+ValueError: invalid literal for int() with base 10: 'abc'
+
+The above exception was the direct cause of the following exception:
+
+ConfigError: port must be integer, got 'abc'
+```
+
+Notice the wording change — "direct cause of" instead of "during handling of." This is what `from e` does. It says: "I know about the `ValueError`, I'm translating it to a domain-specific `ConfigError`, and I'm telling the reader these are the same failure at different levels." This is how library authors wrap third-party errors without losing information.
+
+**Suppressing chaining (`from None`).** Sometimes the original exception is genuinely not useful — it's an implementation detail the caller shouldn't see. Use `from None` to drop the chain:
+
+```python
+try:
+    value = self._cache[key]
+except KeyError:
+    raise AttributeError(key) from None
+```
+
+The `KeyError` is gone from the traceback. This is appropriate when the inner exception would confuse users ("Why is my attribute access complaining about a dict?") and is never useful information. Use it sparingly — chaining usually helps debugging, and hiding it can bury bugs.
+
+**Why the "during handling" message is a *feature*.** When you see "During handling of the above exception, another exception occurred," Python is telling you something important: the handler itself is buggy, or you're wrapping without `from`. In the first case, the implicit chain points you at the real bug. In the second case, adding `from e` (or `from None` if you really mean to hide) upgrades the message and makes your intent explicit. Never suppress the message by catching-and-passing — that loses information the reader needs.
+
+<details>
+<summary>Click to expand: the three common shapes, side by side</summary>
+
+```python
+# (1) Re-raising the SAME exception
+try:
+    do_thing()
+except ValueError:
+    log.warning("failed, will retry")
+    raise          # no chaining; same exception propagates
+```
+
+A bare `raise` inside a handler re-raises the current exception unchanged. No chaining happens, because no new exception is created. Use this when you want to observe-and-propagate.
+
+```python
+# (2) Translating — caller should see both
+try:
+    value = int(raw)
+except ValueError as e:
+    raise ConfigError("bad port") from e
+```
+
+`__cause__` is set. Traceback says "direct cause of." Use when you're deliberately wrapping.
+
+```python
+# (3) Translating — caller should see only the new one
+try:
+    value = self._internal[key]
+except KeyError:
+    raise AttributeError(key) from None
+```
+
+`__cause__` is `None` and `__suppress_context__` is `True`. The `KeyError` is hidden. Use only when the original really is an implementation detail that would mislead the reader.
+
+Pick shape (1) by default. Pick (2) when crossing an abstraction boundary. Pick (3) only when you're certain the inner exception is noise.
+
+</details>

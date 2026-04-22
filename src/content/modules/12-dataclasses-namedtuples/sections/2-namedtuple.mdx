@@ -1,0 +1,83 @@
+---
+kind: section
+title: "collections.namedtuple"
+order: 2
+moduleSlug: "12-dataclasses-namedtuples"
+---
+
+The oldest answer. `collections.namedtuple` is a *factory function*: you call it, it returns a new class. The class is a subclass of `tuple` with named attribute access bolted on.
+
+```python
+from collections import namedtuple
+
+Point = namedtuple("Point", ["x", "y"])
+```
+
+That single line generates a class called `Point` with two fields. You get a lot for it:
+
+```python
+>>> p = Point(1, 2)
+>>> p
+Point(x=1, y=2)
+>>> p.x, p.y
+(1, 2)
+>>> p[0], p[1]
+(1, 2)
+>>> x, y = p
+>>> x, y
+(1, 2)
+>>> p == Point(1, 2)
+True
+>>> hash(p) == hash((1, 2))
+True
+>>> {p}
+{Point(x=1, y=2)}
+```
+
+Notice what that gives you: named access (`p.x`), positional access (`p[0]`), unpacking (`x, y = p`), value-based equality, hashing, and a readable `__repr__`. All free. And because it's a real tuple, it works anywhere a tuple works — `sorted([Point(3, 4), Point(1, 2)])` sorts lexicographically without you doing anything:
+
+```python
+>>> sorted([Point(3, 4), Point(1, 2), Point(1, 5)])
+[Point(x=1, y=2), Point(x=1, y=5), Point(x=3, y=4)]
+```
+
+It's also memory-compact. A tuple with `N` fields stores exactly `N` pointers and a small header — no per-instance `__dict__`. If you're building millions of these, that matters.
+
+You can add methods by subclassing:
+
+```python
+class Point(namedtuple("Point", ["x", "y"])):
+    __slots__ = ()  # keep the tuple optimization; no __dict__
+
+    def distance_to(self, other):
+        return ((self.x - other.x) ** 2 + (self.y - other.y) ** 2) ** 0.5
+```
+
+The `__slots__ = ()` is a small idiom worth knowing: subclassing a `namedtuple` would re-add a `__dict__` unless you explicitly opt out. Keeping `__slots__ = ()` preserves the memory layout.
+
+The limits start to show when you want more. Type hints don't fit naturally into the factory-call syntax — you'd pass strings. Mutation is structural ("make me a new one with this field changed") via the clunky `._replace`:
+
+```python
+>>> p = Point(1, 2)
+>>> p2 = p._replace(y=99)
+>>> p2
+Point(x=1, y=99)
+```
+
+Default values are doable but awkward:
+
+```python
+Point = namedtuple("Point", ["x", "y"])
+Point.__new__.__defaults__ = (0, 0)   # or use the `defaults=` keyword in 3.7+
+```
+
+And most importantly, because namedtuples *are* tuples, they compare equal to plain tuples with the same contents:
+
+```python
+>>> Point(1, 2) == (1, 2)
+True
+```
+
+That's sometimes what you want and sometimes a hole in your type system — a function that returns `Point(x, y)` and one that returns `(x, y)` are indistinguishable to `==`.
+
+> **Note:** `namedtuple` is not deprecated — it's still the right tool when you want exactly "a tuple with field names" and nothing more. But for anything with behavior or type hints, the next two tools are cleaner.

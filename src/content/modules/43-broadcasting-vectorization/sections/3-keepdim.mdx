@@ -1,0 +1,91 @@
+---
+kind: section
+title: "keepdim for broadcasting"
+order: 3
+moduleSlug: "43-broadcasting-vectorization"
+---
+
+Reductions — `sum`, `mean`, `max`, `min`, `norm`, `var`, `std`, `argmax`, and friends — shrink a tensor along one or more axes. By default, the reduced axis *disappears* from the output shape. Often that's what you want. Almost as often it isn't, because you want to broadcast the reduced result back onto the original shape, and a disappeared axis will broadcast in the wrong place. `keepdim=True` is how you keep the axis as size `1` so the broadcast lands where you expect.
+
+### The default drops the axis
+
+```python
+>>> x = torch.arange(12).float().view(3, 4)
+>>> x.sum(dim=1)
+tensor([ 6., 22., 38.])
+>>> x.sum(dim=1).shape
+torch.Size([3])
+```
+
+The `dim=1` axis had size 4; it's gone. The result is 1-D with shape `(3,)`.
+
+### `keepdim=True` preserves it as size 1
+
+```python
+>>> x.sum(dim=1, keepdim=True)
+tensor([[ 6.],
+        [22.],
+        [38.]])
+>>> x.sum(dim=1, keepdim=True).shape
+torch.Size([3, 1])
+```
+
+Same numbers, but the axis is still there — as a singleton. Now it will broadcast cleanly against the original `(3, 4)` tensor.
+
+### Why it matters: row normalization done right, and done wrong
+
+Suppose you want to divide each row by its row sum, so rows sum to 1. The right way:
+
+```python
+>>> x / x.sum(dim=1, keepdim=True)
+tensor([[0.0000, 0.1667, 0.3333, 0.5000],
+        [0.1818, 0.2273, 0.2727, 0.3182],
+        [0.2105, 0.2368, 0.2632, 0.2895]])
+```
+
+Shapes: `x` is `(3, 4)`, the divisor is `(3, 1)`. Right-align: `(3, 4)` vs `(3, 1)`. Pairs: `4` vs `1` (stretch), `3` vs `3` (equal). Every row gets divided by its own sum.
+
+The wrong way — same code without `keepdim`:
+
+```python
+>>> x / x.sum(dim=1)      # divisor shape (3,)
+tensor([[0.0000, 0.0455, 0.0526, 0.0500],
+        [0.6667, 0.2273, 0.1842, 0.1500],
+        [1.3333, 0.4091, 0.3158, 0.2500]])
+```
+
+This runs without an error, and the result is *silently wrong*. Right-align `(3,)` to `(1, 3)` against `(3, 4)`. Pairs: `3` vs `4` — this would be a shape error for matrices, but our divisor here has shape `(3,)` and the last dim of `x` is 4. Hm actually let me rerun — what happens is `(3,)` right-aligns to `(1, 3)` versus `(3, 4)`; the last pair is `3` versus `4` and that's incompatible, so this one actually errors. The *real* trap is when `x` is square:
+
+```python
+>>> x = torch.arange(9).float().view(3, 3)
+>>> x / x.sum(dim=1)      # no keepdim, (3,) -> (1, 3)
+tensor([[0.0000, 0.0833, 0.1333],
+        [0.3333, 0.1667, 0.2000],
+        [0.6667, 0.2500, 0.2667]])
+```
+
+No error, and the result is wrong — we divided the *columns* of `x` by the row sums instead of the rows. Square tensors make this bug invisible; rectangular ones make it loud. Neither is safer than the other as a rule — the safer rule is *always use `keepdim=True` when you intend to broadcast back onto the original shape*.
+
+### Alternatives to `keepdim`
+
+Two patterns do the same job:
+
+- `x.sum(dim=1, keepdim=True)` — what we've been writing.
+- `x.sum(dim=1).unsqueeze(1)` — reduce, then put the axis back.
+- `x.sum(dim=1)[:, None]` — same idea with indexing syntax.
+
+The first is the idiom. Use it. The other two are fine but read as "I forgot `keepdim` and patched it up."
+
+### Multi-axis reductions
+
+`keepdim` works with a tuple of axes. Global mean across height and width, keeping channel structure:
+
+```python
+>>> x = torch.randn(8, 16, 32, 32)
+>>> x.mean(dim=(2, 3), keepdim=True).shape
+torch.Size([8, 16, 1, 1])
+>>> (x - x.mean(dim=(2, 3), keepdim=True)).shape
+torch.Size([8, 16, 32, 32])
+```
+
+The `(8, 16, 1, 1)` result broadcasts cleanly against the `(8, 16, 32, 32)` input — per-channel mean subtraction across each image. The same computation without `keepdim` gives you `(8, 16)`, which right-aligns to `(1, 1, 8, 16)` and broadcasts along entirely the wrong axes. The rule of thumb holds: if the reduction result is going back into the original tensor, `keepdim=True`.

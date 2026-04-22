@@ -1,0 +1,30 @@
+---
+kind: section
+title: "Class decorator vs __init_subclass__"
+order: 6
+moduleSlug: "31-init-subclass-decorators"
+---
+
+Both tools can add behavior to a class at creation time. The difference is **scope**.
+
+A class decorator acts on exactly one class — the one it decorates. It does not fire on subclasses. If you decorate `Handler` with `@registered` and someone writes `class EmailHandler(Handler): pass`, the decorator does not run on `EmailHandler`. Nothing about the registration is inherited.
+
+`__init_subclass__` acts on *every* subclass of the class that defines it, transitively, forever. It is how you say "from now on, every class derived from me should be X." The base class defines it once; every subclass inherits the behavior automatically.
+
+**Decision guide.** Use a class decorator when you're enhancing one specific, leaf class, or when you can't edit the base class because it lives in a third-party library. Use `__init_subclass__` when you're enforcing a policy across a whole hierarchy — anything that should be true for "every subclass of X, forever." Use `__set_name__` when an attribute inside a class body needs to know its own name. When both a decorator and `__init_subclass__` would work and you own the base class, reach for `__init_subclass__`.
+
+The "both would work" case is the one that matters in practice. When you own the base class and the behavior should apply to subclasses, prefer `__init_subclass__`. The rule becomes structural: "inheriting from `Handler` *means* being registered." You don't need a comment saying "remember to decorate every subclass." There is no cousin-of-yours in another file who forgot. A subclass is registered because it's a subclass, and the language enforces it.
+
+Class decorators remain useful when you're customizing a class you can't or don't want to inherit from. `@dataclass` is the canonical example — you could imagine a `Dataclass` base that did the same thing in `__init_subclass__`, but forcing every data class to inherit from a specific base is more restrictive than a decorator that works on any class. Decorators are a lighter touch; inheritance is a stronger commitment. Match the mechanism to how intrusive the behavior should be.
+
+**When metaclasses are still required.** `__init_subclass__` + `__set_name__` + class decorators cover most of what metaclasses were historically used for, but not everything. You still need a metaclass when:
+
+- You need to control **instance creation** (what happens when someone calls `MyClass()`) in a way that `__new__` and `__init__` can't express. Rare, but real — `enum.EnumMeta` uses this to enforce that enum values are created via the class body, not runtime calls.
+- You need to customize **how the class body itself is executed** — for example, replacing the namespace object before the class body runs, which is how `Enum` collects member definitions.
+- You're integrating with a system that specifically requires a metaclass (`abc.ABC` is implemented with `ABCMeta`, for instance, although you rarely subclass it directly).
+
+If you're not doing one of those, reach for the PEP 487 tools first. They compose better, conflict less, and are easier to read — and the next person debugging your code will thank you.
+
+### What's next
+
+Module 32 is **Metaclasses**: the heavier hammer — what they do, why they exist, why they're still useful for the cases `__init_subclass__` can't handle, and how to recognize when you actually need one. You'll see `type` not as "the thing `type(x)` returns" but as the default metaclass, responsible for creating every class you've ever written. You'll also see the classic metaclass conflicts (two libraries both ship one, neither can coexist with the other) that make `__init_subclass__` the better default whenever it's sufficient.

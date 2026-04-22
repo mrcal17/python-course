@@ -1,0 +1,15 @@
+---
+kind: module
+title: "__init_subclass__ and Class Decorators"
+order: 31
+---
+
+Sooner or later you hit a problem that regular inheritance and `__init__` can't solve cleanly: you want something to happen *when a class is created*, not when an instance is. A plugin framework that needs to auto-register every subclass. A serializer hierarchy where the base class wants to validate that every subclass declared a `schema` attribute. A descriptor that wants to know its own attribute name the moment it's attached to a class body. All of these live one level up — at *class* creation time — and none of them can be written with `__init__` alone.
+
+For a long time Python's only answer to "customize class creation" was the **metaclass** — a type whose instances are classes, with a `__new__` and `__init__` that run when the class body finishes executing. Metaclasses work, but they're heavy: they propagate down the hierarchy, they conflict when two libraries each ship one, and they have a steep mental cost for the next person reading your code. A lighter tool covers most of the same ground: the **class decorator**, a plain function that takes a class and returns a class (or mutates it). `@dataclass` is the famous example — no metaclass involved, just a function that rewrites the class it receives.
+
+Class decorators cover the easy cases. They don't cover the case where you want *subclasses* of your class to be customized automatically — a class decorator only fires on the class it decorates, not its children. That's the gap [PEP 487](https://peps.python.org/pep-0487/) closed in Python 3.6 with two new hooks: `__init_subclass__`, which runs every time a subclass is declared, and `__set_name__`, which runs on every descriptor in a class body so it can learn its own name. Together they let you do about 80% of what metaclasses were used for, with syntax that looks like ordinary class code.
+
+This module walks through both tools and the cases each one is good at. You'll see how `__init_subclass__` turns registry patterns from a chore into a one-liner; how `__set_name__` lets descriptors self-identify without introspection; how class-level keyword arguments (`class Child(Parent, register=True):`) give you clean declarative configuration; and when you should reach for a class decorator instead of either. The capstone builds a plugin dispatch system — a pattern you'll see in every large Python application — using `__init_subclass__` to auto-register handlers at class creation time and fail fast on duplicates.
+
+Use the table of contents below to work through each section.

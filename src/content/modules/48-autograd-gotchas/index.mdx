@@ -1,0 +1,15 @@
+---
+kind: module
+title: "Autograd Gotchas in Data Prep"
+order: 48
+---
+
+You think you're preparing a batch. You're actually building an autograd graph. Every arithmetic op on a tensor with `requires_grad=True` — every slice, every normalization, every `.mean()` you stash in a logging dict — is a node that PyTorch is quietly recording so `backward()` can walk it later. Most of the time you want that; that's the whole point of PyTorch. But the moments when you don't want it are exactly the moments your training loop goes wrong: you run out of VRAM a few hundred steps in, your loss stops decreasing because you detached the path you needed, or your teacher model keeps accumulating gradients you never asked for and the optimizer updates weights that were supposed to be frozen. The bugs are subtle, the fixes are small, and knowing the pattern is the whole game.
+
+The mental model is this: a tensor with `requires_grad=True` is a node in a DAG. Any operation on it produces a new tensor whose `.grad_fn` points back to the operation that made it, which points back to its inputs, which point back to theirs, all the way to the leaves — the user-created tensors that will eventually receive `.grad`. The graph lives in memory until `backward()` walks it (and frees intermediate buffers by default) or the output tensor is garbage-collected. Every common bug in this module is a variation on the same theme: either you're building a graph you didn't mean to build, or you're breaking a graph you needed.
+
+The primary tools for controlling this are tiny. `detach()` returns a view that's not in the graph. `clone()` makes a copy that *is*. `torch.no_grad()` blocks graph construction inside a `with` block. `torch.inference_mode()` is stricter and slightly faster. `.data` exists, does the wrong thing eighty percent of the time, and you should usually reach for `detach()` instead. Together they cover roughly every data-prep and logging situation you'll hit — if you know which one to reach for and why.
+
+This module walks the traps: graph retention (including the "store loss history" bug that OOMs training runs in the wild), the `detach` / `clone` / `.data` trio and how to pick between them, the two "no grad" contexts and when to prefer each, leaf-vs-non-leaf tensor gotchas, shape debugging as first-line defense, and memory pitfalls including `retain_graph=True` — which is almost always a bug and occasionally the fix. By the end you should be able to read a training loop and pattern-match the lines that will leak graph memory or silently detach the loss before you run out of VRAM to find out.
+
+Use the table of contents below to work through each section.

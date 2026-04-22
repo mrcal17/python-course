@@ -1,0 +1,66 @@
+---
+kind: section
+title: "Top-K over a stream"
+order: 4
+moduleSlug: "20-heaps-priority-queues"
+---
+
+Here's a problem heaps solve better than anything else: you have a potentially unbounded stream of items (sensor readings, log events, user scores, Twitter likes), and at any moment you want to know the **top K** — the K largest items seen so far. You have memory for roughly K items, not for the whole stream. What do you do?
+
+The naive approaches all fall over:
+
+- *Store everything and sort when asked.* Memory grows without bound; sorting at query time is O(n log n).
+- *Maintain a sorted list of size K.* Each insertion is O(K) because you have to shift items down. That's fine for small K but awful when K is hundreds and events arrive at high rate.
+- *Reservoir sampling.* Gives you K *uniform random* items from the stream, not the top K.
+
+The right structure is a **min-heap of size K**. Counter-intuitive! You want the top K (the *largest* items), but you use a *min*-heap. Here's why: the root of a min-heap of size K is the *smallest of the current top-K* — which is exactly the threshold that a new arrival must beat to enter the top-K. If the new item is smaller than the root, discard it immediately. If it's larger, it belongs in the top-K; evict the root (which is no longer in the top K) and insert the new item.
+
+```python
+import heapq
+
+def top_k(stream, k):
+    """Return the k largest items from stream, in ascending order."""
+    heap: list = []
+    for item in stream:
+        if len(heap) < k:
+            heapq.heappush(heap, item)
+        elif item > heap[0]:
+            heapq.heapreplace(heap, item)   # pop+push fused
+    return sorted(heap)                     # ascending; heap is not sorted
+```
+
+Walk through it with `stream = [7, 2, 9, 1, 5, 3, 8, 4, 6]` and `k = 3`:
+
+```text
+after 7:            heap = [7]
+after 2:            heap = [2, 7]
+after 9:            heap = [2, 7, 9]        (heap is now full)
+after 1 (< 2):      heap = [2, 7, 9]        skipped
+after 5 (> 2):      heap = [5, 7, 9]        replaced min
+after 3 (< 5):      heap = [5, 7, 9]        skipped
+after 8 (> 5):      heap = [7, 8, 9]        replaced min
+after 4 (< 7):      heap = [7, 8, 9]        skipped
+after 6 (< 7):      heap = [7, 8, 9]        skipped
+
+Return sorted(heap) = [7, 8, 9].
+```
+
+**Why this is the right complexity.** Each stream element does at most O(log K) work. The total time is O(n log K) where `n` is stream length and K is the heap size. Memory is strictly O(K) — the heap never grows beyond that, no matter how long the stream. Compare to the "store all, sort" approach: O(n) memory, O(n log n) sort. For K = 10 and n = 1,000,000, this is a *huge* win: log(10) vs. log(1,000,000), and 10 slots of memory vs. a million.
+
+**`heapq.nlargest` vs. a hand-rolled heap.** The stdlib has `heapq.nlargest(k, iterable)`, which implements exactly this algorithm. If you have a *finite* iterable you want to reduce to top K in one shot, use `nlargest` and move on:
+
+```python
+heapq.nlargest(3, [7, 2, 9, 1, 5, 3, 8, 4, 6])
+# [9, 8, 7]
+```
+
+If you have a *live* stream that you push items into one at a time and query repeatedly, you want the hand-rolled version: the heap is a persistent data structure, and `nlargest` would rebuild from scratch on every query.
+
+> **Top-K with a key function.** To compare by something other than the item itself — say, the largest 10 tuples by their second field — push `(key(item), tiebreaker, item)` tuples, as in the priority-queue pattern. Or use `heapq.nlargest(k, iterable, key=...)` directly.
+
+<details>
+<summary>Click to expand: why `heap[0] < item` and not `item > heap[0]`?</summary>
+
+They're logically equivalent, but `item > heap[0]` is slightly preferred stylistically because it reads as "the new item beats the threshold," which is the intent. More importantly, one common bug is writing `item >= heap[0]` instead of `>`. With `>=`, an item equal to the current minimum replaces it — which means ties are broken by newer items. With `>`, older tied items win and newer ties are discarded. Both are sometimes correct; the distinction matters when you're tracking, e.g., "top 10 scores" and want to know whether later repeats should displace earlier ones. Pick deliberately.
+
+</details>

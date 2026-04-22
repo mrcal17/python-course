@@ -1,0 +1,84 @@
+---
+kind: section
+title: "__setattr__ and __delattr__"
+order: 3
+moduleSlug: "29-dynamic-attributes"
+---
+
+The read side has two hooks (`__getattr__` for misses, `__getattribute__` for everything). The write side is simpler: `__setattr__` fires on every assignment, `__delattr__` fires on every `del`. There's no "fallback" version — Python doesn't need one, because `obj.x = 1` can't really "fail to find" anything; it just stores.
+
+```python
+>>> obj.name = "Ada"   # Python calls type(obj).__setattr__(obj, "name", "Ada")
+>>> del obj.name       # Python calls type(obj).__delattr__(obj, "name")
+```
+
+Because they fire on every write, `__setattr__` is the natural place for validation:
+
+```python
+class Positive:
+    def __setattr__(self, name, value):
+        if name == "value" and value < 0:
+            raise ValueError(f"{name} must be positive, got {value}")
+        super().__setattr__(name, value)
+```
+
+```python
+>>> p = Positive()
+>>> p.value = 5     # fine
+>>> p.value = -1
+ValueError: value must be positive, got -1
+```
+
+The critical line is `super().__setattr__(name, value)`. That is how you actually *store* the value — by calling the parent's default `__setattr__`, which is the one that writes to `self.__dict__`. If you try `self.__dict__[name] = value` directly, it works (because `dict.__setitem__` is an operation on the dict, not an attribute set on `self`), but you've bypassed the attribute system — any descriptor on the class that would have claimed this name gets silently skipped. `super().__setattr__(name, value)` (equivalently `object.__setattr__(self, name, value)`) respects descriptors and does the right thing.
+
+Same recursion trap as before, in a different outfit:
+
+```python
+class Bad:
+    def __setattr__(self, name, value):
+        self.last_set = name   # BAD: recursive
+        super().__setattr__(name, value)
+```
+
+That `self.last_set = name` inside `__setattr__` triggers `__setattr__` again. Use `super().__setattr__("last_set", name)` or `object.__setattr__(self, "last_set", name)` to break the cycle.
+
+One common pattern is forwarding writes into an internal dict, the mirror image of the router pattern from the read side:
+
+```python
+class AttrDict:
+    def __init__(self, data):
+        object.__setattr__(self, "_data", dict(data))
+
+    def __getattr__(self, name):
+        try:
+            return self._data[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __setattr__(self, name, value):
+        self._data[name] = value
+
+    def __delattr__(self, name):
+        try:
+            del self._data[name]
+        except KeyError:
+            raise AttributeError(name) from None
+```
+
+```python
+>>> d = AttrDict({"x": 1})
+>>> d.x
+1
+>>> d.y = 2
+>>> d._data
+{'x': 1, 'y': 2}
+>>> del d.x
+>>> d._data
+{'y': 2}
+```
+
+Note how `__init__` uses `object.__setattr__(self, "_data", ...)` to store the internal dict. If it wrote `self._data = dict(data)`, our custom `__setattr__` would fire, try `self._data[name] = value` — but `self._data` doesn't exist yet, so `__getattr__` fires, tries to look it up in the not-yet-existing `_data`, and we're in recursion territory. Using `object.__setattr__` during construction is how you bootstrap the internal storage before your own hooks are load-bearing.
+
+> **Note:** `__delattr__` follows the same rules — call `super().__delattr__(name)` to actually remove from `__dict__`, raise `AttributeError` (not `KeyError`) if the name doesn't exist, and watch for recursion if you ever need to read anything off `self`.
+
+The validation-on-write pattern is also how frozen dataclasses are implemented internally: `@dataclass(frozen=True)` synthesizes a `__setattr__` that always raises `FrozenInstanceError`. Same hook, different use.

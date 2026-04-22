@@ -1,0 +1,73 @@
+---
+kind: section
+title: "Dict insertion ordering"
+order: 2
+moduleSlug: "04-dicts-sets"
+---
+
+In Python 3.6, the CPython dict was rewritten with a more compact layout that happened to preserve insertion order. In Python 3.7, that behavior was promoted from "implementation detail" to **language guarantee**. Since then, every conforming Python implementation must iterate a dict in the order its keys were inserted.
+
+```python
+>>> d = {}
+>>> d["b"] = 1
+>>> d["a"] = 2
+>>> d["c"] = 3
+>>> list(d)
+['b', 'a', 'c']
+```
+
+Updating an existing key does *not* move it — the original insertion position is preserved. Deleting and re-inserting does move it to the end.
+
+```python
+>>> d["a"] = 99
+>>> list(d)
+['b', 'a', 'c']
+>>> del d["a"]; d["a"] = 99
+>>> list(d)
+['b', 'c', 'a']
+```
+
+This one small guarantee has a lot of downstream consequences. A short tour:
+
+**JSON round-trips preserve key order.** `json.loads` returns a dict, and because Python dicts remember insertion order, `json.dumps(json.loads(s))` produces keys in the original order. Before 3.7 you had to reach for `OrderedDict` with `object_pairs_hook=OrderedDict` to get this. Now you get it for free.
+
+**`**kwargs` preserves call-site order.** Keyword arguments gather into a dict, and that dict's order is the order they appeared at the call site. This matters for functions that build SQL, HTML attributes, or anything else where order is user-visible.
+
+```python
+def attrs(**kw):
+    return " ".join(f'{k}="{v}"' for k, v in kw.items())
+
+>>> attrs(id="x", **{"class": "btn"}, disabled="")
+'id="x" class="btn" disabled=""'
+```
+
+**`vars(obj)`, `cls.__dict__`, and `sys.modules` all have predictable iteration order.** Reflective code that walks attributes or modules sees them in definition / import order, which makes debug output and introspection tooling more pleasant.
+
+**Pattern:** deduplicate while preserving order.
+
+```python
+>>> list(dict.fromkeys(["a", "b", "a", "c", "b"]))
+['a', 'b', 'c']
+```
+
+`set` deduplicates, but set iteration order is unspecified (and in CPython, roughly hash-order — not helpful). `dict.fromkeys` is the idiomatic order-preserving dedupe.
+
+### What about `OrderedDict`?
+
+`collections.OrderedDict` predates the language guarantee. For the plain "I want a dict that remembers insertion order" use case, the ordinary `dict` has completely displaced it. But `OrderedDict` still has two features the built-in does not:
+
+1. **`move_to_end(key, last=True)`** — re-arranges an existing entry to the end (or beginning). Implementing an LRU cache directly on `OrderedDict` is a one-liner. On a plain dict you have to `pop` and re-insert, which is less clear.
+
+2. **Order-sensitive equality.** Two `OrderedDict`s compare equal only if the keys appear in the same order; two plain dicts compare equal as long as their key-value pairs match, regardless of order.
+
+```python
+>>> from collections import OrderedDict
+>>> {"a": 1, "b": 2} == {"b": 2, "a": 1}
+True
+>>> OrderedDict([("a", 1), ("b", 2)]) == OrderedDict([("b", 2), ("a", 1)])
+False
+```
+
+If you need either of those — `move_to_end` or order-sensitive equality — use `OrderedDict`. Otherwise, plain `dict`.
+
+> **Note:** Do not rely on dict ordering for *correctness* when the "order" is accidental. If you build a dict from a set, or from the keys of another unordered source, the order is whatever the iteration happened to produce — which is stable within one run but should not be treated as a contract. Ordering is guaranteed to *follow insertions*, not to be meaningful in the abstract.

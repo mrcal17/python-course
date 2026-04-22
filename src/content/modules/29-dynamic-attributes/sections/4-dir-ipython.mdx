@@ -1,0 +1,71 @@
+---
+kind: section
+title: "__dir__ and discoverability"
+order: 4
+moduleSlug: "29-dynamic-attributes"
+---
+
+`dir(obj)` returns a sorted list of attribute names Python thinks the object has. By default it merges names from the instance's `__dict__`, the class's `__dict__`, and every base class walking up the MRO — which is a pretty good answer for most objects, but a bad one for an object whose interesting attributes are all dynamic.
+
+Consider our `Router` from section 1:
+
+```python
+class Router:
+    def __init__(self):
+        self._data = {"name": "Ada", "email": "ada@example.com"}
+
+    def __getattr__(self, name):
+        try:
+            return self._data[name]
+        except KeyError:
+            raise AttributeError(name) from None
+```
+
+`r.name` works. `r.email` works. But:
+
+```python
+>>> r = Router()
+>>> dir(r)
+['__class__', '__delattr__', ..., '_data']   # 'name' and 'email' are not there
+```
+
+The names accessible through `__getattr__` are invisible to `dir`, because `dir` has no way to know what dynamic names your `__getattr__` is willing to produce — unless you tell it. That's what `__dir__` is for:
+
+```python
+class Router:
+    def __init__(self):
+        self._data = {"name": "Ada", "email": "ada@example.com"}
+
+    def __getattr__(self, name):
+        try:
+            return self._data[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+    def __dir__(self):
+        return list(self._data.keys())
+```
+
+```python
+>>> r = Router()
+>>> dir(r)
+['email', 'name']
+```
+
+`__dir__` should return a **list of strings** — the names the object considers "its attributes." Python sorts the result for you, so you don't need to sort.
+
+Why does this matter? Two reasons, both about tooling.
+
+**IPython and Jupyter autocomplete.** When you type `r.` and press Tab in IPython, IPython calls `dir(r)` (plus some other introspection) to figure out what to suggest. If `dir(r)` doesn't know about your dynamic attributes, tab-completion doesn't offer them. For a config object, an ORM model, or a JSON wrapper, tab-completion is 90% of the developer ergonomics, and fixing it is a five-line method.
+
+**Debugger and object-explorer panels.** The "Variables" panel in VS Code's debugger, the object inspector in Jupyter Lab, most interactive Python consoles — they all use `dir()` to decide what to show. A `Wrapped` object built from a 200-key JSON response should let you browse those 200 keys in the inspector. Customizing `__dir__` makes it happen.
+
+A few practical notes:
+
+- You're allowed to **hide** things too. Many "public API" objects override `__dir__` to return only the intended-public names, filtering out methods like `_internal_helper`. This cleans up tab-completion for end users.
+- `__dir__` doesn't have to be exhaustive — it's a *suggestion* for discovery. If `dir(obj)` doesn't list `foo` but `obj.foo` still returns a value, that's fine; the attribute is just "not advertised."
+- Conversely, listing a name in `__dir__` doesn't guarantee the access succeeds. `__dir__` is hints; `__getattr__`/`__getattribute__` do the real work.
+
+> **Note:** Always return a `list` (or anything Python can convert to one). Returning a dict or an iterator can work but is non-idiomatic, and older tooling sometimes chokes on it. `list(self._data.keys())` is the canonical shape.
+
+The payoff is that your dynamic objects become *discoverable*. A user poking at `wrapped_response.` in a REPL gets the same experience they'd get with a regular class — Python's introspection machinery, plus your one small method, does the rest.

@@ -1,0 +1,59 @@
+---
+kind: section
+title: "Levels and the logger hierarchy"
+order: 2
+moduleSlug: "40-logging-observability"
+---
+
+Two concepts, tightly coupled. Levels decide which messages survive a filter. The hierarchy decides which logger — and therefore which filter — a message is subject to.
+
+### Levels
+
+`logging` ships with five standard levels, ordered from least to most severe:
+
+| Level      | Numeric | When to use                                                         |
+|------------|---------|---------------------------------------------------------------------|
+| `DEBUG`    | 10      | Detailed tracing. Off in production.                                |
+| `INFO`     | 20      | Routine operational events. "User logged in."                       |
+| `WARNING`  | 30      | Something surprising but recoverable. "Retrying after timeout."     |
+| `ERROR`    | 40      | Operation failed. "Could not save record."                          |
+| `CRITICAL` | 50      | Program-level failure. "Cannot open database."                      |
+
+The default level on the root logger is `WARNING`. This is why a fresh `import logging; logging.info("hi")` prints nothing — `INFO` is below the threshold. Everyone trips over this exactly once.
+
+You set a level with `logger.setLevel(logging.DEBUG)` (or `"DEBUG"` — both work). A message is emitted if its level is greater than or equal to the effective level of the logger handling it.
+
+### The hierarchy
+
+Loggers form a tree by dotted name. `logging.getLogger("mypkg")` is the parent of `logging.getLogger("mypkg.submod")`, which is the parent of `logging.getLogger("mypkg.submod.helpers")`. The root logger sits above everything; you get it via `logging.getLogger()` with no arguments, or `logging.root`.
+
+```python
+import logging
+log = logging.getLogger("mypkg.submod")
+log.warning("heads up")
+```
+
+When you call `log.warning(...)`, Python walks up the tree. First it checks `mypkg.submod`'s handlers, then (by default) propagates up to `mypkg`, then to the root — and each logger along the way gets a chance to hand the record to its handlers. This is called **propagation**, and it's enabled by default (`logger.propagate = True`).
+
+Propagation is the feature that lets applications configure logging in one place. You attach a handler to the root logger, and every record from every submodule floats up and finds it. You don't need to configure each submodule individually.
+
+> **Note:** `logging.getLogger(__name__)` is the universal incantation at the top of every Python module. `__name__` is the module's dotted path (`mypkg.submod`), so your logger automatically matches the module hierarchy. This is the single most important habit to form — it's what makes "show me only what `mypkg.db` is doing" trivial to configure.
+
+### Effective level
+
+Each logger has a level, but it's also allowed to be `NOTSET` (the default for non-root loggers), meaning "defer to my parent." The *effective level* is found by walking up the tree until you find one that's actually set. This means you can leave all your submodule loggers at `NOTSET` and control everything from the root — which is exactly how applications typically configure things.
+
+```python
+>>> import logging
+>>> logging.getLogger("mypkg.db.pool").getEffectiveLevel()
+30  # = logging.WARNING, inherited from root
+```
+
+Where this bites people: two places in the pipeline check the level. The *logger's* level decides whether the record is created at all. The *handler's* level decides whether that handler emits the record once it's been created. You can have a logger set to `DEBUG` but a handler set to `WARNING`; you'll create a lot of records and then throw most of them away. Not wrong, just a thing to understand.
+
+<details>
+<summary>Click to expand: why is the root's default level WARNING?</summary>
+
+Historically, because `logging` is used by libraries, and a library that spews `INFO` messages the moment you import it would be obnoxious. `WARNING` is the "something a user probably wants to see without opting in" threshold. Your application raises the bar (to `INFO` or `DEBUG`) explicitly when it wants detail.
+
+</details>

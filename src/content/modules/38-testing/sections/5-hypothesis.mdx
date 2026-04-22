@@ -1,0 +1,86 @@
+---
+kind: section
+title: "Property-based testing with Hypothesis"
+order: 5
+moduleSlug: "38-testing"
+---
+
+Example-based tests pick a few specific inputs and check specific outputs. `test_sort_three_items`, `test_sort_empty`, `test_sort_reversed`. You think of cases, you write them down, you hope your imagination covered the space. It usually didn't — the bug lurks in the case you didn't think of, with the empty string where you assumed non-empty, the negative number where you assumed positive, the unicode surrogate pair where you assumed ASCII.
+
+**Property-based testing** flips the model. You declare a *property* — a statement that should hold for *any* valid input — and the framework generates inputs trying to falsify it. The canonical Python library is **Hypothesis**.
+
+```python
+from hypothesis import given, strategies as st
+
+@given(st.lists(st.integers()))
+def test_sorted_is_monotonic(xs):
+    result = sorted(xs)
+    for a, b in zip(result, result[1:]):
+        assert a <= b
+```
+
+Hypothesis will run this test many times (100 by default), each with a different list of integers — empty lists, lists of length 1, lists with duplicates, lists with very large ints, lists of negatives. Every run checks the same property: consecutive elements are non-decreasing. If any generated input violates the property, Hypothesis reports a failure — and *shrinks* it.
+
+**Shrinking** is the killer feature. When Hypothesis finds a failing input, it doesn't give you the random monster it first tripped over — it repeatedly simplifies the input (shorter lists, smaller numbers, fewer duplicates) while preserving the failure, until it has a *minimal* reproducer. Your failure report might look like:
+
+```
+Falsifying example: test_sorted_is_monotonic(xs=[1, 0])
+```
+
+Even if the original generated `xs` was a list of 47 elements with huge negative integers. The two-element list `[1, 0]` is what Hypothesis hands you — a minimal witness to the bug.
+
+**Strategies** are Hypothesis's way of describing input distributions. The common ones, from `hypothesis.strategies` (conventionally aliased `st`):
+
+- `st.integers()`, `st.integers(min_value=0, max_value=100)` — bounded or unbounded
+- `st.floats()`, `st.floats(allow_nan=False, allow_infinity=False)` — wild floats by default
+- `st.text()`, `st.text(alphabet=st.characters(whitelist_categories=("Ll",)))` — any unicode, or restricted
+- `st.booleans()`, `st.none()`
+- `st.lists(st.integers(), min_size=1, max_size=10)` — lists of elements
+- `st.tuples(st.integers(), st.text())` — fixed-shape tuples
+- `st.dictionaries(keys=st.text(), values=st.integers())`
+- `st.one_of(st.integers(), st.text())` — either type
+- `st.sampled_from([...])` — pick from an explicit set
+
+And the magic one: `st.from_type(SomeType)` builds a strategy from a type annotation. `st.from_type(list[int])` behaves like `st.lists(st.integers())`. For dataclasses or classes with annotated `__init__`, Hypothesis can often construct instances automatically — huge for testing code that takes structured input.
+
+```python
+from dataclasses import dataclass
+from hypothesis import given, strategies as st
+
+@dataclass
+class Point:
+    x: float
+    y: float
+
+@given(st.from_type(Point))
+def test_point_repr_is_stable(p):
+    assert eval(repr(p)) == p or (p.x != p.x or p.y != p.y)  # NaN edge case
+```
+
+**Writing good properties** is the real skill. The easiest patterns to look for:
+
+- **Roundtrip**: `decode(encode(x)) == x`. Parse then unparse, serialize then deserialize, compress then decompress.
+- **Invariant**: the result always satisfies some predicate. Sorted lists are monotonic. Search results include only items matching the query. A graph after adding an edge still has that edge.
+- **Equivalence / oracle**: your fast implementation matches a slow, obviously-correct reference. `my_sort(xs) == sorted(xs)` tests `my_sort` against Python's built-in.
+- **Idempotence**: `f(f(x)) == f(x)`. `normalize(normalize(s)) == normalize(s)`. `minimize(minimize(ast)) == minimize(ast)`.
+- **Commutativity / associativity**: `f(a, b) == f(b, a)`, `f(f(a, b), c) == f(a, f(b, c))`. Useful for pure math and set-like operations.
+
+If you can't articulate a property, that's a signal — you don't yet understand what the function is supposed to do in general, only in the examples you wrote. Hypothesis forces that articulation.
+
+> **Note:** Hypothesis remembers the inputs that failed last time (in a `.hypothesis/` directory) and replays them on the next run before doing new random generation. So a bug found on run 47 is the first thing checked on run 48 — you don't have to re-find the hard case. Commit or ignore `.hypothesis/` based on team preference; ignoring is common.
+
+<details>
+<summary>Click to expand: combining Hypothesis and parametrize</summary>
+
+You can stack them. `@pytest.mark.parametrize` varies the outer parameter (say, the function under test), and `@given` varies the random input:
+
+```python
+@pytest.mark.parametrize("sort_fn", [bubble_sort, quicksort, mergesort])
+@given(st.lists(st.integers()))
+def test_sort_matches_builtin(sort_fn, xs):
+    assert sort_fn(list(xs)) == sorted(xs)
+```
+
+One test, three sort implementations, each checked against `sorted` on hundreds of random inputs. If `quicksort` has a bug on a 5-element list with duplicates, Hypothesis finds and shrinks it; parametrize tells you *which* implementation failed.
+
+</details>

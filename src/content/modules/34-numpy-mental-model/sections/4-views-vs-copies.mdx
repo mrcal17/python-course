@@ -1,0 +1,124 @@
+---
+kind: section
+title: "Views vs copies"
+order: 4
+moduleSlug: "34-numpy-mental-model"
+---
+
+A **view** shares the underlying buffer with the original array. A **copy** has its own buffer. Mutating a view is visible through the original; mutating a copy is not. The rule for which operations return which is learnable but not always obvious — and getting it wrong is how people write the most confusing NumPy bugs.
+
+### The short rule
+
+- **Basic indexing** — slices (`a[2:7]`), integer indices (`a[3]`), `...` (ellipsis), `None` / `np.newaxis`, and combinations of these — returns a **view**.
+- **Fancy indexing** — integer arrays (`a[[1, 3, 5]]`) or boolean masks (`a[a > 0]`) — returns a **copy**.
+- Many reshape/transpose ops return views when possible, copies when the layout doesn't permit a view.
+
+Mnemonic: basic indexing can be expressed by adjusting shape and strides; fancy indexing cannot.
+
+### View examples
+
+```python
+>>> a = np.arange(10)
+>>> s = a[2:7]            # basic indexing: slice -> view
+>>> s
+array([2, 3, 4, 5, 6])
+>>> s[0] = 999
+>>> a
+array([  0,   1, 999,   3,   4,   5,   6,   7,   8,   9])
+```
+
+Writing into `s` wrote into `a`. That's often what you want (efficient, no copy), and it's often a trap (you didn't realize `s` aliased `a`).
+
+```python
+>>> b = np.arange(12).reshape(3, 4)
+>>> col = b[:, 1]         # slice a whole column -> view
+>>> col[:] = 0
+>>> b
+array([[ 0,  0,  2,  3],
+       [ 4,  0,  6,  7],
+       [ 8,  0, 10, 11]])
+```
+
+Any slice you could have described with starts/stops/strides is a view. Mutation on the view lands in the original.
+
+### Copy examples
+
+```python
+>>> a = np.arange(10)
+>>> picked = a[[1, 3, 5]]     # fancy indexing -> copy
+>>> picked[0] = 999
+>>> a
+array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+>>> picked
+array([999,   3,   5])
+```
+
+Fancy indexing with an integer array returned a fresh array. Writing into `picked` doesn't touch `a`. The reason is mechanical: there's no uniform stride pattern that picks out indices `[1, 3, 5]` from a flat buffer, so NumPy has to gather them into a new buffer.
+
+```python
+>>> a = np.arange(10)
+>>> mask = a % 2 == 0
+>>> evens = a[mask]           # boolean mask -> copy
+>>> evens[0] = 999
+>>> a
+array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+```
+
+Same story for masks.
+
+### The in-place gotcha
+
+Here's the bug that catches people:
+
+```python
+>>> a = np.arange(10)
+>>> a[a > 5] = 0              # this works
+>>> a
+array([0, 1, 2, 3, 4, 5, 0, 0, 0, 0])
+```
+
+That worked because `a[mask] = 0` is assignment **through** the indexing expression; NumPy has a special `__setitem__` path for fancy indexing that scatters values back into the original buffer.
+
+But:
+
+```python
+>>> a = np.arange(10)
+>>> b = a[a > 5]              # this is a copy
+>>> b[:] = 0                  # writes to the copy, not to a
+>>> a
+array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+>>> b
+array([0, 0, 0, 0])
+```
+
+`b` is a copy, so mutating `b` doesn't change `a`. The difference between "fancy indexing on the left of `=`" (scatter-write into original) and "fancy indexing on the right of `=`" (copy-out, independent thereafter) is one of the most error-prone corners of the API.
+
+### When you want a copy, say so
+
+If you want to slice out a subarray and then mutate it without touching the original, be explicit:
+
+```python
+>>> a = np.arange(10)
+>>> s = a[2:7].copy()
+>>> s[0] = 999
+>>> a
+array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+```
+
+`x.copy()` is cheap to type and makes intent obvious. Don't rely on "oh I'm pretty sure this returned a copy" — the rule is clear, but the cost of being wrong is a silent correctness bug.
+
+### Checking at runtime
+
+```python
+>>> a = np.arange(10)
+>>> s = a[2:7]
+>>> np.shares_memory(a, s)
+True
+>>> c = a[[1, 3, 5]]
+>>> np.shares_memory(a, c)
+False
+```
+
+`np.shares_memory` is the most reliable check. `x.base` also works for "is `x` a view of something?" — if `x.base is not None`, `x` views into `x.base`.
+
+> **Note:** PyTorch has the same view/copy split with very similar rules. Slices share storage; `torch.index_select` or boolean masks return copies. Your NumPy instincts carry directly over.

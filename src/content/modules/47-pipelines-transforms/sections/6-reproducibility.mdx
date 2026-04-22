@@ -1,0 +1,81 @@
+---
+kind: section
+title: "Reproducibility"
+order: 6
+moduleSlug: "47-pipelines-transforms"
+---
+
+The single most common class of "unreproducible training run" bug is not the model — it's the pipeline. Models compiled with the same weights and the same batch will produce the same output to within a few ULPs. But two training runs that you believe are identical can diverge on step 1 because the augmentation subsystem sampled different random numbers — and the divergence compounds across every gradient step until the models look unrelated. Fixing this is boring, mechanical, and worth doing right once so you can stop worrying about it.
+
+The surface area is larger than it looks. There are at least four independent random number sources in a typical PyTorch training run:
+
+- Python's `random` module (`random.random`, `random.shuffle`, `random.choice`)
+- NumPy's global RNG (`np.random.randn`, `np.random.choice`, etc.)
+- PyTorch's CPU generator (`torch.randn`, `torch.randperm`)
+- PyTorch's CUDA generator (tensor factories on a CUDA device)
+
+Each has its own state. Each has to be seeded. The canonical incantation is:
+
+```python
+import random
+import numpy as np
+import torch
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+    torch.cuda.manual_seed_all(seed)  # all CUDA devices
+```
+
+`torch.manual_seed` covers both the CPU generator and the current CUDA device. `torch.cuda.manual_seed_all` also seeds every other CUDA device, which matters for multi-GPU runs. None of these affect Python's `random` or NumPy, which is why both are on the list too.
+
+That's enough to make a single-process, single-worker training loop deterministic. The moment you turn on `num_workers > 0` in `DataLoader`, you have a new problem: each worker is a separate process with its own copy of every generator, initialized however `fork` or `spawn` started it. If you don't seed them explicitly, they often all produce the *same* random numbers (because fork inherits the parent state) or diverge unreproducibly (because spawn doesn't). Both are wrong.
+
+The fix is `worker_init_fn`. `DataLoader` calls it once per worker process, passing the worker ID, and that's where you set per-worker seeds:
+
+```python
+def worker_init_fn(worker_id: int) -> None:
+    # base_seed is the seed torch picked for this worker,
+    # based on the main-process seed; it's already unique per worker
+    base_seed = torch.initial_seed()
+    random.seed(base_seed)
+    np.random.seed(base_seed % (2**32))  # numpy caps at uint32
+
+loader = DataLoader(dataset, num_workers=4, worker_init_fn=worker_init_fn)
+```
+
+`torch.initial_seed()` inside a worker returns a value derived from the main-process PyTorch seed plus the worker ID, so each worker gets a distinct-but-deterministic seed. You relay that seed to `random` and to NumPy; PyTorch itself was already seeded correctly. Without this, every worker's augmentation produces the same samples (fork) or different-on-every-rerun samples (spawn).
+
+Even with all of the above, full determinism needs one more thing: the GPU kernels themselves. By default, several PyTorch CUDA ops (some convolutions, some reductions, `index_add_`, scatter operations, ...) use non-deterministic algorithms for speed — they produce the same answer up to floating-point associativity differences, but the exact bit pattern depends on scheduling. For most purposes this is fine. When it isn't, you flip the switch:
+
+```python
+torch.use_deterministic_algorithms(True)
+torch.backends.cudnn.deterministic = True
+torch.backends.cudnn.benchmark = False
+```
+
+The cost is real. `cudnn.benchmark = False` disables the fast-path autotuning where cuDNN tries several conv algorithms on the first forward pass and picks the fastest; you give up that optimization. `use_deterministic_algorithms(True)` forces some ops onto slower code paths and will outright raise on ops that have no deterministic implementation (you can soften that to a warning with `torch.use_deterministic_algorithms(True, warn_only=True)`). Overhead on a typical conv net is somewhere between 10% and 50% depending on the workload. You pay that price only when you need bit-exact reproducibility — debugging a diverging training run, writing a research paper where the reviewer will run your code, building a regression test.
+
+One more thing that catches people: the `CUBLAS_WORKSPACE_CONFIG` environment variable. On recent CUDA versions, cuBLAS will refuse to go fully deterministic unless you set this, and `use_deterministic_algorithms(True)` will raise a helpful error telling you so:
+
+```bash
+export CUBLAS_WORKSPACE_CONFIG=:4096:8
+# or
+export CUBLAS_WORKSPACE_CONFIG=:16:8
+```
+
+Set that in your training launcher, not in Python (environment variables read at CUDA init time).
+
+> **Warning:** "Deterministic" means the same seed produces the same trajectory *on the same hardware*. It does not mean two different GPU SKUs agree, and it does not mean CPU and GPU agree. Reproducibility across machines is a harder problem that usually isn't worth solving; within-machine reproducibility is enough to debug your training runs and is what all the machinery above delivers.
+
+<details>
+<summary>Click to expand: the per-sample seed trick</summary>
+
+A more advanced pattern, and the one that makes augmentation itself reproducible in a `DataLoader` with shuffling: seed each transform from a *per-sample* key. If sample `i` always gets seed `hash((epoch, i))`, then the augmentation applied to sample `i` is deterministic — you can rerun a single step and get the same crop, the same flip, the same jitter. This is what you want for debugging a suspected data bug. torchvision's v2 transforms accept a `generator` argument precisely for this. It's overkill for normal training but indispensable when you need to bisect a divergence between two runs.
+
+</details>
+
+### What's next
+
+Module 48 will build on this foundation — you'll see how a training loop actually consumes the transformed samples, where the optimizer fits, and how the pieces we've built so far (tensors, datasets, dataloaders, pipelines) stack up into something that can train a real model end to end.

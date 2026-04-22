@@ -1,0 +1,67 @@
+---
+kind: section
+title: "Decorators as functions that wrap functions"
+order: 1
+moduleSlug: "08-decorators"
+---
+
+Before the `@` syntax, there's the underlying mechanism, and the mechanism is simpler than the syntax suggests. A decorator is a callable that takes a callable and returns a callable. The usual shape is:
+
+```python
+def log_calls(func):
+    def wrapper(*args, **kwargs):
+        print(f"calling {func.__name__}({args}, {kwargs})")
+        result = func(*args, **kwargs)
+        print(f"{func.__name__} returned {result!r}")
+        return result
+    return wrapper
+```
+
+`log_calls` takes a function, defines a new function `wrapper` that prints around a call to the original, and returns `wrapper`. Nothing about this requires decorator syntax — it's just higher-order functions:
+
+```python
+>>> def add(x, y):
+...     return x + y
+>>> add = log_calls(add)
+>>> add(2, 3)
+calling add((2, 3), {})
+add returned 5
+5
+```
+
+The name `add` now refers to `wrapper`. The original function is still alive — it's captured in `wrapper`'s closure as `func` — but the name `add` in the module has been replaced. When you call `add(2, 3)`, you're calling `wrapper`, which prints, calls the real function, prints again, and returns.
+
+That rebinding — `add = log_calls(add)` — is *exactly* what `@` does. These two snippets are identical:
+
+```python
+@log_calls
+def add(x, y):
+    return x + y
+```
+
+```python
+def add(x, y):
+    return x + y
+add = log_calls(add)
+```
+
+Python compiles the `def`, evaluates the expression after `@` (here just the name `log_calls`, but it can be any expression returning a callable), calls it with the function as its argument, and assigns the result back to the function's name. The `@` form is purely a convenience so the decoration is visible at the definition site instead of hidden below it.
+
+A few things fall out of this once you see it:
+
+**The decorator runs at definition time, once.** It fires when the module is imported, not on every call. What runs on every call is whatever the decorator returned — typically `wrapper`. If you put a `print("decorating")` at the top level of `log_calls` (not inside `wrapper`), you'll see it once per decorated function, at import.
+
+**The wrapper is just a function, with all the usual privileges.** It can skip calling `func`, call it twice, modify the arguments, modify the return value, catch exceptions, time the call — anything you can do in Python, you can do around a function call.
+
+**`*args, **kwargs` in the wrapper is the standard trick** for forwarding arbitrary arguments. Writing `def wrapper(x, y)` would pin the decorator to functions of exactly two positional arguments. `def wrapper(*args, **kwargs): return func(*args, **kwargs)` works for any signature — at the cost of inspecting the signature later, which we'll deal with in a moment.
+
+**The decorator can return *anything* callable.** Usually a nested function, but it could be a class instance with `__call__`, a `functools.partial`, or even the same function untouched (useful as a registration-only decorator — `@app.route("/path")` does this in some frameworks, recording the function somewhere and handing it back unchanged). The language doesn't enforce that the return value "looks like" the input.
+
+The simplest possible decorator is the identity:
+
+```python
+def do_nothing(func):
+    return func
+```
+
+It's legal, it's occasionally useful (as a no-op in a list of conditional decorators), and it demonstrates the contract: in, out, callable.

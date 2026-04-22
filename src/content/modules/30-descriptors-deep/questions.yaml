@@ -1,0 +1,802 @@
+- id: q01
+  type: mcq
+  question: "A descriptor defines only `__get__`. Which statement is true?"
+  choices:
+    - "It is a data descriptor; it outranks the instance `__dict__` on reads."
+    - "It is a non-data descriptor; the instance `__dict__` outranks it on reads, which is how `functools.cached_property` caches its result."
+    - "It is not a valid descriptor — the protocol requires at least `__set__`."
+    - "It behaves like a plain class attribute; `__get__` is ignored in that case."
+  answer: 1
+  explanation: "Non-data descriptors define only `__get__`. The attribute-lookup order places them *below* the instance `__dict__`, so a value written to `instance.__dict__[name]` shadows subsequent reads. `cached_property` exploits this by writing the computed value into the instance dict on first access; every later access is served from the dict without calling `__get__` again."
+  section: "1-protocol-recap"
+  sectionTitle: "Protocol recap (brief)"
+
+- id: q02
+  type: mcq
+  question: "Why does writing to `instance.__dict__[self._name] = value` inside a descriptor's `__set__` not recurse into `__set__` again?"
+  choices:
+    - "Because `__set__` is marked as re-entrant-safe by Python at class-creation time."
+    - "Because raw dict writes (`instance.__dict__[key] = value`) go through dict's `__setitem__`, not through attribute access — so the descriptor protocol is not consulted."
+    - "Because the interpreter detects the recursion and skips the descriptor."
+    - "Because the descriptor is temporarily removed from the class during `__set__`."
+  answer: 1
+  explanation: "Attribute assignment (`obj.attr = x`) runs through the descriptor protocol; dict item assignment (`obj.__dict__[key] = x`) does not. They are different operations. That is why `instance.__dict__[self._name] = value` is the canonical storage pattern inside `__set__`: it writes without re-triggering the descriptor."
+  section: "1-protocol-recap"
+  sectionTitle: "Protocol recap (brief)"
+
+- id: q03
+  type: mcq
+  question: "Which storage strategy is incompatible with `__slots__` on the owning class?"
+  choices:
+    - "Storing values in `instance.__dict__` keyed by the attribute name."
+    - "Storing values in a `WeakKeyDictionary` on the descriptor keyed by the instance."
+    - "Storing values by name-mangling, with the mangled name declared as a slot."
+    - "Storing values as entries in a module-level dict keyed by `id(instance)`."
+  answer: 0
+  explanation: "`__slots__` removes `instance.__dict__`, so the dict-keyed-by-name strategy fails outright. `WeakKeyDictionary` on the descriptor works (it doesn't need the instance to have a `__dict__`, only to be hashable). Mangled-name storage works if the mangled name is declared in `__slots__`. The module-level-dict option works too, though it's a memory-leak hazard without weak references."
+  section: "2-storage-strategies"
+  sectionTitle: "Storage strategies"
+
+- id: q04
+  type: mcq
+  question: "Why does `functools.cached_property` NOT work out of the box on a class that defines `__slots__` (with no `__dict__` slot)?"
+  choices:
+    - "Because `cached_property` explicitly checks for `__slots__` and raises at class creation."
+    - "Because `cached_property` stores its result in `instance.__dict__`, which doesn't exist when the class uses `__slots__`."
+    - "Because `cached_property` is a data descriptor and cannot coexist with slot descriptors."
+    - "Because `cached_property` uses `setattr`, which is always blocked by `__slots__`."
+  answer: 1
+  explanation: "`cached_property` is a non-data descriptor that caches by writing the computed value into `instance.__dict__` under the attribute's name. On a slotted class with no `__dict__`, that write raises `AttributeError`. Workarounds include adding `__dict__` to `__slots__` (defeating the point of slots) or writing a custom descriptor that uses `WeakKeyDictionary` storage."
+  section: "3-lazy-and-cached"
+  sectionTitle: "Lazy and cached descriptors"
+
+- id: q05
+  type: mcq
+  question: "In a validating-descriptor hierarchy, what is the main reason to factor validation into a `_validate(value)` method on a base class, with subclasses overriding only `_validate`?"
+  choices:
+    - "Python requires validators to be named `_validate`."
+    - "It lets the base class keep sole responsibility for `__get__`, `__set__`, and storage, so subclasses add a new check in one method rather than duplicating the whole descriptor."
+    - "It makes the descriptors faster by allowing Python to inline the check."
+    - "It converts data descriptors into non-data descriptors, which is required for validation."
+  answer: 1
+  explanation: "Separating validation from storage is a standard OO move: the base class does the plumbing (descriptor protocol, instance-dict write, `__set_name__`), and subclasses override one hook. Adding a `Range`, `Pattern`, `OneOf`, or composite costs a new class with a single method — no duplicated `__set__`, no duplicated storage code."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q06
+  type: mcq
+  question: "`Positional(Typed(int), Range(min=0, max=100))` composes two validators. Which storage behavior is correct?"
+  choices:
+    - "Each sub-validator gets its own entry in `instance.__dict__`, so the value is stored three times."
+    - "Only the sub-validator whose name matches the class attribute stores; the others are no-ops."
+    - "Only `Positional` stores, under its own attribute name; the sub-validators are used for their `_validate` logic only and do not write to `instance.__dict__`."
+    - "The sub-validators are stored on the descriptor object itself, not on the instance."
+  answer: 2
+  explanation: "`Positional`'s job is to run each sub-validator's `_validate` hook in turn (logical AND). Only `Positional` owns the stored value, under the attribute name on the owning class. Sub-validators exist purely as validation strategies; they don't each duplicate the value into `instance.__dict__` — that would be wasteful and would make `Positional`'s storage ambiguous."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q07
+  type: mcq
+  question: "A nested descriptor (e.g. `Typed(int)` inside `Positional(...)`) does not have `__set_name__` called on it automatically. Why?"
+  choices:
+    - "Because Python only calls `__set_name__` on objects that appear as direct attributes of a class body, not on objects held inside other descriptors."
+    - "Because `__set_name__` is opt-in; you must set a class-level flag."
+    - "Because nested descriptors inherit their name from the outer descriptor automatically."
+    - "Because `__set_name__` is deprecated in Python 3.12."
+  answer: 0
+  explanation: "Python's class-creation machinery walks the class body's `__dict__` and calls `__set_name__` on every value that defines it. Nested objects held inside an outer descriptor are invisible to that walk. A composite like `Positional` has to forward `__set_name__` manually to each child so the children have a `_name` (e.g. for error messages)."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q08
+  type: mcq
+  question: "Which is the clearest reason to write your own lazy/cached descriptor instead of using `functools.cached_property`?"
+  choices:
+    - "You want the computation to run lazily on first access and be cached thereafter."
+    - "You want the cache to be invalidatable — e.g. a `__delete__` that busts the cache, or a `__set__` that lets the user preseed the value."
+    - "You want automatic thread safety."
+    - "You need it to work for a method with no arguments."
+  answer: 1
+  explanation: "`cached_property` covers the basic compute-once-and-cache case, including threading. It intentionally lacks invalidation: there is no `__delete__` or `__set__`. If you need to bust the cache (stale data), allow preseeding (`obj.x = value`), or customize storage (e.g. `__slots__` compatibility via `WeakKeyDictionary`), you write a custom descriptor."
+  section: "3-lazy-and-cached"
+  sectionTitle: "Lazy and cached descriptors"
+
+- id: q09
+  type: mcq
+  question: "In Django, what happens to `title = models.CharField(max_length=200)` at class-creation time?"
+  choices:
+    - "Django stores the `CharField` object directly as the class attribute; `Article.title` returns the `CharField`."
+    - "Django's metaclass replaces the `CharField` on the class with a descriptor wrapper (e.g. `DeferredAttribute`) and files the original field object away in `Article._meta.fields`."
+    - "Django ignores the field declaration entirely until the first database query."
+    - "Django copies the field into every instance's `__dict__` at `__init__`."
+  answer: 1
+  explanation: "Django's model metaclass (`ModelBase`) walks the class body, collects every `Field`, and replaces each one with a descriptor wrapper specialized for that field type (`DeferredAttribute`, `ForwardManyToOneDescriptor`, etc.). The original field objects live on `Article._meta.fields` as the schema. Attribute access on instances (`article.title`) goes through the wrapper, which delegates to the field for conversion, lazy loading, and so on."
+  section: "6-ecosystem"
+  sectionTitle: "Ecosystem examples"
+
+- id: q10
+  type: mcq
+  question: "What is the trade-off of storing per-instance descriptor state in a `WeakKeyDictionary` on the descriptor itself, compared with storing in `instance.__dict__`?"
+  choices:
+    - "No trade-offs — WeakKeyDictionary is strictly better."
+    - "It works with `__slots__` classes, but pickling becomes harder (the value isn't on the instance) and the instance must be hashable."
+    - "It fails with `__slots__` classes and exposes the value under an ugly mangled name."
+    - "It is incompatible with `__set_name__`."
+  answer: 1
+  explanation: "The weak-dict approach decouples storage from `instance.__dict__`, which is exactly what you need for slotted classes. The costs: pickling can no longer capture values by just serializing the instance's `__dict__` (the value lives on the descriptor), instances must be hashable (default identity hash is fine, but a class that defines `__eq__` without `__hash__` isn't), and introspection via `vars(obj)` shows nothing."
+  section: "2-storage-strategies"
+  sectionTitle: "Storage strategies"
+
+- id: q11
+  type: predict-output
+  code: |
+    class Lazy:
+        def __init__(self, func):
+            self.func = func
+        def __set_name__(self, owner, name):
+            self.name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            print(f"computing {self.name}")
+            value = self.func(instance)
+            instance.__dict__[self.name] = value
+            return value
+
+    class Thing:
+        @Lazy
+        def total(self):
+            return 42
+
+    t = Thing()
+    print(t.total)
+    print(t.total)
+    print(t.total)
+  accepted:
+    - "computing total\n42\n42\n42"
+    - "computing total\n42\n42\n42\n"
+  explanation: "`Lazy` is a non-data descriptor (only `__get__`). On first access, `__get__` runs (printing `computing total`), calls `self.func(instance)`, writes `42` to `t.__dict__['total']`, and returns `42`. On subsequent accesses, the instance-dict entry shadows the non-data descriptor (attribute-lookup order: instance dict beats non-data descriptor on reads), so `__get__` is never called again. Only one `computing total` line."
+  section: "3-lazy-and-cached"
+  sectionTitle: "Lazy and cached descriptors"
+
+- id: q12
+  type: predict-output
+  code: |
+    class Validated:
+        def __set_name__(self, owner, name):
+            self._name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+        def __set__(self, instance, value):
+            if not isinstance(value, int):
+                raise TypeError(f"{self._name} must be int")
+            instance.__dict__[self._name] = value
+
+    class Thing:
+        x = Validated()
+
+    a = Thing()
+    b = Thing()
+    a.x = 1
+    b.x = 2
+    print(a.x, b.x)
+    a.__dict__["x"] = 99
+    print(a.x)
+  accepted:
+    - "1 2\n99"
+    - "1 2\n99\n"
+  explanation: "`a.x = 1` and `b.x = 2` route through the data descriptor's `__set__`, which stores into each instance's own `__dict__`. Per-instance isolation works because storage is on the instance, not shared on the descriptor. Direct dict write `a.__dict__['x'] = 99` skips the descriptor, putting 99 in the dict. Reading `a.x` goes through `__get__` (data descriptor beats instance dict, but `__get__` reads from the dict directly), so it sees the 99."
+  section: "2-storage-strategies"
+  sectionTitle: "Storage strategies"
+
+- id: q13
+  type: predict-output
+  code: |
+    class Shared:
+        def __init__(self):
+            self.value = None
+        def __get__(self, instance, owner):
+            return self.value
+        def __set__(self, instance, value):
+            self.value = value
+
+    class Thing:
+        x = Shared()
+
+    a = Thing()
+    b = Thing()
+    a.x = "from a"
+    print(b.x)
+    b.x = "from b"
+    print(a.x)
+  accepted:
+    - "from a\nfrom b"
+    - "from a\nfrom b\n"
+  explanation: "Classic shared-state bug. `Thing.x` is a single descriptor instance, shared by every `Thing`. The descriptor stores on itself (`self.value`), so `a.x = 'from a'` overwrites the single slot, `b.x` reads that same slot, and `b.x = 'from b'` overwrites again. Per-instance storage requires writing to `instance.__dict__` (or a `WeakKeyDictionary` keyed by instance)."
+  section: "2-storage-strategies"
+  sectionTitle: "Storage strategies"
+
+- id: q14
+  type: predict-output
+  code: |
+    class Validator:
+        def __set_name__(self, owner, name):
+            self._name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+        def __set__(self, instance, value):
+            self._validate(value)
+            instance.__dict__[self._name] = value
+        def _validate(self, value):
+            pass
+
+    class Positive(Validator):
+        def _validate(self, value):
+            if value <= 0:
+                raise ValueError("must be positive")
+
+    class Thing:
+        n = Positive()
+
+    t = Thing()
+    t.n = 5
+    print(t.n)
+    try:
+        t.n = -1
+    except ValueError as e:
+        print("err:", e)
+    print(t.n)
+  accepted:
+    - "5\nerr: must be positive\n5"
+    - "5\nerr: must be positive\n5\n"
+  explanation: "`t.n = 5` calls `Positive._validate(5)` (passes), then stores 5 in `t.__dict__['n']`. Reading `t.n` goes through `__get__` and returns 5. `t.n = -1` calls `_validate(-1)` which raises — because the raise happens *before* the dict write, the stored value is untouched. Reading `t.n` after the exception returns the still-stored 5."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q15
+  type: predict-output
+  code: |
+    class Validator:
+        def __set_name__(self, owner, name):
+            self._name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+        def __set__(self, instance, value):
+            self._validate(value)
+            instance.__dict__[self._name] = value
+        def _validate(self, value):
+            pass
+
+    class Typed(Validator):
+        def __init__(self, t):
+            self.t = t
+        def _validate(self, value):
+            if not isinstance(value, self.t):
+                raise TypeError(f"{self._name}: not {self.t.__name__}")
+
+    class Positional(Validator):
+        def __init__(self, *subs):
+            self.subs = subs
+        def __set_name__(self, owner, name):
+            super().__set_name__(owner, name)
+            for s in self.subs:
+                s.__set_name__(owner, name)
+        def _validate(self, value):
+            for s in self.subs:
+                s._validate(value)
+
+    class Thing:
+        x = Positional(Typed(int))
+
+    t = Thing()
+    t.x = 3
+    print(t.x)
+    try:
+        t.x = "nope"
+    except TypeError as e:
+        print("err:", e)
+  accepted:
+    - "3\nerr: x: not int"
+    - "3\nerr: x: not int\n"
+  explanation: "`Positional` forwards `__set_name__` to each sub-validator, so the inner `Typed(int)` has `_name = 'x'` when its `_validate` runs. Assigning 3: `Positional._validate` loops, calling `Typed._validate(3)` which passes (isinstance check), then the base-class `__set__` stores 3 in `t.__dict__['x']`. Assigning 'nope': `Typed._validate` raises `TypeError` with the right name in the message."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q16
+  type: predict-output
+  code: |
+    from functools import cached_property
+
+    class Data:
+        def __init__(self):
+            self.calls = 0
+        @cached_property
+        def value(self):
+            self.calls += 1
+            return self.calls * 10
+
+    d = Data()
+    print(d.value)
+    print(d.value)
+    del d.__dict__["value"]
+    print(d.value)
+    print(d.calls)
+  accepted:
+    - "10\n10\n20\n2"
+    - "10\n10\n20\n2\n"
+  explanation: "First `d.value`: cached_property runs the function (`calls` becomes 1), stores 10 in `d.__dict__['value']`, returns 10. Second: instance dict shadows the descriptor, returns 10 directly; function not called. `del d.__dict__['value']` removes the cached entry. Third `d.value`: instance dict has no key, descriptor runs again (`calls` becomes 2), stores 20, returns 20. Final `d.calls` is 2 — the cache was busted by the manual dict delete."
+  section: "3-lazy-and-cached"
+  sectionTitle: "Lazy and cached descriptors"
+
+- id: q17
+  type: predict-output
+  code: |
+    class Base:
+        def __init_subclass__(cls, **kwargs):
+            super().__init_subclass__(**kwargs)
+            cls._fields = [
+                name for name, value in vars(cls).items()
+                if not name.startswith("_") and not callable(value)
+            ]
+
+    class User(Base):
+        name = "anonymous"
+        age = 0
+        def greet(self):
+            return "hi"
+
+    print(sorted(User._fields))
+  accepted:
+    - "['age', 'name']"
+    - "['age', 'name']\n"
+  explanation: "`__init_subclass__` fires automatically when `User` is being created (not when it's instantiated). It walks `vars(cls)` — the class body's own attributes — and keeps non-underscore, non-callable entries. `name` and `age` pass both filters; `greet` is filtered out because it's callable; `_fields` itself hasn't been set yet at the moment the list comprehension runs. This is the same pattern Django, SQLAlchemy, and the capstone use to collect field declarations."
+  section: "6-ecosystem"
+  sectionTitle: "Ecosystem examples"
+
+- id: q18
+  type: predict-output
+  code: |
+    class Field:
+        def __set_name__(self, owner, name):
+            self.name = name
+            self.storage = f"_{owner.__name__}__{name}"
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self.storage]
+        def __set__(self, instance, value):
+            instance.__dict__[self.storage] = value
+
+    class User:
+        name = Field()
+
+    u = User()
+    u.name = "Ada"
+    print(u.name)
+    print(list(u.__dict__.keys()))
+  accepted:
+    - "Ada\n['_User__name']"
+    - "Ada\n['_User__name']\n"
+  explanation: "`__set_name__` builds the mangled storage key `_User__name` at class-creation time. Setting `u.name = 'Ada'` writes to `u.__dict__['_User__name']`. Reading `u.name` goes through `__get__`, which reads the mangled key. `u.__dict__.keys()` shows the mangled name — this is the storage strategy from section 2, strategy 3, that lets the descriptor coexist with other attributes on the instance without colliding on the public name."
+  section: "2-storage-strategies"
+  sectionTitle: "Storage strategies"
+
+- id: q19
+  type: fix-bug
+  prompt: "`Bounded` is meant to enforce a `min`/`max` range on a per-instance attribute, but every instance is sharing a single value. Fix it."
+  starter: |
+    class Bounded:
+        def __init__(self, min=None, max=None):
+            self.min = min
+            self.max = max
+            self.value = None
+
+        def __set_name__(self, owner, name):
+            self._name = name
+
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return self.value
+
+        def __set__(self, instance, value):
+            if self.min is not None and value < self.min:
+                raise ValueError(f"{self._name}: below min")
+            if self.max is not None and value > self.max:
+                raise ValueError(f"{self._name}: above max")
+            self.value = value
+  tests: |
+    def test_valid_set_and_get():
+        class Thing:
+            x = Bounded(min=0, max=10)
+        t = Thing()
+        t.x = 5
+        assert t.x == 5
+    def test_below_min_raises():
+        class Thing:
+            x = Bounded(min=0, max=10)
+        t = Thing()
+        import pytest
+        with pytest.raises(ValueError):
+            t.x = -1
+    def test_above_max_raises():
+        class Thing:
+            x = Bounded(min=0, max=10)
+        t = Thing()
+        import pytest
+        with pytest.raises(ValueError):
+            t.x = 11
+    def test_per_instance_isolation():
+        class Thing:
+            x = Bounded(min=0, max=100)
+        a = Thing()
+        b = Thing()
+        a.x = 1
+        b.x = 2
+        assert a.x == 1
+        assert b.x == 2
+  explanation: "The bug is the classic shared-state trap: the descriptor stores `value` on itself, so `Thing.x` is a single descriptor with one `self.value` slot shared by every `Thing` instance. Remove `self.value = None` from `__init__`, and in `__set__` write `instance.__dict__[self._name] = value`, and in `__get__` read `instance.__dict__[self._name]` (wrapping `KeyError` as `AttributeError` if you want clean semantics for reads-before-set). Once storage moves to the instance, `a.x` and `b.x` are independent."
+  section: "2-storage-strategies"
+  sectionTitle: "Storage strategies"
+
+- id: q20
+  type: fix-bug
+  prompt: "`lazy_property` is meant to compute on first access and cache thereafter, but it recomputes on every access. Fix it."
+  starter: |
+    class lazy_property:
+        def __init__(self, func):
+            self.func = func
+
+        def __set_name__(self, owner, name):
+            self.name = name
+
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return self.func(instance)
+
+        def __set__(self, instance, value):
+            # catch direct assignments and refuse them
+            raise AttributeError("can't set lazy property")
+  tests: |
+    def test_computes_on_first_access():
+        class Thing:
+            calls = 0
+            @lazy_property
+            def total(self):
+                Thing.calls += 1
+                return 42
+        t = Thing()
+        assert t.total == 42
+        assert Thing.calls == 1
+    def test_caches_after_first_access():
+        class Thing:
+            calls = 0
+            @lazy_property
+            def total(self):
+                Thing.calls += 1
+                return 42
+        t = Thing()
+        _ = t.total
+        _ = t.total
+        _ = t.total
+        assert Thing.calls == 1
+    def test_per_instance_cache():
+        class Thing:
+            @lazy_property
+            def total(self):
+                return id(self)
+        a = Thing()
+        b = Thing()
+        assert a.total == id(a)
+        assert b.total == id(b)
+  explanation: "Two bugs. First, `__get__` computes every time because it never caches. The fix is to compute, store the result in `instance.__dict__[self.name]`, and return it — that way the value ends up in the instance dict, where it will shadow the descriptor on every subsequent access. Second, the `__set__` method turns this into a *data descriptor*, which means the instance dict never wins on reads (data descriptor beats instance dict in step 1 of the lookup order), so caching via the dict is defeated. Delete `__set__` entirely so the class is a non-data descriptor — that's the whole trick. The corrected `__get__` body: `value = self.func(instance); instance.__dict__[self.name] = value; return value`."
+  section: "3-lazy-and-cached"
+  sectionTitle: "Lazy and cached descriptors"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Positional` composes validators but the inner validators raise `AttributeError: 'Typed' object has no attribute '_name'` when assignment fails. Fix it."
+  starter: |
+    class Validator:
+        def __set_name__(self, owner, name):
+            self._name = name
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+        def __set__(self, instance, value):
+            self._validate(value)
+            instance.__dict__[self._name] = value
+        def _validate(self, value):
+            pass
+
+    class Typed(Validator):
+        def __init__(self, t):
+            self.t = t
+        def _validate(self, value):
+            if not isinstance(value, self.t):
+                raise TypeError(f"{self._name}: not {self.t.__name__}")
+
+    class Positional(Validator):
+        def __init__(self, *subs):
+            self.subs = subs
+        def _validate(self, value):
+            for s in self.subs:
+                s._validate(value)
+  tests: |
+    def test_positional_accepts_valid():
+        class Thing:
+            x = Positional(Typed(int))
+        t = Thing()
+        t.x = 5
+        assert t.x == 5
+    def test_positional_error_has_name():
+        class Thing:
+            x = Positional(Typed(int))
+        t = Thing()
+        try:
+            t.x = "no"
+        except TypeError as e:
+            assert "x" in str(e)
+            return
+        assert False, "expected TypeError"
+    def test_inner_typed_has_name_attr():
+        class Thing:
+            x = Positional(Typed(int))
+        # the inner Typed should have _name set to 'x'
+        assert Thing.x.subs[0]._name == "x"
+  explanation: "Python only calls `__set_name__` on objects that are *direct* class-body attributes. The inner `Typed(int)` is held inside `Positional`, invisible to Python's class-creation walk, so it never gets `__set_name__` called on it. The fix is for `Positional` to forward `__set_name__` to each sub-descriptor: `def __set_name__(self, owner, name):\n    super().__set_name__(owner, name)\n    for s in self.subs:\n        s.__set_name__(owner, name)`. Now every nested `Typed` has a `_name` attribute and error messages read correctly."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q22
+  type: fix-bug
+  prompt: "`Cached` is supposed to be an invalidatable cache: compute on first access, return the cached value on subsequent accesses, and recompute after `del obj.attr`. Currently `del obj.attr` raises `AttributeError`. Fix it."
+  starter: |
+    class Cached:
+        def __init__(self, func):
+            self.func = func
+
+        def __set_name__(self, owner, name):
+            self.name = name
+
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            if self.name in instance.__dict__:
+                return instance.__dict__[self.name]
+            value = self.func(instance)
+            instance.__dict__[self.name] = value
+            return value
+  tests: |
+    def test_computes_and_caches():
+        class Thing:
+            calls = 0
+            @Cached
+            def total(self):
+                Thing.calls += 1
+                return 42
+        t = Thing()
+        assert t.total == 42
+        _ = t.total
+        assert Thing.calls == 1
+    def test_delete_invalidates():
+        class Thing:
+            calls = 0
+            @Cached
+            def total(self):
+                Thing.calls += 1
+                return 42
+        t = Thing()
+        _ = t.total
+        del t.total
+        _ = t.total
+        assert Thing.calls == 2
+    def test_delete_before_first_access_raises():
+        class Thing:
+            @Cached
+            def total(self):
+                return 42
+        t = Thing()
+        import pytest
+        with pytest.raises(AttributeError):
+            del t.total
+  explanation: "The descriptor is currently non-data (only `__get__`), so `del obj.attr` doesn't go through any descriptor hook at all — it tries to delete from `instance.__dict__`, and before first access there's nothing to delete. Even after caching, subtle bugs arise because non-data descriptors don't intercept deletion cleanly. Add `__delete__`: `def __delete__(self, instance):\n    try:\n        del instance.__dict__[self.name]\n    except KeyError:\n        raise AttributeError(self.name) from None`. Adding `__delete__` makes the descriptor a *data* descriptor, which changes the lookup order — but because `__get__` still reads from `instance.__dict__` first, the cached-read behavior is unchanged. The `KeyError`-to-`AttributeError` translation gives the expected error shape when `del` is called before any cached value exists."
+  section: "3-lazy-and-cached"
+  sectionTitle: "Lazy and cached descriptors"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor the `Validator` hierarchy below so that (1) `Range` and `Pattern` share the storage/descriptor plumbing from a common base class and only override validation, and (2) `Positional` correctly forwards `__set_name__` to its sub-validators. Every test must continue to pass."
+  starter: |
+    class Range:
+        def __init__(self, min=None, max=None):
+            self.min = min
+            self.max = max
+
+        def __set_name__(self, owner, name):
+            self._name = name
+
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+
+        def __set__(self, instance, value):
+            if self.min is not None and value < self.min:
+                raise ValueError(f"{self._name}: below min")
+            if self.max is not None and value > self.max:
+                raise ValueError(f"{self._name}: above max")
+            instance.__dict__[self._name] = value
+
+
+    class Pattern:
+        def __init__(self, regex):
+            import re
+            self._regex = re.compile(regex)
+
+        def __set_name__(self, owner, name):
+            self._name = name
+
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+
+        def __set__(self, instance, value):
+            if not isinstance(value, str):
+                raise TypeError(f"{self._name}: not str")
+            if not self._regex.fullmatch(value):
+                raise ValueError(f"{self._name}: does not match")
+            instance.__dict__[self._name] = value
+
+
+    class Positional:
+        def __init__(self, *subs):
+            self.subs = subs
+
+        def __set_name__(self, owner, name):
+            self._name = name
+            # BUG: does not forward __set_name__ to subs
+
+        def __get__(self, instance, owner):
+            if instance is None:
+                return self
+            return instance.__dict__[self._name]
+
+        def __set__(self, instance, value):
+            for s in self.subs:
+                s.__set__(instance, value)   # BUG: writes each sub into instance dict
+  tests: |
+    def test_range_rejects_below_min():
+        class Thing:
+            x = Range(min=0, max=10)
+        t = Thing()
+        import pytest
+        with pytest.raises(ValueError):
+            t.x = -1
+    def test_range_accepts_in_range():
+        class Thing:
+            x = Range(min=0, max=10)
+        t = Thing()
+        t.x = 5
+        assert t.x == 5
+    def test_pattern_rejects_non_str():
+        class Thing:
+            x = Pattern(r"[A-Z]+")
+        t = Thing()
+        import pytest
+        with pytest.raises(TypeError):
+            t.x = 123
+    def test_pattern_rejects_non_match():
+        class Thing:
+            x = Pattern(r"[A-Z]+")
+        t = Thing()
+        import pytest
+        with pytest.raises(ValueError):
+            t.x = "abc"
+    def test_positional_composes():
+        class Thing:
+            x = Positional(Range(min=0, max=10))
+        t = Thing()
+        t.x = 5
+        assert t.x == 5
+        import pytest
+        with pytest.raises(ValueError):
+            t.x = 11
+    def test_positional_error_carries_subs_name():
+        # the inner Range's error message should include the attribute name
+        class Thing:
+            x = Positional(Range(min=0, max=10))
+        t = Thing()
+        try:
+            t.x = 11
+        except ValueError as e:
+            assert "x" in str(e)
+  explanation: "The right refactor introduces a `Validator` base class with `__set_name__`, `__get__`, and `__set__` (the storage layer) and a `_validate` hook. `Range._validate` and `Pattern._validate` then become one method each, and the descriptor machinery is shared. `Positional` overrides `__set_name__` to call `super().__set_name__(owner, name)` *and* forward to each sub-validator (`for s in self.subs: s.__set_name__(owner, name)`), and its `_validate` just loops over `s._validate(value)` for each sub — no per-sub `__set__` call, which is the current bug that would write into `instance.__dict__` once per sub-validator. With the base class in place, storage happens once, under `Positional`'s own `_name`."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q24
+  type: refactor
+  prompt: "`Model` below collects fields in `__init_subclass__` by walking annotations, but the fields are stored as plain class attributes with no validation. Refactor to use a `Field` descriptor base class: `IntField`, `StrField` subclasses must validate on assignment (including the assignments that happen inside `__init__`). `__init_subclass__` should collect the fields into `cls._fields`. Existing `save_to_dict` and `__repr__` must continue to pass their tests."
+  starter: |
+    class Field:
+        def __init__(self, default=None):
+            self.default = default
+
+    class IntField(Field):
+        pass
+
+    class StrField(Field):
+        pass
+
+    class Model:
+        def __init_subclass__(cls, **kwargs):
+            super().__init_subclass__(**kwargs)
+            cls._fields = [
+                name for name, value in vars(cls).items()
+                if isinstance(value, Field)
+            ]
+
+        def __init__(self, **kwargs):
+            for name in self._fields:
+                setattr(self, name, kwargs.get(name, getattr(type(self), name).default))
+
+        def save_to_dict(self):
+            return {name: getattr(self, name) for name in self._fields}
+
+        def __repr__(self):
+            args = ", ".join(f"{n}={getattr(self, n)!r}" for n in self._fields)
+            return f"{type(self).__name__}({args})"
+  tests: |
+    def test_construct_and_save():
+        class User(Model):
+            name = StrField()
+            age = IntField()
+        u = User(name="Ada", age=36)
+        assert u.save_to_dict() == {"name": "Ada", "age": 36}
+    def test_int_field_rejects_str():
+        class User(Model):
+            age = IntField()
+        import pytest
+        with pytest.raises(TypeError):
+            User(age="thirty")
+    def test_str_field_rejects_int():
+        class User(Model):
+            name = StrField()
+        import pytest
+        with pytest.raises(TypeError):
+            User(name=123)
+    def test_per_instance_isolation():
+        class User(Model):
+            name = StrField()
+        a = User(name="Ada")
+        b = User(name="Bob")
+        assert a.name == "Ada"
+        assert b.name == "Bob"
+    def test_repr_roundtrip():
+        class User(Model):
+            name = StrField()
+            age = IntField()
+        u = User(name="Ada", age=36)
+        assert repr(u) == "User(name='Ada', age=36)"
+  explanation: "The refactor adds descriptor machinery to `Field`. Give `Field` a `__set_name__(self, owner, name)` that stashes the attribute name; a `__get__` that reads from `instance.__dict__[self._name]` (returning the default if unset, or raising `AttributeError`); and a `__set__` that calls `self._validate(value)` and then writes to `instance.__dict__[self._name]`. `IntField._validate` raises `TypeError` unless `isinstance(value, int)` (and typically excludes `bool` to avoid the `True == 1` surprise); `StrField._validate` raises `TypeError` unless `isinstance(value, str)`. `Model.__init__` can stay essentially the same — `setattr(self, name, ...)` now routes through the descriptor's `__set__`, which validates. `__init_subclass__` is unchanged. With that in place, every assignment — in `__init__`, in post-construction mutation, anywhere — runs through validation, which is the whole point of descriptors."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"
+
+- id: q25
+  type: short-answer
+  question: "Why is `__set_name__` (Python 3.6+) important for writing ergonomic descriptors? What problem did it solve, and what is one thing a composite descriptor like `Positional` has to do manually because of how `__set_name__` works?"
+  reference: "Before `__set_name__`, a descriptor had no way to learn the attribute name under which it was bound, which meant the user had to pass the name in by hand — e.g. `age = Typed(int, 'age')`. That duplication was noisy, error-prone (rename the attribute, forget to update the string, mystery bug), and made the descriptors harder to use. `__set_name__(self, owner, name)` is called once at class-creation time for every descriptor that is a *direct* attribute of the class body: Python walks the class `__dict__`, finds descriptors, and calls the hook. The descriptor saves `name` (typically as `self._name`) and uses it as the storage key, the error-message label, or whatever else needs the field name. The thing a composite like `Positional` has to do manually is forward `__set_name__` to its sub-validators. Python only hits the direct class attributes — it doesn't recurse into objects held inside other descriptors. So when you write `x = Positional(Typed(int), Range(min=0))`, Python calls `Positional.__set_name__(owner, 'x')` but does not call `__set_name__` on the inner `Typed(int)` or `Range(min=0)`. `Positional` has to forward the call itself, typically in its own `__set_name__`: loop over `self.subs` and call `sub.__set_name__(owner, name)` on each. Forget that and the children have no `_name` attribute, and error messages come out blank or with `AttributeError`."
+  explanation: "Key points: (1) `__set_name__` removed the need to pass the attribute name redundantly to the descriptor constructor, which made descriptors ergonomic enough for mainstream use. (2) It fires once, at class-creation time, on every descriptor that is a direct class-body attribute. (3) Python does NOT recurse into nested descriptors — so composite descriptors (`Positional`, any wrapper) must forward `__set_name__` to their children. A partial answer that only says 'it tells the descriptor its name' without mentioning the forwarding requirement is missing the second half."
+  section: "4-validating-descriptors"
+  sectionTitle: "Validating descriptors"

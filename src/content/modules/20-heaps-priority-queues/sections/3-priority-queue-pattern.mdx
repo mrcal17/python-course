@@ -1,0 +1,79 @@
+---
+kind: section
+title: "Priority queue pattern"
+order: 3
+moduleSlug: "20-heaps-priority-queues"
+---
+
+A *priority queue* is a pile of items where each item carries a priority, and "pop" always returns the highest-priority (usually numerically smallest) item. Dijkstra's algorithm, A* search, task schedulers, event simulators, and "expand the most promising frontier" algorithms are all priority-queue problems. You implement one on top of `heapq` by pushing tuples:
+
+```python
+import heapq
+
+pq: list[tuple[int, str]] = []
+heapq.heappush(pq, (3, "write tests"))
+heapq.heappush(pq, (1, "fix critical bug"))
+heapq.heappush(pq, (2, "review PR"))
+
+heapq.heappop(pq)   # (1, "fix critical bug")
+heapq.heappop(pq)   # (2, "review PR")
+heapq.heappop(pq)   # (3, "write tests")
+```
+
+Tuples compare lexicographically: `(1, "a") < (1, "b") < (2, "a")`. So the *first* tuple element acts as the priority, and if two priorities tie, Python falls through to compare the second element. Most of the time that's what you want — but it's also where the nastiest bug in practice comes from.
+
+**The tie-breaking problem.** Suppose your payload is a custom object:
+
+```python
+class Task:
+    def __init__(self, name):
+        self.name = name
+
+heapq.heappush(pq, (1, Task("A")))
+heapq.heappush(pq, (1, Task("B")))   # TypeError!
+```
+
+You get `TypeError: '<' not supported between instances of 'Task' and 'Task'`. Why? Because the priorities tied, so `heapq` fell through to compare the two `Task` instances, and `Task` has no `__lt__`. The heap worked for the first insertion (one element, no comparison needed), but the second insertion had to find where `(1, Task("B"))` fit relative to `(1, Task("A"))`, which means comparing the payloads.
+
+**The fix: a monotonic counter as a tie-breaker.** Put a strictly increasing integer between the priority and the payload:
+
+```python
+import heapq
+import itertools
+
+counter = itertools.count()
+pq: list = []
+
+def push(priority, task):
+    heapq.heappush(pq, (priority, next(counter), task))
+
+push(1, Task("A"))     # (1, 0, Task("A"))
+push(1, Task("B"))     # (1, 1, Task("B"))
+push(1, Task("C"))     # (1, 2, Task("C"))
+
+_, _, first = heapq.heappop(pq)   # Task("A")  — inserted first
+_, _, second = heapq.heappop(pq)  # Task("B")
+```
+
+Because the counter is strictly increasing, no two tuples ever have the same `(priority, counter)` pair — so `heapq` never needs to look at the payload. Bonus: ties now break **by insertion order** (FIFO within a priority level), which is usually the intuitively correct semantics.
+
+> **Why `itertools.count()`?** It's a lazy infinite counter backed by a C integer — cheaper than maintaining your own counter variable, and it never overflows for any realistic run. Call `next(counter)` to get `0, 1, 2, 3, ...` in sequence.
+
+**Decrease-key is hard.** A full textbook priority queue supports `decrease_key(item, new_priority)` — update an item's priority without removing it. `heapq` does not support this, because finding the item in a heap is O(n), and even if you found it, maintaining the invariant after an arbitrary update would require a sift-up or sift-down that the item's index doesn't directly tell you. Two common workarounds:
+
+1. **Lazy invalidation.** When you "update" an item, actually just push a new entry with the new priority, and mark the old one as cancelled in a side dict. When you pop, check the side dict; if the popped entry is stale, discard it and pop again. This is what Dijkstra implementations in production almost always do.
+2. **Use a different structure.** `sortedcontainers.SortedList` (third-party) or a pairing heap / Fibonacci heap (if you implement one) supports O(log n) or O(1) amortized decrease-key. For most real workloads, lazy invalidation on `heapq` wins on constant factors.
+
+We'll use lazy invalidation in the capstone to support cancellation without a linear scan.
+
+<details>
+<summary>Click to expand: why not just make the payload class comparable?</summary>
+
+You could give `Task` a `__lt__` that compares by name, or by creation time, or however you like — and then `(priority, task)` tuples would compare cleanly without needing a counter. This works, but it has two costs:
+
+1. You're defining an ordering on `Task` that isn't a natural property of tasks — it's a heap-queue implementation detail leaking into the domain model. A future reader of `Task.__lt__` will wonder what it's *for*.
+2. Comparing task payloads may be expensive (say, they contain large strings or dicts). The counter-as-tiebreaker trick makes every comparison O(1) — two integer compares — and never touches the payload.
+
+So: prefer the counter for general-purpose priority queues, and prefer `__lt__` on the payload only when there's a genuine natural ordering (e.g., events that compare by their own timestamps).
+
+</details>

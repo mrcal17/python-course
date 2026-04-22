@@ -1,0 +1,95 @@
+---
+kind: section
+title: "Variance: covariance, contravariance, invariance"
+order: 4
+moduleSlug: "23-generics-variance"
+---
+
+Here's the question that trips everyone up. If `Dog` is a subclass of `Animal`, is `list[Dog]` a subclass of `list[Animal]`?
+
+Your first instinct is yes. Every dog is an animal, so a list of dogs is a list of animals. But that reasoning is wrong, and the reason it's wrong is the single most important thing to understand about variance. Consider:
+
+```python
+def add_cat(animals: list[Animal]) -> None:
+    animals.append(Cat())
+
+dogs: list[Dog] = [Dog(), Dog()]
+add_cat(dogs)       # if this were allowed...
+dogs[-1].bark()     # ...you'd be calling .bark() on a Cat
+```
+
+If `list[Dog]` were treated as a `list[Animal]`, then `add_cat(dogs)` would type-check, and you'd end up with a cat in your dogs list. The type system lied. So type checkers refuse: `list[Dog]` is **not** a `list[Animal]`. Lists are **invariant** in their element type — not a subtype *or* a supertype of each other even when the elements are.
+
+The diagnosis is: mutation. You can *write* to a list, so the element type has to be exact.
+
+Now the flip side. Consider `Iterable[Dog]` and `Iterable[Animal]`:
+
+```python
+def count_animals(animals: Iterable[Animal]) -> int:
+    return sum(1 for _ in animals)
+
+dogs: list[Dog] = [Dog(), Dog()]
+count_animals(dogs)       # works — a list of dogs is iterable as animals
+```
+
+This is fine, and the type checker accepts it. Why? Because `Iterable` is **read-only**. You can pull dogs out; you can't put cats in. Pulling a `Dog` out where an `Animal` was expected is always safe — every dog *is* an animal. So `Iterable[Dog]` is a subtype of `Iterable[Animal]`: iterables are **covariant** in their element type.
+
+And there's a third case. What about `Callable[[Dog], None]` vs `Callable[[Animal], None]`?
+
+```python
+def pet_any_animal(animal: Animal) -> None: ...
+def pet_dog(dog: Dog) -> None: ...
+
+# Need a Callable[[Dog], None]. Which can I use?
+handler: Callable[[Dog], None] = pet_any_animal   # OK
+handler: Callable[[Dog], None] = pet_dog          # OK (trivially)
+```
+
+A function that accepts *any* `Animal` is *fine* as a function that accepts `Dog` — it'll handle the dog specifically. The more-permissive function substitutes for the less-permissive one. This is **contravariance**: function argument positions flip the direction.
+
+## The three variances, summarized
+
+- **Invariant:** `C[Dog]` and `C[Animal]` have no subtyping relationship. Required when the type parameter can be both read *and* written (lists, mutable dicts, mutable sets). Default for a plain `T`.
+- **Covariant:** `C[Dog]` is a subtype of `C[Animal]`. Required when the type parameter is *read-only* (iterables, immutable sequences, function *return* types).
+- **Contravariant:** `C[Animal]` is a subtype of `C[Dog]`. Required when the type parameter is *write-only* or in a consumer position (function *argument* types).
+
+Rule of thumb: *producers are covariant, consumers are contravariant, both is invariant.* (Often called the PECS rule: "Producer Extends, Consumer Super" from Java; Python doesn't have those keywords but the logic is the same.)
+
+## Declaring variance
+
+For most TypeVars you declare on your own classes, invariance is the right default, and it's what you get if you say nothing:
+
+```python
+class Box[T]:                    # T is invariant
+    def __init__(self, x: T) -> None: self.x = x
+    def get(self) -> T: return self.x
+    def set(self, x: T) -> None: self.x = x
+```
+
+If you're building something genuinely read-only, you can opt into covariance. With the old `TypeVar` syntax:
+
+```python
+from typing import TypeVar, Generic
+
+T_co = TypeVar("T_co", covariant=True)
+
+class ReadOnlyBox(Generic[T_co]):
+    def __init__(self, x: T_co) -> None: self._x = x
+    def get(self) -> T_co: return self._x
+    # no set() — if we added one, the checker would reject it
+```
+
+The checker enforces consistency: if you declare `T_co` covariant and then try to use it in an input position (like `set(self, x: T_co)`), you get an error.
+
+PEP 695 (3.12+) is still finalizing the syntax for declaring variance inline — as of writing, the recommended approach for variant type parameters is still the `TypeVar(..., covariant=True)` form. Plain inline `[T]` gives you an invariant parameter, which is what you want most of the time anyway.
+
+> **Note:** In practice you almost never declare contravariance or covariance yourself. You *consume* it when using `Iterable`, `Sequence`, `Callable`, etc. — those are already declared correctly in the stdlib. If you're writing a container class of your own, start invariant. Only reach for variance when you're building an abstraction where read-only vs write-only is a real guarantee of the API.
+
+<details>
+<summary>Click to expand: why `tuple` is covariant but `list` isn't</summary>
+
+`tuple` is immutable. Once you've built a `tuple[Dog, Dog]`, you can't swap in a cat — there's no `.append`, no `__setitem__`. So covariance is safe: treating `tuple[Dog, ...]` as `tuple[Animal, ...]` can't cause the cat-in-the-dogs problem.
+
+`list` is mutable, hence invariant, for exactly the reason shown at the top of this section. This is the pattern across the language: immutable collections tend to be covariant, mutable ones invariant. `frozenset[T]` vs `set[T]` is another instance of the same split.
+
+</details>

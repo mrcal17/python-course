@@ -1,0 +1,95 @@
+---
+kind: section
+title: "requires_grad"
+order: 5
+moduleSlug: "41-tensors-dtypes"
+---
+
+Autograd is what makes a tensor more than an ndarray. Set `requires_grad=True` on a tensor, and every operation that uses it gets recorded in a *computation graph*. When you later call `.backward()` on a scalar output, PyTorch walks the graph and fills in `.grad` on every leaf that requested gradients. This module isn't the place to cover autograd in depth — that gets its own module later — but you do need to know what the flag does, how it propagates, and how to turn it off.
+
+```python
+>>> import torch
+>>> x = torch.randn(3, requires_grad=True)
+>>> x.requires_grad
+True
+>>> y = torch.randn(3)
+>>> y.requires_grad
+False
+>>> y.requires_grad = True          # flip it on after construction
+>>> y.requires_grad
+True
+```
+
+You can set the flag at construction time (`torch.randn(3, requires_grad=True)`) or by assignment. Both work. The flag only makes sense on floating-point tensors (and complex ones) — trying to set it on an `int64` tensor raises, because there's no meaningful gradient of an integer.
+
+### Leaf vs non-leaf tensors
+
+Every tensor in the computation graph is either a **leaf** or a **non-leaf**. Leaves are tensors you created directly — model parameters, inputs, constants. Non-leaves are tensors produced by operations on other tensors. The distinction is important:
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> x.is_leaf
+True
+>>> y = x * 2
+>>> y.is_leaf
+False
+>>> y.requires_grad
+True
+```
+
+`y` is not a leaf because it was computed from `x`. It inherits `requires_grad=True` because one of its inputs had the flag set — autograd propagates the flag forward through any op that could contribute to a gradient. When you call `.backward()` on a scalar loss, the grad flows back to the **leaves** with `requires_grad=True`, and that's where `.grad` ends up. Non-leaves don't accumulate `.grad` by default; they're intermediate values, thrown away after backprop.
+
+### Breaking the graph with `.detach()`
+
+Sometimes you want a tensor with the same data but *not* attached to any computation graph. Typical cases: logging a loss value, computing a metric that you don't want to backprop through, caching a tensor for later use. That's what `.detach()` is for:
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> y = x * 2
+>>> z = y.detach()
+>>> z.requires_grad
+False
+>>> z.is_leaf
+True
+```
+
+`.detach()` returns a new tensor that shares memory with the original but is out of the graph. No gradient will flow through it. It is a leaf. Modifying `z` in place will still affect `y`'s data (they share the buffer) — but autograd has no idea about `z`, so any such mutation is invisible to backprop and is exactly the kind of thing that produces silent wrongness.
+
+### `.clone()` vs `.detach().clone()`
+
+`.clone()` makes a deep copy of the data, preserving grad-tracking:
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> a = x.clone()
+>>> a.requires_grad, a.is_leaf
+(True, False)
+```
+
+`a` has its own buffer but is still in the graph — gradients can flow back through it to `x`. That's usually what you want if you're copying to mutate safely within an autograd-tracked computation.
+
+For "copy the values, forget the graph" — a genuinely independent tensor — use `.detach().clone()`:
+
+```python
+>>> b = x.detach().clone()
+>>> b.requires_grad, b.is_leaf
+(False, True)
+```
+
+The order matters only slightly (`.clone().detach()` also works, with the same result). The important thing is that you've both escaped the graph *and* duplicated the buffer, so neither autograd nor an in-place op on the original can affect `b`. That's the "give me a safe snapshot" idiom.
+
+### Turning off autograd wholesale
+
+For inference, evaluation, or any block of code where you don't want gradients tracked at all, wrap it in `torch.no_grad()`:
+
+```python
+>>> x = torch.randn(3, requires_grad=True)
+>>> with torch.no_grad():
+...     y = x * 2
+>>> y.requires_grad
+False
+```
+
+Inside the block, the flag is forced off for every op — even if the inputs had `requires_grad=True`. The benefits are twofold: no memory is spent saving activations for backprop, and operations go a bit faster because they don't record anything. At inference time, this matters a lot — a forward pass under `no_grad` uses significantly less memory than one under normal autograd.
+
+There's also `torch.inference_mode()`, a stricter version that's even faster and comes with a few more restrictions (you can't use the resulting tensors in a grad-requiring graph later). For serving, `inference_mode` is the right default; for validation inside training, `no_grad` is safer.

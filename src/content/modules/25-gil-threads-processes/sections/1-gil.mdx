@@ -1,0 +1,47 @@
+---
+kind: section
+title: "The Global Interpreter Lock"
+order: 1
+moduleSlug: "25-gil-threads-processes"
+---
+
+The Global Interpreter Lock — the GIL — is a single mutex inside CPython (the reference Python implementation you are almost certainly running) that must be held by any thread wanting to execute Python bytecode. Only one thread can hold it at a time. The headline consequence: **no matter how many threads your program spawns, only one of them is running Python code at any instant.**
+
+That sounds catastrophic, but the phrasing matters. The GIL serializes *Python bytecode execution*. It does not serialize anything else. Three things it does **not** prevent:
+
+1. **Parallel I/O.** When a Python thread makes a blocking syscall — reading a socket, writing to disk, waiting on a database — it releases the GIL before blocking. Another thread grabs it and runs. The kernel runs both waits in parallel. This is why threads are great for I/O-bound workloads, which is most real-world networked code.
+2. **Parallel C-extension work.** Well-written C extensions (NumPy, `hashlib` on large buffers, `zlib`, image libraries) release the GIL while they crunch. A pure-C matrix multiply in one thread runs alongside Python bytecode in another thread. If your CPU-bound work is actually in a native library, threads parallelize it fine.
+3. **Multiple processes running Python.** Each `multiprocessing` process has its own interpreter and its own GIL. Two processes can execute Python bytecode truly simultaneously.
+
+Why does the GIL exist? Two reasons, both pragmatic. First, CPython manages memory with reference counting, and naive reference-counted updates are not thread-safe — two threads incrementing the same object's refcount can race and corrupt it. The GIL makes every bytecode instruction effectively atomic with respect to refcounts, without the cost of per-object locks. Second, C extensions are allowed to assume the GIL is held when they're called, which means the enormous universe of existing C extensions doesn't need per-object locking either. Removing the GIL naively would be fast to do and terrible for single-threaded performance, because every refcount bump would become an atomic operation.
+
+```python
+import threading
+import time
+
+def busy():
+    # Pure-Python CPU work: hits the GIL.
+    total = 0
+    for i in range(10_000_000):
+        total += i
+    return total
+
+start = time.perf_counter()
+t1 = threading.Thread(target=busy)
+t2 = threading.Thread(target=busy)
+t1.start(); t2.start()
+t1.join(); t2.join()
+print(f"two threads: {time.perf_counter() - start:.2f}s")
+
+start = time.perf_counter()
+busy(); busy()
+print(f"sequential:  {time.perf_counter() - start:.2f}s")
+```
+
+On CPython you will see the two numbers come out roughly equal — sometimes the threaded version is slower, because of GIL acquisition overhead. Running pure-Python CPU code on two threads gives you no speedup. That is the GIL talking.
+
+Now swap the workload for `time.sleep(2)` or a `requests.get(...)` and watch the two-thread version run in half the wall-clock time. Same two threads, same GIL, very different result — because the blocking calls release the GIL and the work overlaps.
+
+> **Note:** Python 3.13 ships an experimental **free-threaded** build (sometimes called "nogil") that actually removes the GIL. It's opt-in (you build Python with `--disable-gil` or install a specific variant), still considered experimental, and pays a single-threaded performance cost because refcount operations become atomic. Most libraries need to be recompiled and audited for thread safety before they work under it. For the rest of this module we assume the standard GIL-ed CPython, because that is what essentially all production Python deployments run today.
+
+The GIL is not a secret handicap; it's a design decision with tradeoffs. Once you know what it serializes and what it doesn't, you stop arguing about whether threads "work" in Python and start asking the real question: *is my work I/O-bound or CPU-bound, and is the CPU work pure Python or native?* That question decides everything else in this module.

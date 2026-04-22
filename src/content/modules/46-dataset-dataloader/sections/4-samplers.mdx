@@ -1,0 +1,57 @@
+---
+kind: section
+title: "Samplers"
+order: 4
+moduleSlug: "46-dataset-dataloader"
+---
+
+A `Sampler` is an iterable of indices. That's its whole job: yield integers, one per sample the DataLoader should fetch, in the order the DataLoader should fetch them. The DataLoader then calls `dataset[i]` for each index and collates into batches. Everything about "how is the training data ordered" lives in this one object.
+
+PyTorch ships with five samplers you'll reach for:
+
+**`SequentialSampler(dataset)`** — yields `0, 1, 2, ..., len(dataset)-1`. This is what you get when `shuffle=False` and no custom sampler is passed. Useful for evaluation, not for training.
+
+**`RandomSampler(dataset, replacement=False)`** — yields a random permutation of `0..len-1`. This is what `shuffle=True` installs. With `replacement=True` you can draw more indices than the dataset length (with replacement).
+
+**`SubsetRandomSampler(indices)`** — yields a random permutation of an arbitrary index list. The idiomatic way to carve a dataset into train/val splits without making physical copies:
+
+```python
+from torch.utils.data import SubsetRandomSampler
+import torch
+
+n = len(dataset)
+perm = torch.randperm(n).tolist()
+split = int(0.9 * n)
+train_sampler = SubsetRandomSampler(perm[:split])
+val_sampler   = SubsetRandomSampler(perm[split:])
+
+train_loader = DataLoader(dataset, batch_size=64, sampler=train_sampler)
+val_loader   = DataLoader(dataset, batch_size=64, sampler=val_sampler)
+```
+
+**`WeightedRandomSampler(weights, num_samples, replacement=True)`** — samples indices with probability proportional to `weights[i]`. This is the standard fix for class imbalance: compute per-sample weights as `1 / class_count[label_i]`, pass them in, and the sampler draws each class with equal expected frequency regardless of how lopsided the dataset is.
+
+```python
+from collections import Counter
+from torch.utils.data import WeightedRandomSampler
+
+labels = [sample_label(i) for i in range(len(dataset))]  # e.g., [0, 1, 0, 0, 2, ...]
+class_counts = Counter(labels)                           # {0: 900, 1: 80, 2: 20}
+weights = [1.0 / class_counts[lbl] for lbl in labels]    # rare classes weighted higher
+
+sampler = WeightedRandomSampler(weights, num_samples=len(dataset), replacement=True)
+loader = DataLoader(dataset, batch_size=64, sampler=sampler)
+```
+
+**`BatchSampler(sampler, batch_size, drop_last)`** — wraps another sampler and yields *lists of indices* instead of individual indices. You rarely construct this directly — `DataLoader` wraps your sampler in a `BatchSampler` for you — but you pass one explicitly via `batch_sampler=` when you need custom batching logic. The canonical use case is grouping variable-length sequences by length to minimize padding waste (a "bucketed" sampler), which halves training time on machine-translation workloads.
+
+The API-level rule is simple but easy to miss: **if you pass `sampler=`, you must leave `shuffle=` unset (or set to `False`)**. If you pass `batch_sampler=`, you must also leave `batch_size`, `shuffle`, `sampler`, and `drop_last` unset, because the batch sampler takes full responsibility for all of that.
+
+> **Note:** A custom sampler is just any iterable that yields integer indices in `[0, len(dataset))`. You can write `class EveryOtherSampler` as a three-line class with `__iter__` and `__len__` and hand it to DataLoader; no registration or inheritance required. The standard samplers are convenient, not privileged.
+
+<details>
+<summary>Click to expand: `WeightedRandomSampler` vs oversampling</summary>
+
+An alternative to a weighted sampler is physically oversampling — replicate rare-class samples until the dataset is balanced. Two differences: (1) `WeightedRandomSampler` draws a fresh random sample each epoch and costs `O(n)` memory for the weight vector; oversampling costs `O(balanced_n)` memory and fixes the sample set; (2) with `replacement=True`, the weighted sampler may draw the same rare sample multiple times per epoch while skipping some common samples entirely, which increases variance but avoids overfitting to a small oversampled set. Most practitioners prefer the sampler for this reason.
+
+</details>

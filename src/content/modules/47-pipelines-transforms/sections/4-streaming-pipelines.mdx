@@ -1,0 +1,72 @@
+---
+kind: section
+title: "Streaming pipelines"
+order: 4
+moduleSlug: "47-pipelines-transforms"
+---
+
+The map-style pipeline — "here's a list, transform each element, call it a dataset" — works fine when everything fits in RAM. The moment the raw corpus exceeds available memory, it stops working. A 1TB text corpus, a 400GB image archive, a multi-terabyte tokenized dataset on disk — you cannot materialize any of these. You have to *stream*: open the source, decode one sample at a time, run it through the pipeline, yield it to the training loop, and throw it away before reaching for the next one.
+
+Python's tool for this is the generator. A generator is a function that produces values lazily — it `yield`s them one at a time and keeps its local state suspended between calls. For a streaming pipeline, every stage becomes a generator that consumes another generator:
+
+```python
+def read_lines(path):
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            yield line.rstrip("\n")
+
+def strip_empty(stream):
+    for line in stream:
+        if line:
+            yield line
+
+def tokenize(stream, tokenizer):
+    for line in stream:
+        yield tokenizer.encode(line)
+
+# compose by chaining
+samples = tokenize(strip_empty(read_lines("corpus.txt")), tokenizer)
+for ids in samples:
+    ...  # feeds into the batcher
+```
+
+Only one line is in memory at any time. The pipeline is lazy: nothing reads from disk until the consumer asks for a value, and when the consumer stops asking, the generator shuts down cleanly (via `GeneratorExit` in its suspended `for` loop). This is exactly what `DataLoader(dataset, ...)` expects when the underlying dataset is an `IterableDataset`.
+
+The structural difference from the map-style pipeline is that a streaming transform is a generator-transform: `Iterator[Sample] -> Iterator[Sample]`. A map-style transform is `Sample -> Sample`. You can lift a map-style transform into a streaming one with a one-line wrapper:
+
+```python
+def lift(transform):
+    def generator_transform(stream):
+        for sample in stream:
+            yield transform(sample)
+    return generator_transform
+```
+
+But there are things a generator-transform can do that a per-sample transform can't, and this is why you sometimes need the streaming form even when memory isn't tight:
+
+- **Filtering** — drop samples that fail a quality check. `yield sample` zero times or once per input, depending.
+- **Windowing** — chunk a long sequence into overlapping windows, yielding several samples per input.
+- **Batching** — accumulate N samples, yield them as a batch, reset. (This is literally what `DataLoader`'s batcher is, one stage down.)
+- **Unbatching** — the inverse.
+- **Flattening** — one input yields zero, one, or many outputs depending on content.
+
+All of these break the 1-in-1-out contract, which means they can't be map-style transforms. The generator form is strictly more general, at the cost of being slightly more awkward to compose (you chain them by calling, not by listing in a `Compose`, though most libraries provide a `ComposeIterable` that handles the chaining declaratively).
+
+The failure mode to watch for is **accidental materialization**. Every `list(stream)`, every `[x for x in stream]`, every `sorted(stream)` collapses the generator into a list in memory — which on a 400GB corpus kills your process. The streaming discipline is that data flows through the pipeline one sample at a time, and *nothing in the middle of the pipeline is ever fully materialized*. Debug with `next(stream)` or `itertools.islice(stream, 10)` to peek at a few samples without consuming the rest.
+
+```python
+from itertools import islice
+
+# peek at the first 5 samples without materializing the whole stream
+for sample in islice(pipeline, 5):
+    print(sample)
+```
+
+> **Note:** A streaming dataset gives up one thing a map-style dataset provides for free: random access. `DataLoader(shuffle=True)` cannot work on an iterable dataset, because shuffling requires knowing the length and indexing arbitrary positions. The shuffling story for streaming datasets is a *reservoir buffer* — hold the next `N` samples in memory and sample from the buffer, refilling as you go. PyTorch's `IterableDataset` gives you the protocol; the shuffle buffer is something you usually write yourself, because the right `N` depends on your source.
+
+<details>
+<summary>Click to expand: generators and the back-pressure story</summary>
+
+A pull-based generator pipeline is naturally back-pressured: if the consumer is slow, the generator is suspended in the middle of `yield` and does not keep reading from disk. That's a feature — it means you can't accidentally fill RAM with 100GB of decoded samples that the GPU hasn't gotten to yet. It's also why plain generators don't parallelize on their own: only one stage is running at a time. To decouple producer from consumer and actually use multiple cores, you need `DataLoader` workers (Module 46) or an explicit buffered queue (`concurrent.futures`, a `queue.Queue`, or the like). The generator-pipeline abstraction composes naturally with those — each worker runs its own copy of the generator chain, pushing into a shared queue.
+
+</details>

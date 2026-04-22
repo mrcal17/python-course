@@ -1,0 +1,33 @@
+---
+kind: section
+title: "Choosing a tool"
+order: 6
+moduleSlug: "35-speeding-up"
+---
+
+A decision flow, roughly in the order you should ask the questions:
+
+**1. Have you profiled?** If not, stop and profile (Module 33). Almost everything downstream depends on *where* the time is going. Guessing is worse than useless here.
+
+**2. Is the bottleneck pure-Python numeric?** "A function doing arithmetic on arrays or scalars in a Python loop" is the most common case and the one NumPy already solves. Rewrite the loop as NumPy operations. If that gets you fast enough, stop. This single step eliminates most of the reasons anyone reaches for a language bridge in the first place.
+
+**3. Can NumPy not express it?** If the loop has data dependencies (a stencil that reads its neighbor from the previous step, an inner loop whose bounds change, a state machine), NumPy can't vectorize it — and that's exactly the case numba is for. Add `@numba.njit`, keep the loop, measure. If you get 10x-100x, you're done; keep it.
+
+**4. Are you building a library, or a long-term module with many interacting hot functions?** If yes, Cython is the mature choice. You'll pay the build-system tax once and enjoy predictable C-speed behavior with no JIT surprises for the life of the project. If you're writing a one-off application or a research script, stay with numba.
+
+**5. Is the whole program slow, not one function?** Many Python functions, none dominant, lots of object creation, plus some string or custom-object work that numba can't touch — this is PyPy's home ground. Run your real workload under `pypy3` and compare. If you get a speedup and the C extensions you depend on still work, switch. If not, you're back to finding specific hot functions.
+
+**6. Do you need to call an existing C/C++/Rust library?** That's `ctypes`, `cffi`, `pybind11`, or `PyO3` respectively — not a speedup of Python code, but a binding problem. Section 5 covers those.
+
+**7. Are you out of options?** At this point, either the algorithm is wrong (no compilation will save you from an O(n²) that should be O(n log n)) or you need to reach for a different language entirely for the critical path.
+
+Some anti-patterns to avoid:
+
+- **Using `@numba.jit` on code that doesn't benefit.** If the function is already mostly NumPy calls, numba's win is small — NumPy was already running C under the hood. numba pays off when the loop is over scalars or uses array indexing in a way NumPy can't vectorize.
+- **Reaching for Cython before trying NumPy.** Vectorizing a loop is hours of work; a Cython pipeline with wheels and CI is weeks. Do the cheap thing first.
+- **Committing to PyPy without testing your stack.** Try a representative workload before adopting; the C-extension story can bite in ways no blog post warned you about.
+- **Optimizing without a benchmark.** Measure before, measure after, keep the numbers. Otherwise you'll "speed up" something that's already fast and not notice that the real hot path is elsewhere.
+
+The order matters because the tools have wildly different costs. The first three steps (profile, vectorize, cache) cost hours. numba costs a day. Cython costs a week, at least once, to set up the pipeline and get wheels building. PyPy is minutes to *try* but a real commitment to *adopt*. Rust bindings are months. Match your investment to how much speed you actually need and how long the code will live — and stop as soon as the program is fast enough.
+
+> **Aside:** "Fast enough" is defined by your users and your budget, not by your aesthetics. A data pipeline that runs overnight does not need to be fast; it needs to finish before morning. A request-handling server needs to be fast per request, but an improvement from 10ms to 2ms may not matter if the network RTT is 100ms. Know your target before optimizing; stop when you hit it.

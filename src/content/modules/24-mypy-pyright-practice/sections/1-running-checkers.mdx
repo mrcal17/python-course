@@ -1,0 +1,90 @@
+---
+kind: section
+title: "Running mypy and pyright"
+order: 1
+moduleSlug: "24-mypy-pyright-practice"
+---
+
+Before any of the theory, let's just run the tools.
+
+### Installing and invoking mypy
+
+mypy is a regular Python package:
+
+```
+pip install mypy
+mypy path/to/your/file.py
+mypy src/                       # a whole directory, recursive
+mypy --strict src/              # every strictness flag on
+mypy -p mypackage               # a named package
+```
+
+On a clean run you get `Success: no issues found in N source files` and an exit code of 0. On any error you get lines shaped like:
+
+```
+src/foo.py:42: error: Incompatible types in assignment (expression has type "str", variable has type "int")  [assignment]
+```
+
+Filename, colon, line number, colon, severity, message, bracketed error code. The error code (here `[assignment]`) is the part you'll reach for when you need a narrow `# type: ignore[assignment]` — memorizing a handful of these pays off.
+
+Configuration lives in `pyproject.toml` under `[tool.mypy]`, or in a standalone `mypy.ini`:
+
+```toml
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = "legacy_module.*"
+disallow_untyped_defs = false
+```
+
+The `overrides` block is how you turn strictness down for specific paths — useful when you're adopting mypy on a codebase that isn't fully annotated yet.
+
+### Installing and invoking pyright
+
+Pyright is a Node package. You can install the npm version (`npm install -g pyright`), or the Python wrapper that bundles a Node runtime (`pip install pyright`). Either way:
+
+```
+pyright path/to/your/file.py
+pyright                         # defaults to current directory
+pyright --stats                 # performance summary
+pyright --watch                 # rerun on file changes
+```
+
+Error output looks like:
+
+```
+src/foo.py:42:5 - error: Expression of type "str" is not assignable to variable of type "int" (reportAssignmentType)
+```
+
+Same structure, slightly different wording, and the error code has a `report` prefix. Configuration is a `pyrightconfig.json` in the project root:
+
+```json
+{
+  "include": ["src"],
+  "exclude": ["**/__pycache__"],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "strict",
+  "reportMissingTypeStubs": "warning"
+}
+```
+
+Pyright also honours a `[tool.pyright]` block in `pyproject.toml`, but `pyrightconfig.json` is more common because pyright existed before `pyproject.toml` was the standard.
+
+### VS Code and Pylance
+
+If you write Python in VS Code and have the Python extension installed, you almost certainly have **Pylance**, which uses pyright as its type-checking engine. Pylance adds IntelliSense and editor integration on top, but the squiggles under wrong-type code are pyright. A consequence is that you can see pyright's opinion interactively while editing — and that opinion may differ from whatever mypy says when you run it in CI.
+
+> **Note:** It's entirely reasonable to use both checkers. Many projects run mypy in CI (because it's the reference implementation) while developers get live feedback in VS Code via Pylance/pyright. When they disagree, the convention most teams settle on is: CI is the source of truth, but a pyright complaint on your screen is worth reading before you push.
+
+### The `__init__` trick and missing stubs
+
+One gotcha that bites every beginner: if you run `mypy some_script.py` and it can't find a package you imported, you'll see `error: Cannot find implementation or library stub for module named "requests"`. The fix depends on the package:
+
+- If the package ships its own types, it includes a `py.typed` marker file. Nothing to do.
+- If not, look on PyPI for a separate `types-packagename` stub package (e.g. `types-requests`).
+- As a last resort, a `# type: ignore[import-not-found]` on the import line silences the check for that one import.
+
+Pyright handles the same case with `reportMissingImports` — same fix path.

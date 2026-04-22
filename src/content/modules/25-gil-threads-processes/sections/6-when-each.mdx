@@ -1,0 +1,39 @@
+---
+kind: section
+title: "When to pick threads, processes, or async"
+order: 6
+moduleSlug: "25-gil-threads-processes"
+---
+
+Three tools, three very different cost profiles. Pick the wrong one and you either get no speedup (threads on pure-Python CPU) or catastrophic overhead (processes on a million tiny tasks). The decision comes down to two questions:
+
+1. **Is your work I/O-bound or CPU-bound?** I/O-bound means most of the wall-clock time is spent waiting on something external — sockets, disks, subprocesses. CPU-bound means the bottleneck is computation, not waiting.
+2. **If CPU-bound, is the CPU work pure Python or in a native library that releases the GIL?** NumPy, PyTorch, TensorFlow, Pillow, lxml, most compression and hashing libraries — these do their heavy lifting in C and drop the GIL while doing it.
+
+Here's the decision table.
+
+| Workload | Right tool | Why |
+| --- | --- | --- |
+| I/O-bound, small concurrency (≤ ~100) | Threads (`ThreadPoolExecutor`) | Blocking calls release the GIL; shared memory is free; threads are cheap |
+| I/O-bound, massive concurrency (10k+) | Asyncio | Threads would exhaust OS resources; a single event loop scales further |
+| CPU-bound, pure Python | Processes (`ProcessPoolExecutor`) | GIL serializes threads; each process has its own interpreter and its own GIL |
+| CPU-bound, native library (NumPy etc.) | Threads | The native code releases the GIL; you get parallelism without the pickle/spawn cost |
+| Mixed (some CPU work, lots of I/O) | Threads, sometimes async + a process pool for the CPU bits | Profile; don't guess |
+
+A few cautions on this table.
+
+**"I/O-bound" can be misleading.** A script that calls NumPy between every disk read is not "I/O-bound" in a useful sense — the interleaving matters. Profile, don't guess. `python -m cProfile` or plain wall-clock timers around candidate sections will tell you where the time is going.
+
+**"Massive concurrency" isn't a number.** A threaded server can often comfortably handle hundreds of concurrent connections. The reason to move to asyncio isn't a hard cap, it's that async code keeps state in cheap coroutine frames rather than OS thread stacks (typically 8MB each, though kernel-managed lazily). If you're spawning 50 threads for a batch download, don't bother switching; use the pool and be happy. If you're writing a chat server with 50k connected users, asyncio is the ecosystem.
+
+**"Pure Python CPU" is rarer than it looks.** Python programmers often benchmark an obvious loop, see no parallel speedup with threads, and conclude the GIL blocks them. But if that loop's hot path is `np.dot(...)` or `hashlib.sha256(large_bytes).digest()`, moving to threads would have worked — because those call into C and the GIL is released. The quick diagnostic: swap `ThreadPoolExecutor` for `ProcessPoolExecutor` and see if your speedup jumps. If it does, you were GIL-bound. If it doesn't, you were bound by something else (I/O, contention, the computation itself).
+
+**Process pools have a per-task overhead you must amortize.** A good rule of thumb is to batch work so each task takes at least 100ms of CPU time. Ten tasks of 1 second each parallelize well; ten thousand tasks of 100 microseconds each will be dominated by pickle and IPC.
+
+**You can combine them.** A common pattern in data pipelines: a single asyncio process handles incoming connections and dispatches CPU-heavy work to a shared `ProcessPoolExecutor`. The event loop runs as many I/O operations as you like on one thread; the pool has one worker per core for the CPU crunching. This is the shape of most modern Python web services that do any real computation.
+
+> **Warning:** Don't use threads *and* processes in complicated ways without thinking. A thread in a parent process that spawns multiprocessing children can deadlock if it held a lock at fork time (the child inherits the locked lock but not the thread holding it). This is one of the reasons `spawn` is becoming the default start method: it avoids the whole class of fork-while-locked bugs at the cost of slower startup. If your program already uses threads and you want multiprocessing too, use `mp.set_start_method("spawn")` and don't look back.
+
+### What's next
+
+Module 26 is **Asyncio Fundamentals**: coroutines, `async def`, `await`, the event loop, `asyncio.gather`, `asyncio.to_thread` for delegating blocking work back to a thread, and how to think about cancellation and timeouts. If you've followed this module, you already have the mental model you'll need — asyncio is the third story from the opening of this module, and now you know exactly what it buys you that threads and processes don't.

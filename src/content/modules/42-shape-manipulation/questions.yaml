@@ -1,0 +1,433 @@
+- id: q01
+  type: mcq
+  question: "A tensor has shape `(8, 3, 32, 32)` under PyTorch's default image convention. What do the four axes mean?"
+  choices:
+    - "width, height, channels, batch — shape is read right-to-left."
+    - "batch, channels, height, width — PyTorch's NCHW convention for images."
+    - "batch, height, width, channels — NHWC, the TensorFlow default."
+    - "samples, features, rows, cols — with no standard image interpretation."
+  answer: 1
+  explanation: "PyTorch's image convention is NCHW: axis 0 is batch, axis 1 is channels, axes 2 and 3 are height and width. NHWC (batch, height, width, channels) is TensorFlow's default and what most hardware accelerators prefer — you will convert between the two with `permute`. The convention is not enforced by the tensor itself; it is a community agreement the whole ecosystem assumes."
+  section: "1-shape-and-numel"
+  sectionTitle: "Shape, ndim, numel"
+
+- id: q02
+  type: mcq
+  question: "`x` is the result of `x = a.permute(0, 2, 1)` on a 3D contiguous tensor `a`. You call `x.view(a.size(0), -1)`. What happens?"
+  choices:
+    - "It works fine — `view` accepts any shape as long as `numel` matches."
+    - "It raises `RuntimeError` because `x` is non-contiguous; you need `x.contiguous().view(...)` or use `reshape` instead."
+    - "It silently copies and continues."
+    - "`permute` always returns a contiguous tensor, so this works."
+  answer: 1
+  explanation: "`permute` reorders axes by swapping strides — no data is moved, so the result is a non-contiguous view. `view` requires the target shape to be expressible as a stride pattern over the existing buffer, which generally fails after `permute`. The two fixes are `x.contiguous().view(...)` (explicit copy) or `x.reshape(...)` (copies only when needed, no-op otherwise)."
+  section: "3-permute-transpose"
+  sectionTitle: "permute and transpose"
+
+- id: q03
+  type: mcq
+  question: "What is the difference between `torch.cat([a, b], dim=0)` and `torch.stack([a, b], dim=0)` when `a` and `b` are both shape `(2, 3)`?"
+  choices:
+    - "They are synonyms — both produce a tensor of shape `(4, 3)`."
+    - "`cat` produces `(4, 3)` (extends existing dim 0); `stack` produces `(2, 2, 3)` (introduces a new dim 0)."
+    - "`cat` produces `(2, 2, 3)`; `stack` produces `(4, 3)`."
+    - "Both produce `(2, 2, 3)` — they only differ in whether they copy."
+  answer: 1
+  explanation: "`cat` concatenates along an existing axis — axis 0 goes from 2 to 4, other dims unchanged. `stack` introduces a new axis at the position you name, so the output has one more dim than the inputs. Identity worth remembering: `stack(tensors, dim)` equals `cat([t.unsqueeze(dim) for t in tensors], dim)`."
+  section: "5-cat-stack"
+  sectionTitle: "cat vs stack"
+
+- id: q04
+  type: mcq
+  question: "`v` is a tensor of shape `(4,)`. Which expression is **not** equivalent to `v.unsqueeze(1)`?"
+  choices:
+    - "`v[:, None]`"
+    - "`v.reshape(4, 1)`"
+    - "`v.view(-1, 1)`"
+    - "`v.unsqueeze(-1).unsqueeze(-1)`"
+  answer: 3
+  explanation: "The first three all produce a `(4, 1)` tensor — `[:, None]` is syntactic sugar for `unsqueeze(1)`, and both reshape/view can promote a 1D vector into a column. The fourth applies `unsqueeze` twice, yielding `(4, 1, 1)` — three axes, not two. Inserting a size-1 axis at the end twice is not the same as inserting one."
+  section: "4-squeeze-unsqueeze"
+  sectionTitle: "squeeze and unsqueeze"
+
+- id: q05
+  type: mcq
+  question: "You have a tensor `x` of shape `(B, T, D)` and want to feed it to `nn.functional.cross_entropy`, which expects logits shape `(N, V)` and targets shape `(N,)`. What is the most idiomatic way to reshape the logits?"
+  choices:
+    - "`x.permute(1, 0, 2).view(B, -1)`"
+    - "`x.flatten(0, 1)` or equivalently `x.view(B * T, D)`"
+    - "`x.squeeze()`"
+    - "`x.transpose(0, 2)`"
+  answer: 1
+  explanation: "`flatten(0, 1)` folds the batch and time axes into one, producing `(B*T, D)`. That matches what cross-entropy wants (one logit row per target). `view(B * T, D)` does the same thing and is equivalent here because `x` is contiguous. `flatten(0, 1)` reads better — you can see which axes are being merged. Permute and squeeze do not help."
+  section: "7-flatten-unflatten"
+  sectionTitle: "flatten and unflatten"
+
+- id: q06
+  type: mcq
+  question: "A tensor has shape `(1, 3, 1, 4)`. You call `x.squeeze()`. What is the resulting shape?"
+  choices:
+    - "`(1, 3, 1, 4)` — `squeeze` without an argument is a no-op."
+    - "`(3, 4)` — bare `squeeze` removes every size-1 axis."
+    - "`(3, 1, 4)` — only the first size-1 axis is removed."
+    - "It raises `TypeError` because `dim` is required."
+  answer: 1
+  explanation: "Bare `squeeze()` (no `dim`) removes **all** size-1 axes. Here axes 0 and 2 have size 1, so both go, leaving `(3, 4)`. This is convenient in a REPL but dangerous in library code — if your batch dim is coincidentally size 1 for a test input, `squeeze()` will silently eat it and break downstream shape assumptions. Always pass `dim` explicitly in production code."
+  section: "4-squeeze-unsqueeze"
+  sectionTitle: "squeeze and unsqueeze"
+
+- id: q07
+  type: mcq
+  question: "`torch.chunk(x, 3, dim=0)` is called on a tensor with `x.size(0) == 10`. What sizes do the resulting chunks have along dim 0?"
+  choices:
+    - "`[3, 3, 3]` — the last element is dropped."
+    - "`[4, 4, 2]` — early chunks get one extra, the last is shorter."
+    - "`[3, 3, 4]` — the last chunk gets the remainder."
+    - "It raises `RuntimeError` because 10 is not divisible by 3."
+  answer: 1
+  explanation: "`chunk(n, dim)` tries to produce `n` roughly-equal pieces. When the axis does not divide evenly, PyTorch uses `ceil(size / n)` as the chunk size for the early chunks — here `ceil(10/3) = 4` — and the last chunk takes whatever is left, which is `10 - 4 - 4 = 2`. So the sizes are `[4, 4, 2]`. Nothing is dropped and nothing raises."
+  section: "6-split-chunk"
+  sectionTitle: "split, chunk, and unbind"
+
+- id: q08
+  type: mcq
+  question: "Which is the correct inverse pair?"
+  choices:
+    - "`stack` and `split`"
+    - "`cat` and `unbind`"
+    - "`stack` and `unbind`"
+    - "`cat` and `chunk` (always)"
+  answer: 2
+  explanation: "`stack(xs, dim)` introduces a new axis; `unbind(dim)` removes exactly one axis, returning a tuple of slices along it. They are exact inverses: `torch.stack(x.unbind(0), 0)` reconstructs `x`. `cat` and `split`/`chunk` operate on existing axes and pair up when the split sizes match, but they are a looser pair — `chunk` rounds the sizes, so `cat + chunk` only round-trips when the axis length divides evenly."
+  section: "6-split-chunk"
+  sectionTitle: "split, chunk, and unbind"
+
+- id: q09
+  type: mcq
+  question: "You want to convert an image tensor from NHWC `(N, H, W, C)` to NCHW `(N, C, H, W)`. Which call does it?"
+  choices:
+    - "`x.transpose(1, 3)`"
+    - "`x.permute(0, 3, 1, 2)`"
+    - "`x.permute(0, 2, 3, 1)`"
+    - "`x.view(N, C, H, W)`"
+  answer: 1
+  explanation: "`permute(0, 3, 1, 2)` says: new axis 0 is old axis 0 (N), new axis 1 is old axis 3 (C), new axis 2 is old axis 1 (H), new axis 3 is old axis 2 (W). That is NHWC → NCHW. The reverse is `permute(0, 2, 3, 1)`. `transpose(1, 3)` only swaps dims 1 and 3, producing `(N, C, W, H)` — H and W are in the wrong order. `view` never rearranges elements, only relabels axes, so it cannot move channels into axis 1."
+  section: "3-permute-transpose"
+  sectionTitle: "permute and transpose"
+
+- id: q10
+  type: mcq
+  question: "When should you prefer `view` over `reshape`?"
+  choices:
+    - "Always — `reshape` is slower."
+    - "Never — `view` is legacy; `reshape` should be used everywhere."
+    - "When you want an explicit assertion that no copy is happening; `view` will raise if contiguity breaks, while `reshape` silently copies."
+    - "Only on CUDA tensors; `view` does not work on CPU tensors."
+  answer: 2
+  explanation: "`view` guarantees no copy — it raises if the target shape cannot be expressed as strides over the existing buffer. `reshape` is the forgiving version that copies silently when needed. Prefer `view` when you want the crash as a signal that something upstream made the tensor non-contiguous (so you can fix it); prefer `reshape` when you genuinely don't care whether a copy happens. `reshape` is the right default in application code."
+  section: "2-view-vs-reshape"
+  sectionTitle: "view vs reshape"
+
+- id: q11
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(24).reshape(2, 3, 4)
+    print(x.shape)
+    print(x.ndim)
+    print(x.numel())
+    print(x.size(1))
+  accepted:
+    - "torch.Size([2, 3, 4])\n3\n24\n3"
+    - "torch.Size([2, 3, 4])\n3\n24\n3\n"
+  explanation: "`shape` is a `torch.Size([2, 3, 4])`. `ndim` is the number of axes (3). `numel()` is the product of shape (2*3*4 = 24). `x.size(1)` returns the size of axis 1, which is 3 — equivalent to `x.shape[1]`."
+  section: "1-shape-and-numel"
+  sectionTitle: "Shape, ndim, numel"
+
+- id: q12
+  type: predict-output
+  code: |
+    import torch
+    a = torch.zeros(2, 3)
+    b = torch.ones(2, 3)
+    print(torch.cat([a, b], dim=0).shape)
+    print(torch.cat([a, b], dim=1).shape)
+    print(torch.stack([a, b], dim=0).shape)
+    print(torch.stack([a, b], dim=1).shape)
+  accepted:
+    - "torch.Size([4, 3])\ntorch.Size([2, 6])\ntorch.Size([2, 2, 3])\ntorch.Size([2, 2, 3])"
+    - "torch.Size([4, 3])\ntorch.Size([2, 6])\ntorch.Size([2, 2, 3])\ntorch.Size([2, 2, 3])\n"
+  explanation: "`cat(dim=0)` extends dim 0: 2 + 2 = 4, so `(4, 3)`. `cat(dim=1)` extends dim 1: 3 + 3 = 6, so `(2, 6)`. `stack(dim=0)` introduces a new dim 0 of size 2, pushing `(2, 3)` to `(2, 2, 3)`. `stack(dim=1)` introduces a new dim 1 of size 2, also producing `(2, 2, 3)` — same shape, but the meaning of axis 1 differs."
+  section: "5-cat-stack"
+  sectionTitle: "cat vs stack"
+
+- id: q13
+  type: predict-output
+  code: |
+    import torch
+    x = torch.zeros(1, 3, 1, 4)
+    print(x.squeeze(0).shape)
+    print(x.squeeze(1).shape)
+    print(x.squeeze(2).shape)
+    print(x.squeeze().shape)
+  accepted:
+    - "torch.Size([3, 1, 4])\ntorch.Size([1, 3, 1, 4])\ntorch.Size([1, 3, 4])\ntorch.Size([3, 4])"
+    - "torch.Size([3, 1, 4])\ntorch.Size([1, 3, 1, 4])\ntorch.Size([1, 3, 4])\ntorch.Size([3, 4])\n"
+  explanation: "`squeeze(0)` removes axis 0 (size 1) → `(3, 1, 4)`. `squeeze(1)` is a no-op because axis 1 is size 3, not 1 → unchanged. `squeeze(2)` removes axis 2 (size 1) → `(1, 3, 4)`. Bare `squeeze()` removes all size-1 axes → `(3, 4)`. The no-op behavior of `squeeze(dim)` on non-size-1 axes is merciful but also why library code should always pass `dim` explicitly."
+  section: "4-squeeze-unsqueeze"
+  sectionTitle: "squeeze and unsqueeze"
+
+- id: q14
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(24).reshape(2, 3, 4)
+    y = x.permute(0, 2, 1)
+    print(y.shape)
+    print(y.is_contiguous())
+    try:
+        y.view(2, 12)
+    except RuntimeError:
+        print("view refused")
+    print(y.reshape(2, 12).shape)
+  accepted:
+    - "torch.Size([2, 4, 3])\nFalse\nview refused\ntorch.Size([2, 12])"
+    - "torch.Size([2, 4, 3])\nFalse\nview refused\ntorch.Size([2, 12])\n"
+  explanation: "`permute(0, 2, 1)` swaps axes 1 and 2, producing shape `(2, 4, 3)` — and the result is non-contiguous because only strides were swapped, not data. `view(2, 12)` cannot express the target shape without a copy, so it raises. `reshape(2, 12)` does the copy for you and returns the shape you asked for."
+  section: "3-permute-transpose"
+  sectionTitle: "permute and transpose"
+
+- id: q15
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(10)
+    parts = torch.split(x, 3, dim=0)
+    print(len(parts))
+    print(parts[0])
+    print(parts[-1])
+    print(torch.split(x, [2, 5, 3], dim=0)[1])
+  accepted:
+    - "4\ntensor([0, 1, 2])\ntensor([9])\ntensor([2, 3, 4, 5, 6])"
+    - "4\ntensor([0, 1, 2])\ntensor([9])\ntensor([2, 3, 4, 5, 6])\n"
+  explanation: "`split(x, 3)` chunks by absolute size 3, giving pieces `[0,1,2]`, `[3,4,5]`, `[6,7,8]`, `[9]` — four chunks, last one short. `split(x, [2, 5, 3])` splits into pieces of the listed sizes; the middle piece starts at index 2 and has length 5, so it is `[2, 3, 4, 5, 6]`."
+  section: "6-split-chunk"
+  sectionTitle: "split, chunk, and unbind"
+
+- id: q16
+  type: predict-output
+  code: |
+    import torch
+    x = torch.arange(24).reshape(2, 3, 4)
+    print(x.flatten().shape)
+    print(x.flatten(start_dim=1).shape)
+    print(x.flatten(1, 2).shape)
+    y = x.flatten(1)
+    print(y.unflatten(1, (3, 4)).shape)
+  accepted:
+    - "torch.Size([24])\ntorch.Size([2, 12])\ntorch.Size([2, 12])\ntorch.Size([2, 3, 4])"
+    - "torch.Size([24])\ntorch.Size([2, 12])\ntorch.Size([2, 12])\ntorch.Size([2, 3, 4])\n"
+  explanation: "`flatten()` with no args folds everything into one axis of length 24. `flatten(start_dim=1)` keeps axis 0 and folds the rest: `(2, 12)`. `flatten(1, 2)` explicitly folds axes 1 and 2, same result: `(2, 12)`. `y.unflatten(1, (3, 4))` then splits axis 1 of the `(2, 12)` tensor back into two axes of sizes 3 and 4, round-tripping to `(2, 3, 4)`."
+  section: "7-flatten-unflatten"
+  sectionTitle: "flatten and unflatten"
+
+- id: q17
+  type: predict-output
+  code: |
+    import torch
+    q = torch.randn(2, 128, 8, 64)
+    q_attn = q.permute(0, 2, 1, 3)
+    print(q_attn.shape)
+    print(q_attn.is_contiguous())
+    print(q_attn.transpose(-2, -1).shape)
+  accepted:
+    - "torch.Size([2, 8, 128, 64])\nFalse\ntorch.Size([2, 8, 64, 128])"
+    - "torch.Size([2, 8, 128, 64])\nFalse\ntorch.Size([2, 8, 64, 128])\n"
+  explanation: "`permute(0, 2, 1, 3)` on `(B, T, H, D)` produces `(B, H, T, D)` — the standard attention-axis layout. The permutation is non-contiguous. `transpose(-2, -1)` swaps the last two axes, giving `(B, H, D, T)` — the shape you need to compute `q @ k.transpose(-2, -1)` in attention."
+  section: "3-permute-transpose"
+  sectionTitle: "permute and transpose"
+
+- id: q18
+  type: predict-output
+  code: |
+    import torch
+    v = torch.arange(4)
+    print(v[:, None].shape)
+    print(v[None, :].shape)
+    print(v[..., None].shape)
+    print(v[None, ..., None].shape)
+  accepted:
+    - "torch.Size([4, 1])\ntorch.Size([1, 4])\ntorch.Size([4, 1])\ntorch.Size([1, 4, 1])"
+    - "torch.Size([4, 1])\ntorch.Size([1, 4])\ntorch.Size([4, 1])\ntorch.Size([1, 4, 1])\n"
+  explanation: "`None` in a subscript inserts a size-1 axis at that position. `v[:, None]` and `v[..., None]` both put the new axis at the end (on a 1D input `...` matches the single existing axis), giving `(4, 1)`. `v[None, :]` puts it at the front: `(1, 4)`. `v[None, ..., None]` brackets the existing axis with new size-1 axes on both sides: `(1, 4, 1)`."
+  section: "4-squeeze-unsqueeze"
+  sectionTitle: "squeeze and unsqueeze"
+
+- id: q19
+  type: fix-bug
+  prompt: "The function `fold_spatial` should take a 4D tensor shape `(B, C, H, W)` and return a 3D tensor shape `(B, C, H*W)` by folding the last two axes together. The test fails with a shape mismatch — find and fix the bug. (stdlib only — no torch; we simulate the shape as a tuple.)"
+  starter: |
+    def fold_spatial(shape):
+        # shape: tuple (B, C, H, W). Return the new shape (B, C, H*W).
+        B, C, H, W = shape
+        return (C, B, H * W)
+  tests: |
+    def test_basic():
+        assert fold_spatial((8, 64, 7, 7)) == (8, 64, 49)
+    def test_square():
+        assert fold_spatial((1, 3, 32, 32)) == (1, 3, 1024)
+    def test_nonsquare():
+        assert fold_spatial((4, 16, 8, 10)) == (4, 16, 80)
+    def test_preserves_batch_and_channels():
+        out = fold_spatial((2, 5, 3, 4))
+        assert out[0] == 2 and out[1] == 5
+  explanation: "The starter swaps B and C in the returned tuple — it returns `(C, B, H*W)` instead of `(B, C, H*W)`. Fix: `return (B, C, H * W)`. In real PyTorch this is the shape you get from `x.flatten(start_dim=2)` or `x.view(B, C, H * W)` on a `(B, C, H, W)` tensor. Swapping batch and channels is the kind of off-by-one that does not crash but silently scrambles every downstream operation, because two distinct axes of similar size got exchanged — the lesson is to read the axis order carefully, and to test shape-producing code with inputs where every axis has a different size."
+  section: "1-shape-and-numel"
+  sectionTitle: "Shape, ndim, numel"
+
+- id: q20
+  type: fix-bug
+  prompt: "The function `stack_batch_shape` should take a list of sample shapes (all equal) and return the shape of the batched tensor produced by stacking them at dim 0. The tests fail — fix the bug. (stdlib only — we simulate shapes as tuples.)"
+  starter: |
+    def stack_batch_shape(sample_shapes):
+        # sample_shapes: list of tuples, all equal. Return the shape of the
+        # result of torch.stack(samples, dim=0).
+        if not sample_shapes:
+            return ()
+        first = sample_shapes[0]
+        # Pretend we're concatenating along a new axis — extend the first dim.
+        return (first[0] + len(sample_shapes),) + first[1:]
+  tests: |
+    def test_cnn_batch():
+        # 32 images of shape (3, 224, 224) -> (32, 3, 224, 224)
+        shapes = [(3, 224, 224)] * 32
+        assert stack_batch_shape(shapes) == (32, 3, 224, 224)
+    def test_single_sample():
+        assert stack_batch_shape([(5, 7)]) == (1, 5, 7)
+    def test_empty():
+        assert stack_batch_shape([]) == ()
+    def test_scalar_samples():
+        # Each sample is shape () (scalar); stacking 4 of them -> (4,)
+        assert stack_batch_shape([()] * 4) == (4,)
+  explanation: "The bug is that the starter extends the first existing axis instead of **introducing a new one**. `stack` is the operator that adds a fresh axis; `cat` is the one that extends an existing axis — the starter implements the wrong one. Fix: `return (len(sample_shapes),) + first`. So 32 images of `(3, 224, 224)` stack to `(32, 3, 224, 224)`, not `(35, 224, 224)`. This is the most common `cat` / `stack` confusion and checking the output ndim against input ndim + 1 is the quickest way to catch it."
+  section: "5-cat-stack"
+  sectionTitle: "cat vs stack"
+
+- id: q21
+  type: fix-bug
+  prompt: "The function `nhwc_to_nchw_shape` should convert an NHWC shape tuple `(N, H, W, C)` to the NCHW shape `(N, C, H, W)`. The tests fail — find and fix the bug. (stdlib only — we're working with tuples.)"
+  starter: |
+    def nhwc_to_nchw_shape(shape):
+        # shape: (N, H, W, C). Return (N, C, H, W).
+        # Model this as the same thing as x.permute(0, 3, 1, 2).
+        N, H, W, C = shape
+        # Pick the new axis order: new[i] = old[perm[i]]
+        perm = (0, 1, 2, 3)  # identity — wrong!
+        old = (N, H, W, C)
+        return tuple(old[p] for p in perm)
+  tests: |
+    def test_standard():
+        # NHWC: batch=8, H=32, W=32, C=3  ->  NCHW: (8, 3, 32, 32)
+        assert nhwc_to_nchw_shape((8, 32, 32, 3)) == (8, 3, 32, 32)
+    def test_different_hw():
+        assert nhwc_to_nchw_shape((1, 64, 128, 3)) == (1, 3, 64, 128)
+    def test_many_channels():
+        assert nhwc_to_nchw_shape((4, 7, 7, 256)) == (4, 256, 7, 7)
+  explanation: "The `perm` is the identity, so the function is a no-op. Think of `permute(0, 3, 1, 2)`: new axis 0 = old axis 0, new axis 1 = old axis 3, new axis 2 = old axis 1, new axis 3 = old axis 2. So the correct tuple is `perm = (0, 3, 1, 2)`. With that, `(N, H, W, C)` maps to `(N, C, H, W)`. The reverse (NCHW → NHWC) is `(0, 2, 3, 1)`. Getting comfortable reading these tuples is the key to debugging `permute` calls in real PyTorch code."
+  section: "3-permute-transpose"
+  sectionTitle: "permute and transpose"
+
+- id: q22
+  type: fix-bug
+  prompt: "The function `split_qkv_shape` should take a shape `(B, T, 3 * D)` — the output of a fused QKV linear — and return a list of three tuples, each `(B, T, D)`. The tests fail — find and fix the bug. (stdlib only — shapes as tuples.)"
+  starter: |
+    def split_qkv_shape(shape):
+        # shape: (B, T, 3 * D). Return [(B, T, D), (B, T, D), (B, T, D)].
+        B, T, three_D = shape
+        # Divide the last dim into 3 equal pieces.
+        D = three_D // 2
+        return [(B, T, D)] * 3
+  tests: |
+    def test_basic():
+        # shape (8, 128, 192) -> three (8, 128, 64)
+        assert split_qkv_shape((8, 128, 192)) == [(8, 128, 64)] * 3
+    def test_small():
+        assert split_qkv_shape((1, 1, 9)) == [(1, 1, 3)] * 3
+    def test_transformer_sized():
+        # 12 heads of 64-dim each = 768; qkv is 3 * 768 = 2304
+        assert split_qkv_shape((16, 512, 2304)) == [(16, 512, 768)] * 3
+  explanation: "The bug is the classic off-by-one in the divisor: `D = three_D // 2` divides by 2 when it should divide by 3. Fix: `D = three_D // 3`. This mirrors what `qkv.chunk(3, dim=-1)` does on a real tensor — a fused `nn.Linear(embed_dim, 3 * embed_dim)` projects into a stacked QKV tensor, and chunking by 3 gets the three pieces back. If you ever see shape mismatches two layers deep in an attention block and the feature dim is 1.5x what you expect, this is almost certainly the bug."
+  section: "6-split-chunk"
+  sectionTitle: "split, chunk, and unbind"
+
+- id: q23
+  type: refactor
+  prompt: "Refactor `center_rows` to use the `keepdims=True` trick and broadcasting, removing the explicit loop and the manual `unsqueeze`-style reshape (here simulated with list manipulation). The output must be the same: each row centered on its own mean. (stdlib only — `matrix` is a list of lists.)"
+  starter: |
+    def center_rows(matrix):
+        # matrix: list of lists of floats. Return a new list of lists where
+        # each row has its mean subtracted off.
+        out = []
+        for row in matrix:
+            total = 0.0
+            for x in row:
+                total += x
+            mean = total / len(row)
+            centered = []
+            for x in row:
+                centered.append(x - mean)
+            out.append(centered)
+        return out
+  tests: |
+    def test_basic():
+        assert center_rows([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]) == [[-1.0, 0.0, 1.0], [-1.0, 0.0, 1.0]]
+    def test_single_row():
+        assert center_rows([[10.0, 20.0, 30.0]]) == [[-10.0, 0.0, 10.0]]
+    def test_sums_to_zero():
+        out = center_rows([[1.0, 2.0, 3.0, 4.0]])
+        assert abs(sum(out[0])) < 1e-9
+    def test_preserves_shape():
+        out = center_rows([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
+        assert len(out) == 3 and all(len(r) == 2 for r in out)
+  explanation: "The idiomatic refactor is a comprehension that computes the mean once per row and subtracts it via list comprehension: `return [[x - sum(row) / len(row) for x in row] for row in matrix]`. In real PyTorch this exact pattern is `matrix - matrix.mean(dim=1, keepdim=True)` — the `keepdim=True` keeps the reduced axis as size 1 so it broadcasts correctly against the `(B, N)` input. Without `keepdim`, the mean would be shape `(B,)` which broadcasts as a row `(1, B)`, not a column `(B, 1)` — the wrong direction. The Python version here doesn't need the axis dance (Python doesn't broadcast), but the structural fix is the same: compute the per-row mean, subtract."
+  section: "4-squeeze-unsqueeze"
+  sectionTitle: "squeeze and unsqueeze"
+
+- id: q24
+  type: refactor
+  prompt: "Refactor `batch_flatten_shape` to compute the output shape directly from the input shape using a single return statement — no loop, no intermediate accumulator. It should fold every axis except dim 0 into one flat axis. (stdlib only — shapes as tuples.)"
+  starter: |
+    def batch_flatten_shape(shape):
+        # shape: input tuple. Return (shape[0], product-of-all-other-dims).
+        if len(shape) == 0:
+            return ()
+        if len(shape) == 1:
+            return shape
+        B = shape[0]
+        rest_product = 1
+        for s in shape[1:]:
+            rest_product = rest_product * s
+        return (B, rest_product)
+  tests: |
+    def test_cnn_features():
+        # (B, C, H, W) -> (B, C*H*W)
+        assert batch_flatten_shape((32, 64, 7, 7)) == (32, 64 * 49)
+    def test_already_2d():
+        assert batch_flatten_shape((8, 128)) == (8, 128)
+    def test_1d_passthrough():
+        assert batch_flatten_shape((10,)) == (10,)
+    def test_5d():
+        assert batch_flatten_shape((2, 3, 4, 5, 6)) == (2, 360)
+    def test_empty():
+        assert batch_flatten_shape(()) == ()
+  explanation: "A clean single-return using `math.prod`: `from math import prod; return (shape[0], prod(shape[1:])) if len(shape) >= 2 else shape`. In real PyTorch this is exactly `x.flatten(start_dim=1)`, which is the standard shape adapter between a CNN's feature maps and a fully-connected head. The edge cases — 0D and 1D — need special-casing because there is nothing to fold. `math.prod([])` returns 1, which happens to do the right thing if you pass shape `(5,)` — `(5, 1)` — but the tests expect the 1D input to pass through unchanged, so the `len(shape) >= 2` guard is load-bearing."
+  section: "7-flatten-unflatten"
+  sectionTitle: "flatten and unflatten"
+
+- id: q25
+  type: short-answer
+  question: "Why does `permute` usually produce a non-contiguous tensor, and why does that matter for the next `view` call?"
+  reference: "A tensor's memory is a flat buffer, and its layout is described by shape and strides. `permute` reorders the axes by swapping strides — it does not move any data. After a permute, logically the axes are in their new order, but the underlying buffer is still laid out in the original order, so the strides are no longer a simple decreasing sequence (which is what 'contiguous' means). `view` requires the target shape to be expressible as a stride pattern over the existing buffer, and for most target shapes after a permute this is impossible — the flat element order implied by the permuted strides does not match the element order of any simple reshape. So `view` refuses. The fix is either to call `.contiguous()` first, which allocates a fresh buffer in the new element order, or to use `reshape`, which does the `contiguous` call internally when needed. Both produce the same output; `contiguous().view(...)` is explicit about the copy, while `reshape` hides it."
+  explanation: "Key points: (1) `permute` only swaps strides — no data is moved; (2) non-contiguous means strides are not a simple decreasing product of later dims, so the target shape's stride pattern cannot be computed from the buffer; (3) `view` is strict (raises); `reshape` falls back to a copy via `contiguous()`. An answer that just says 'you need contiguous()' without explaining *why* strides make `view` impossible after a permute is incomplete."
+  section: "2-view-vs-reshape"
+  sectionTitle: "view vs reshape"

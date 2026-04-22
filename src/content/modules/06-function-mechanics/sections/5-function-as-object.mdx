@@ -1,0 +1,80 @@
+---
+kind: section
+title: "Functions as first-class objects"
+order: 5
+moduleSlug: "06-function-mechanics"
+---
+
+In Python, `def` creates an object. The object has a type (`function`), it has attributes, and you can do with it everything you can do with any other object — pass it as an argument, return it from another function, store it in a list or dict, assign it to another name, attach your own attributes to it. This is what "first-class" means, and it's what makes decorators, dispatch tables, callback-style APIs, and functional programming idioms natural in Python rather than awkward.
+
+Look at what a plain function carries around:
+
+```python
+def greet(name: str, greeting: str = "Hello") -> str:
+    """Return a greeting for name."""
+    return f"{greeting}, {name}!"
+```
+
+```python
+>>> greet.__name__
+'greet'
+>>> greet.__doc__
+'Return a greeting for name.'
+>>> greet.__annotations__
+{'name': <class 'str'>, 'greeting': <class 'str'>, 'return': <class 'str'>}
+>>> greet.__module__
+'__main__'
+>>> greet.__qualname__
+'greet'
+>>> greet.__defaults__
+('Hello',)
+```
+
+`__name__` is the function's own name, used in error messages and repr. `__doc__` is the docstring — the thing `help(greet)` prints. `__annotations__` is the dict of type hints, available to you at runtime even though Python itself does nothing with them (they're metadata). `__module__` is the importing module. `__qualname__` is the "qualified" name — for a top-level function it matches `__name__`, but for a nested function or method it shows the enclosing scope, like `Parser.parse.<locals>.helper`.
+
+None of this is unique to `def`. It's all available on lambdas too, though with the limitation that lambdas have no docstring and a `__name__` of `<lambda>`:
+
+```python
+>>> square = lambda x: x * x
+>>> square.__name__
+'<lambda>'
+```
+
+**Assigning and passing.** Because functions are objects, you can rebind them and pass them around:
+
+```python
+>>> alias = greet
+>>> alias("Ada")
+'Hello, Ada!'
+>>> for fn in [len, str.upper, abs]:
+...     print(fn)
+<built-in function len>
+<method 'upper' of 'str' objects>
+<built-in function abs>
+```
+
+**Storing in dicts.** This gives you dispatch-by-key without `if/elif` chains:
+
+```python
+handlers = {
+    "add":    lambda a, b: a + b,
+    "sub":    lambda a, b: a - b,
+    "mul":    lambda a, b: a * b,
+}
+
+def compute(op: str, a: float, b: float) -> float:
+    return handlers[op](a, b)
+```
+
+Each value in the dict is a function object. `handlers[op]` fetches it, the trailing `(a, b)` calls it. This pattern shows up everywhere — plugin registries, event dispatchers, parser combinators, command handlers. When you find yourself writing a long `if/elif` chain on a string or enum, a dict of functions is often cleaner.
+
+**Lambda's one-expression rule.** `lambda` is a function literal — useful for throwaway one-liners, passed inline to `sorted`, `filter`, `map`, or the handler dict above. Its one real limitation: the body must be a **single expression**. No statements, no `for` loops, no `if/else` statements (though the conditional expression `x if cond else y` is allowed because it *is* an expression), no assignments (except via the walrus `:=`), no multi-line logic.
+
+```python
+>>> sorted(["bob", "alice", "carol"], key=lambda name: len(name))
+['bob', 'alice', 'carol']
+```
+
+If your lambda gets long or complex, it's a sign you should have used `def`. A named function with a docstring is almost always clearer than a dense lambda, and it gives you a real `__name__` in tracebacks.
+
+> **Note:** Because functions are plain objects, you can even attach your own attributes: `greet.hit_count = 0`, then `greet.hit_count += 1` inside a wrapper. This is legal but unusual in pure Python code — you'd typically use a closure or a class. The `functools.wraps` decorator exploits this mechanism: it copies `__name__`, `__doc__`, and other attributes from a wrapped function onto its wrapper so the wrapper doesn't lie about what it is.

@@ -1,0 +1,81 @@
+---
+kind: section
+title: "super() and cooperative multiple inheritance"
+order: 4
+moduleSlug: "14-inheritance-mro"
+---
+
+The single most important sentence about `super()`: **`super()` does not mean "my parent." It means "the next class in the MRO, starting after me."**
+
+With single inheritance the two happen to be identical, which is why every tutorial gets away with the sloppy "call the parent" explanation. With multiple inheritance they diverge — and relying on the sloppy mental model produces code that silently skips classes in the chain.
+
+```python
+class A:
+    def __init__(self) -> None:
+        print("A.__init__")
+
+class B(A):
+    def __init__(self) -> None:
+        print("B.__init__")
+        super().__init__()      # who runs next?
+
+class C(A):
+    def __init__(self) -> None:
+        print("C.__init__")
+        super().__init__()      # who runs next?
+
+class D(B, C):
+    def __init__(self) -> None:
+        print("D.__init__")
+        super().__init__()
+
+>>> D()
+D.__init__
+B.__init__
+C.__init__
+A.__init__
+```
+
+Four classes, four prints, in MRO order. Notice what `B`'s `super().__init__()` call did: it did *not* call `A.__init__`. It called `C.__init__`, because `C` is the class that comes after `B` in `D`'s MRO. `B` has no textual mention of `C` anywhere; the linkage happens entirely through the MRO that `D` constructs.
+
+This is **cooperative multiple inheritance**. Every class in the chain calls `super()`. Each class handles its own work, delegates the rest via `super()`, and the MRO decides who runs next. The chain terminates naturally at `object`'s `__init__`, which does nothing (when called with no arguments) and closes the loop.
+
+Break the cooperation anywhere — one class forgets `super().__init__()` — and everything after that class in the MRO is silently skipped. That is a real bug and easy to make: you write a base class thinking "nothing comes after me, there's nothing to super to," someone later plugs it into a mixin chain, and now half the initialization is dead.
+
+**Argument passing.** The cleanest convention is for every cooperative `__init__` to accept `*args, **kwargs` and forward them:
+
+```python
+class EventEmitter:
+    def __init__(self, *args, **kwargs) -> None:
+        self._handlers = {}
+        super().__init__(*args, **kwargs)
+
+class Timestamped:
+    def __init__(self, *args, **kwargs) -> None:
+        self.created_at = time.time()
+        super().__init__(*args, **kwargs)
+```
+
+Each mixin pulls out any kwargs it cares about (or ignores them, if it has nothing to parse), then passes the rest through. The final stop is `object.__init__`, which raises if it's handed any unconsumed arguments — so if a kwarg makes it all the way to the bottom, you get a clear error pointing at the name.
+
+The "call parent directly" anti-pattern. In a cooperative chain, *never* do this:
+
+```python
+class B(A):
+    def __init__(self):
+        A.__init__(self)       # bypasses the MRO!
+```
+
+If `B` is ever used as one parent of a multi-inheritance subclass, the call to `A.__init__` jumps over anything that was supposed to run between `B` and `A` in the MRO. This is one of the subtle ways "the code worked in the tests, broke in production when someone subclassed it" happens. Use `super()` unless you have a documented, understood reason not to.
+
+Designing cooperative base classes. The rules:
+
+1. Every `__init__` calls `super().__init__(*args, **kwargs)` as its last (or near-last) line.
+2. Each class only consumes the kwargs it owns, and forwards the rest.
+3. Methods that expect to be extended by mixins also use `super()` — for example, an `emit` method that a `LoggableMixin` wants to wrap would itself call `super().emit(...)` so the chain continues.
+4. Don't assume a specific class order; the MRO is whatever the concrete subclass declares.
+5. Don't set attributes the subclass should already have; don't read attributes the subclass hasn't set yet.
+
+If you follow these, your class composes into any inheritance graph without surprises. If you violate them, the first person to use your class in a mixin chain will wonder why their emits aren't being logged.
+
+> **Note:** `super()` with no arguments only works inside a method defined in a class body — the compiler fills in the implicit `__class__` cell. Outside of that (e.g. from a function patched onto a class at runtime) you have to spell it: `super(ThisClass, self).method(...)`.

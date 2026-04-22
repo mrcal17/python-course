@@ -1,0 +1,132 @@
+---
+kind: section
+title: "str methods worth knowing"
+order: 3
+moduleSlug: "05-strings-bytes-unicode"
+---
+
+`str` has about 45 methods. You'll use maybe a dozen constantly. Here are the ones that repay learning the fine print.
+
+### split, rsplit, partition
+
+`split` is the workhorse, but its defaults differ in a useful way from what you might expect:
+
+```python
+>>> "  a  b  c ".split()         # no arg: whitespace, collapses runs
+['a', 'b', 'c']
+>>> "a,b,,c".split(",")           # explicit sep: empty strings kept
+['a', 'b', '', 'c']
+>>> "a,b,c,d".split(",", 2)       # maxsplit limits the number of splits
+['a', 'b', 'c,d']
+>>> "a,b,c,d".rsplit(",", 2)     # split from the right
+['a,b', 'c', 'd']
+```
+
+`partition` is the split you want when you care about "before the separator, the separator itself, after the separator" — exactly three parts, always:
+
+```python
+>>> "key=value=more".partition("=")
+('key', '=', 'value=more')
+>>> "no separator".partition("=")
+('no separator', '', '')          # separator missing: last two are empty
+```
+
+This is often cleaner than `split("=", 1)` because you can unpack directly into three names, and the "not found" case is unambiguous.
+
+### join
+
+`join` goes the other direction. The fine print: the separator is the *string you call it on*, not an argument. This reads backwards at first but works well in practice.
+
+```python
+>>> ", ".join(["a", "b", "c"])
+'a, b, c'
+>>> "".join(["a", "b", "c"])
+'abc'
+>>> "-".join(str(n) for n in range(5))
+'0-1-2-3-4'
+```
+
+Every element must already be a `str`. Joining a list of ints raises; `map(str, ...)` or a genexp with `str()` is the idiomatic fix.
+
+### replace, translate
+
+`replace` is simple and fast for single substitutions:
+
+```python
+>>> "hello world".replace("world", "Python")
+'hello Python'
+>>> "aaa".replace("a", "b", 2)      # max 2 replacements
+'bba'
+```
+
+For *many* single-character substitutions, `translate` with a `str.maketrans` table is much faster than chained `replace` calls:
+
+```python
+>>> table = str.maketrans("aeiou", "AEIOU")
+>>> "hello world".translate(table)
+'hEllO wOrld'
+>>> table = str.maketrans("", "", "aeiou")    # third arg = delete
+>>> "hello world".translate(table)
+'hll wrld'
+```
+
+### strip, lstrip, rstrip
+
+Strip whitespace by default, or pass a string of characters to strip any combination of them:
+
+```python
+>>> "   hello   ".strip()
+'hello'
+>>> ">>> hello <<<".strip("<> ")
+'hello'
+>>> "data.csv".rstrip(".csv")     # TRAP — strips characters, not a suffix
+'data'                             # but also strips '.csv' from any end!
+>>> "abcdef.csv".rstrip(".csv")
+'abcdef'
+>>> "ccc.csv".rstrip(".csv")
+''
+```
+
+The last one is a classic bug. `rstrip` takes a *set of characters* to strip, not a suffix. For "remove this exact suffix" use `removesuffix` (Python 3.9+):
+
+```python
+>>> "ccc.csv".removesuffix(".csv")
+'ccc'
+>>> "file.txt".removesuffix(".csv")     # no match: string unchanged
+'file.txt'
+```
+
+There's a `removeprefix` counterpart. Use these, not `strip`, when you mean suffix/prefix.
+
+### startswith, endswith — the tuple trick
+
+Both take a single string — or a **tuple** of strings, checking if any of them match. This is much cleaner than chained `or`:
+
+```python
+>>> name = "report.tar.gz"
+>>> name.endswith((".tar.gz", ".zip", ".tgz"))
+True
+>>> "a_private_name".startswith(("_", "__"))
+True
+```
+
+A set or list won't work here — it must be a tuple. It's one of the few places in Python where the distinction matters.
+
+### casefold — the correct caseless compare
+
+`lower()` is not always enough for caseless comparison. Some letters have case distinctions that require more than just "drop case." The canonical example is the German `ß`, which uppercases to `SS`:
+
+```python
+>>> "straße".lower()
+'straße'
+>>> "STRASSE".lower()
+'strasse'
+>>> "straße".lower() == "STRASSE".lower()
+False
+>>> "straße".casefold() == "STRASSE".casefold()
+True
+```
+
+`casefold` is `lower` with extra rules for exactly these cases. For user-facing equality — "is this the same word, ignoring case?" — prefer `casefold`. For ASCII-only code where speed matters and you're sure about input, `lower` is fine.
+
+> **Note:** All of these methods return new strings. `str` is immutable. `s.replace(...)` does not change `s`; it gives you a new string and leaves `s` alone. If you write `s.replace("a", "b")` on its own line and then wonder why nothing changed, that's why — you need `s = s.replace("a", "b")`.

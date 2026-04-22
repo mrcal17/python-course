@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Context Managers"
+order: 16
+---
+
+Every program that touches the outside world runs into the same problem: you acquire a resource, do some work, and then you have to give the resource back — *no matter what happens in between*. A file needs to be closed. A lock needs to be released. A database transaction needs to commit or roll back. A mocked function needs to be un-mocked when the test is over. Pattern-wise it's always the same: **setup, then guaranteed teardown**, with the teardown running on success, on exception, on early `return`, on every exit path you can imagine.
+
+The traditional answer to this is `try` / `finally`. It works, but it has real problems. The setup code and the teardown code live in different places, so readers have to scan for the matching pair. It's easy to forget the `finally`, or to put it in the wrong scope, or to nest three of them and stop being sure which resource gets cleaned up when. A block that opens a file, takes a lock, and starts a transaction needs three nested `try` / `finally` layers to be correct, and one missing `finally` is a silent leak.
+
+The `with` statement is Python's answer. It takes "acquire, use, guaranteed release" and turns it into a first-class language construct. The protocol behind it — two dunder methods, `__enter__` and `__exit__` — is deliberately tiny. Any object that implements them is a **context manager**, and any `with` block is a guarantee that `__exit__` will run, exception or no exception, on every exit path.
+
+The payoff is larger than "it closes files for me." Once you see `with` as a pattern rather than a file-specific trick, it starts showing up everywhere. Database connections expose transactions as context managers (`with conn.transaction(): ...` — commit on success, rollback on exception). `threading.Lock` is a context manager (`with lock: ...` — release on every exit). `unittest.mock.patch` is a context manager (`with patch(...): ...` — unmock on exit). Your test fixtures, your temporary configuration overrides, your "redirect stdout for a block" utilities — all context managers. Anywhere you catch yourself thinking "I need to set something up and reliably undo it later," the right Python reflex is `with`.
+
+This module covers the protocol itself, the two main ways to write a context manager (a class with `__enter__` / `__exit__`, or a generator with `@contextlib.contextmanager`), how to compose multiple context managers with parenthesized `with` and `ExitStack`, the `contextlib` helpers you'll use constantly, and the patterns that turn `with` into a go-to tool for transactions, locks, mocks, scoped config, and resource pools. The capstone builds a `ScopedConfig` system — a temporary-override mechanism that reads as cleanly as `with config.override(level="debug"):`.
+
+Use the table of contents below to work through each section.

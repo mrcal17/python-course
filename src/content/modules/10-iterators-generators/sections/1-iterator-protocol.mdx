@@ -1,0 +1,69 @@
+---
+kind: section
+title: "The iterator protocol"
+order: 1
+moduleSlug: "10-iterators-generators"
+---
+
+The iterator protocol is two methods and one exception.
+
+- `__iter__(self)` — called by the built-in `iter(x)`. Must return an **iterator**.
+- `__next__(self)` — called by the built-in `next(it)`. Must return the next value, or raise `StopIteration` if there is no next value.
+- `StopIteration` — the sentinel exception that says "I'm done." Catching it is the built-in machinery's job, not yours.
+
+That's the whole protocol. Every `for` loop in Python is desugared to roughly this:
+
+```python
+# for x in thing: body
+_it = iter(thing)
+while True:
+    try:
+        x = next(_it)
+    except StopIteration:
+        break
+    body
+```
+
+`iter(thing)` calls `thing.__iter__()` and expects an iterator back. `next(_it)` calls `_it.__next__()` and gets the next value (or stops the loop when `StopIteration` fires). No magic, no registration — the built-ins route to the dunders, exactly like in Module 1.
+
+Here's the protocol implemented by hand:
+
+```python
+class CountUpTo:
+    def __init__(self, n: int) -> None:
+        self.n = n
+
+    def __iter__(self):
+        # Return an iterator. We return self, which means this class is
+        # BOTH an iterable and an iterator (see the next section for why
+        # that is often a mistake).
+        self._i = 0
+        return self
+
+    def __next__(self):
+        if self._i >= self.n:
+            raise StopIteration
+        value = self._i
+        self._i += 1
+        return value
+```
+
+```python
+>>> c = CountUpTo(3)
+>>> list(c)
+[0, 1, 2]
+>>> next(iter(CountUpTo(2)))
+0
+```
+
+A few things worth noticing.
+
+**`next` returns one value per call, or raises.** It does not return a sentinel like `None` — a legitimate value of `None` would be indistinguishable from "done." The exception is the signal.
+
+**Iteration is pull-based.** The consumer drives. The iterator is passive until asked. This is what makes laziness possible: no value is computed until someone calls `next`.
+
+**The built-in machinery catches `StopIteration` for you.** Inside a `for` loop, `list()`, `sum()`, `min()`, unpacking — anything iterating — the exception is silently consumed. You should never catch `StopIteration` yourself in a loop; just let the loop end. (You may occasionally see it caught inside a generator body, where it has a subtle interaction with PEP 479 — covered much later.)
+
+**`iter()` is how you start.** You can call it on anything that is iterable to get a fresh iterator. If an object is already an iterator, `iter()` typically returns it unchanged — but that's a consequence of how the object implements `__iter__`, not a language rule.
+
+> **Note:** there is a second form of `iter` — `iter(callable, sentinel)` — that repeatedly calls the callable until it returns the sentinel. It's a concise way to turn a poll-style API into an iterator, e.g. reading from a socket until EOF. We'll use it in section 7.

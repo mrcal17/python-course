@@ -1,0 +1,483 @@
+- id: q01
+  type: mcq
+  question: "What is Python bytecode?"
+  choices:
+    - "Machine code emitted by a just-in-time compiler, directly executable by the CPU."
+    - "A compact, portable instruction stream for a stack-based virtual machine that CPython executes; it is what lives in `.pyc` files."
+    - "A register-based intermediate representation used only during source parsing."
+    - "The binary output produced by `pickle.dumps` for Python source files."
+  answer: 1
+  explanation: "CPython compiles source text to bytecode — instructions for a stack-based VM — and the VM executes those instructions. `.pyc` files cache the bytecode so subsequent imports skip the compile step. It is not machine code and is not executed by the CPU directly; the interpreter loop (`ceval.c`) dispatches each opcode."
+  section: "1-bytecode-dis"
+  sectionTitle: "Bytecode and dis"
+
+- id: q02
+  type: mcq
+  question: "Inside a function body, which opcode sequence most likely reflects `return a + b` where `a` and `b` are parameters?"
+  choices:
+    - "`LOAD_GLOBAL a`, `LOAD_GLOBAL b`, `BINARY_OP +`, `RETURN_VALUE`."
+    - "`LOAD_FAST a`, `LOAD_FAST b`, `BINARY_OP +`, `RETURN_VALUE`."
+    - "`LOAD_CONST a`, `LOAD_CONST b`, `BINARY_OP +`, `RETURN_VALUE`."
+    - "`LOAD_NAME a`, `LOAD_NAME b`, `BINARY_OP +`, `RETURN_VALUE`."
+  answer: 1
+  explanation: "Parameters are local variables. Local variable access compiles to `LOAD_FAST`, which indexes a C array of the frame's locals — essentially free. Globals use `LOAD_GLOBAL` (a dict lookup). Constants use `LOAD_CONST`. That `LOAD_FAST`-vs-`LOAD_GLOBAL` gap is why the local-cache micro-optimization (`_len = len` at top of function) exists."
+  section: "1-bytecode-dis"
+  sectionTitle: "Bytecode and dis"
+
+- id: q03
+  type: mcq
+  question: "`sys.getsizeof(0)` returns 28 on CPython 3.12 (64-bit). Why so many bytes for a value that fits in 1 bit?"
+  choices:
+    - "Python uses 224-bit integers internally."
+    - "Every Python object has a header — at minimum a reference count and a type pointer — and `int` adds a length field for its variable-size digit array. The 28 bytes are header plus a single digit word."
+    - "CPython allocates 28 bytes as padding so all objects align to a cache line."
+    - "`getsizeof` reports the size of the variable name's slot in the frame, not the object itself."
+  answer: 1
+  explanation: "Every `PyObject` carries a refcount and a type pointer (16 bytes on 64-bit builds). Variable-size types like `PyLongObject` add a length field. The digit array holds at least one word. Together that lands at 28 bytes for small ints. Larger ints are bigger — `sys.getsizeof(2**120)` grows the digit array and returns a larger size."
+  section: "2-object-layout"
+  sectionTitle: "Object layout"
+
+- id: q04
+  type: mcq
+  question: "You delete the last reference to a file object that you opened in read mode. What happens on standard CPython?"
+  choices:
+    - "Nothing — the file stays open until the garbage collector runs, possibly minutes later."
+    - "The file is closed immediately; CPython uses reference counting, and when the refcount hits zero the object is freed and its finalizer (which closes the OS file descriptor) runs right away."
+    - "A `ResourceWarning` is raised and the program halts until the file is explicitly closed."
+    - "CPython leaks the file descriptor until interpreter shutdown."
+  answer: 1
+  explanation: "Reference counting gives you deterministic, prompt cleanup: when the last reference drops, the object is freed immediately and its cleanup logic runs right then. This is why patterns like `for line in open('f.txt'):` happen to work even without `with`. It is also CPython-specific — PyPy and Jython use tracing GC and do not guarantee prompt finalization — which is why you should still always use `with`."
+  section: "3-refcounting"
+  sectionTitle: "Reference counting"
+
+- id: q05
+  type: mcq
+  question: "You create two lists and make them reference each other: `a.append(b); b.append(a)`. Then you `del a; del b`. What does CPython do?"
+  choices:
+    - "Immediately frees both lists via reference counting."
+    - "Leaks both lists forever; reference counting cannot handle cycles."
+    - "Leaves both lists in memory until the cyclic garbage collector runs a generational sweep, which eventually reclaims them."
+    - "Raises `RuntimeError` about an unreclaimable cycle."
+  answer: 2
+  explanation: "Reference counting alone is blind to cycles — after the `del` both lists still have refcount 1 (they refer to each other). CPython's secondary cyclic GC, which runs generationally on allocation thresholds, walks the heap and detects such unreachable cycles. The cycle is eventually collected; it's not freed promptly the way non-cyclic garbage would be. Pre-2.0 Python had no cyclic GC, and this pattern leaked."
+  section: "4-cyclic-gc"
+  sectionTitle: "The cyclic garbage collector"
+
+- id: q06
+  type: mcq
+  question: "Why is iterating a Python `list` of one million floats dramatically slower than iterating a NumPy `float64` array of the same size?"
+  choices:
+    - "NumPy bypasses the GIL; Python lists do not."
+    - "A Python list stores pointers to individual `PyFloatObject`s scattered across the heap, so iteration pointer-chases and suffers cache misses; a NumPy array stores the doubles contiguously in a single buffer with excellent cache locality."
+    - "Python performs a `hash()` call for each element during iteration."
+    - "The GC is triggered once per element for lists but not for arrays."
+  answer: 1
+  explanation: "A list is a contiguous array of `PyObject*` pointers. The target objects — the actual floats — live elsewhere, each with its own 24-byte header, allocated at different times. The CPU has to chase pointers across the heap, each dereference is a potential cache miss. NumPy stores raw doubles end-to-end; sequential iteration streams cleanly. The arithmetic cost is similar; the memory-access pattern is the whole story."
+  section: "5-cache-locality"
+  sectionTitle: "List, dict, and cache locality"
+
+- id: q07
+  type: mcq
+  question: "Which of the following is the closest description of the 'specializing adaptive interpreter' introduced in CPython 3.11 (PEP 659)?"
+  choices:
+    - "A JIT that compiles Python functions to native machine code the first time they are called."
+    - "A feature that rewrites bytecode offline, before execution, based on static type annotations."
+    - "A mechanism that observes which types actually flow through each bytecode instruction at run time and substitutes a type-specialized version of that instruction in place; it can deoptimize if the assumption is violated."
+    - "A toggle that disables the GIL for hot loops."
+  answer: 2
+  explanation: "The specializing interpreter watches each call-site/opcode location, notices the types it sees in practice (e.g. this `BINARY_OP` always adds two `int`s), and swaps in a specialized opcode like `BINARY_OP_ADD_INT` that skips the generic dispatch. If the assumption breaks (a `str` shows up), it deoptimizes back to the generic form. It is adaptive, not offline, and it is not a full JIT — it still interprets, just with smarter opcodes."
+  section: "6-3.11-3.12-perf"
+  sectionTitle: "Recent perf improvements"
+
+- id: q08
+  type: mcq
+  question: "You define `class Node: ...` and create a reference cycle between instances, then `del` the names. Which statement is most accurate on modern CPython?"
+  choices:
+    - "The objects leak permanently until interpreter shutdown."
+    - "They are freed as soon as the names are `del`-ed."
+    - "They remain alive until a cyclic GC pass collects them; this is reliable in CPython today, but not free — the cycle survives longer and collection itself has cost."
+    - "Defining `__del__` makes them collectable; without `__del__` they leak."
+  answer: 2
+  explanation: "Modern CPython's generational cyclic collector reliably cleans up such cycles — they are not permanent leaks. But they are not freed at `del` time either: they wait for the next collection pass of the generation they live in. Historically, `__del__` used to *prevent* cycle collection (pre-3.4), which is the opposite of the wording in choice D. Tight-inner-loop code that allocates many cyclic structures may see noticeable GC cost in a profile."
+  section: "4-cyclic-gc"
+  sectionTitle: "The cyclic garbage collector"
+
+- id: q09
+  type: mcq
+  question: "Which integers does CPython preallocate and cache so that `a is b` returns `True` for two separately written literals with the same value?"
+  choices:
+    - "Only `0` and `1`."
+    - "All integers from `-5` through `256`, inclusive."
+    - "All integers that fit in a C `int`."
+    - "None — every literal is a separately allocated object."
+  answer: 1
+  explanation: "CPython preallocates one `PyLongObject` for each int in `[-5, 256]`. Every literal `5` in your code reuses the single cached `5`, so `a is b` says `True` even for values you never explicitly shared. Outside that range every literal is allocated fresh, so `257 is 257` is typically `False` (outside certain compile-time constant-folding contexts). This is an implementation detail, and is exactly why you should use `==` rather than `is` for value comparison."
+  section: "2-object-layout"
+  sectionTitle: "Object layout"
+
+- id: q10
+  type: mcq
+  question: "Why is `sys.getrefcount(x)` usually one higher than you'd expect?"
+  choices:
+    - "CPython adds a permanent leak of +1 to every object as a safety margin."
+    - "`sys.getrefcount(x)` receives `x` as a function argument, which itself increments the refcount for the duration of the call."
+    - "Python doubles refcounts internally to avoid off-by-one bugs."
+    - "The count includes the object's own `__dict__`."
+  answer: 1
+  explanation: "The act of calling `getrefcount(x)` passes `x` as an argument, which creates a reference. That reference exists for the duration of the call and shows up in the count. So a just-created object bound to one name shows refcount 2 — the name binding plus the argument. Subtract 1 mentally to reason about 'real' outstanding references."
+  section: "3-refcounting"
+  sectionTitle: "Reference counting"
+
+- id: q11
+  type: predict-output
+  code: |
+    x = 5
+    y = 5
+    print(x is y)
+
+    a = 1000
+    b = 1000
+    print(a is b)
+  accepted:
+    - "True\nFalse"
+    - "True\nFalse\n"
+  explanation: "CPython caches integers in `[-5, 256]` — `5` is one of those, so `x` and `y` are the same cached object and `x is y` is `True`. `1000` is outside the cache, so `a` and `b` are separately allocated objects and `a is b` is `False` (though `a == b` is still `True`). This is exactly why you must never use `is` to compare values — only for identity comparisons with singletons like `None`."
+  section: "2-object-layout"
+  sectionTitle: "Object layout"
+
+- id: q12
+  type: predict-output
+  code: |
+    import sys
+
+    x = object()
+    n1 = sys.getrefcount(x)
+    y = x
+    n2 = sys.getrefcount(x)
+    del y
+    n3 = sys.getrefcount(x)
+    print(n1, n2, n3)
+  accepted:
+    - "2 3 2"
+    - "2 3 2\n"
+  explanation: "Freshly created `x` has one name binding plus the argument passed to `getrefcount`, so `n1` is 2. Binding `y = x` adds one more reference, so `n2` is 3. After `del y` the reference through `y` is gone and we're back to 2. The 'real' counts are 1, 2, 1 — the argument reference is the +1 in each call."
+  section: "3-refcounting"
+  sectionTitle: "Reference counting"
+
+- id: q13
+  type: predict-output
+  code: |
+    import sys
+    print(sys.getsizeof(0))
+    print(sys.getsizeof(1))
+    print(sys.getsizeof(0) == sys.getsizeof(1))
+  accepted:
+    - "28\n28\nTrue"
+    - "28\n28\nTrue\n"
+  explanation: "On 64-bit CPython 3.12, `sys.getsizeof(0)` and `sys.getsizeof(1)` both return 28: refcount field + type pointer (16 bytes) + length field + a one-word digit array. Both `0` and `1` fit in a single digit word, so they take the same amount of memory. Larger ints like `2**120` grow the digit array and produce a larger size."
+  section: "2-object-layout"
+  sectionTitle: "Object layout"
+
+- id: q14
+  type: predict-output
+  code: |
+    import gc
+
+    class Node:
+        def __init__(self):
+            self.peer = None
+
+    a = Node()
+    b = Node()
+    a.peer = b
+    b.peer = a
+
+    del a, b
+    collected = gc.collect()
+    print(collected >= 2)
+  accepted:
+    - "True"
+    - "True\n"
+  explanation: "Before `del a, b`, each node had refcount 2 (a local name plus a peer pointer). After `del`, each still has refcount 1 from its peer — refcounting can't free the cycle. Calling `gc.collect()` runs the cyclic collector, which walks the tracked objects, detects the unreachable cycle, and frees both nodes. `gc.collect()` returns the number of objects reclaimed, which includes at least the two `Node`s — possibly more if intermediate structures were also collected."
+  section: "4-cyclic-gc"
+  sectionTitle: "The cyclic garbage collector"
+
+- id: q15
+  type: predict-output
+  code: |
+    d = {}
+    d["z"] = 1
+    d["a"] = 2
+    d["m"] = 3
+    print(list(d))
+  accepted:
+    - "['z', 'a', 'm']"
+    - "['z', 'a', 'm']\n"
+  explanation: "Since Python 3.7, dict iteration order is a language guarantee: keys come out in insertion order. Earlier versions (3.6 CPython specifically) already did this in practice because of the compact-dict implementation, but 3.7 promoted it to a language spec. The order is NOT sorted; it is insertion-ordered. If you want sorted iteration, use `sorted(d)`."
+  section: "5-cache-locality"
+  sectionTitle: "List, dict, and cache locality"
+
+- id: q16
+  type: predict-output
+  code: |
+    import dis
+
+    def f(a, b):
+        return a + b
+
+    # We look for a specific opcode name in the disassembly
+    out = dis.Bytecode(f)
+    names = [ins.opname for ins in out]
+    print("LOAD_FAST" in names)
+    print("LOAD_GLOBAL" in names)
+  accepted:
+    - "True\nFalse"
+    - "True\nFalse\n"
+  explanation: "`a` and `b` are function parameters, which means they are local variables. Accessing a local compiles to `LOAD_FAST`. Nothing in the function body references a global, so there is no `LOAD_GLOBAL`. If you rewrote the function as `return len(a) + len(b)`, `len` would appear as a `LOAD_GLOBAL` because it lives in `builtins`."
+  section: "1-bytecode-dis"
+  sectionTitle: "Bytecode and dis"
+
+- id: q17
+  type: predict-output
+  code: |
+    import gc
+
+    class Leaf:
+        pass
+
+    leaf = Leaf()
+    cycle = []
+    cycle.append(cycle)
+
+    print(gc.is_tracked(leaf))
+    print(gc.is_tracked(cycle))
+    print(gc.is_tracked(42))
+    print(gc.is_tracked("hello"))
+  accepted:
+    - "True\nTrue\nFalse\nFalse"
+    - "True\nTrue\nFalse\nFalse\n"
+  explanation: "The cyclic GC only tracks objects that could plausibly participate in a cycle: mutable containers and instances of user classes (their `__dict__`s are mutable). Instances of `Leaf` and `list`s are tracked. Immutable atomic values — `int`, `str`, `float`, `bytes` — cannot form cycles, so the GC does not bother with them, saving tracking overhead. This is why the cyclic GC is cheaper than a naive implementation would be."
+  section: "4-cyclic-gc"
+  sectionTitle: "The cyclic garbage collector"
+
+- id: q18
+  type: predict-output
+  code: |
+    import sys
+    a = []
+    b = [1, 2, 3]
+    print(sys.getsizeof(a) < sys.getsizeof(b))
+    print(sys.getsizeof(a) > 0)
+  accepted:
+    - "True\nTrue"
+    - "True\nTrue\n"
+  explanation: "An empty list is NOT free — `sys.getsizeof([])` returns 56 on 64-bit CPython 3.12 (object header + list bookkeeping for capacity, length, and a possibly-null data pointer). A list with 3 elements is larger (88 bytes) because of the 3 pointer slots. Both comparisons are `True`. Remember: `getsizeof` reports the list object itself, not including the objects it points to — the `PyLongObject`s for 1, 2, 3 are separate 28-byte allocations elsewhere."
+  section: "2-object-layout"
+  sectionTitle: "Object layout"
+
+- id: q19
+  type: fix-bug
+  prompt: "The `Graph` class creates reference cycles between nodes. `count_leaks_after_del` is supposed to return the number of unreachable cyclic objects that needed the GC to reclaim them. It currently returns 0, missing the cycle entirely. Fix it. Hint: reference counting alone can't see cycles — you need to trigger the cyclic collector explicitly."
+  starter: |
+    import gc
+
+    class Node:
+        def __init__(self):
+            self.peer = None
+
+    def count_leaks_after_del():
+        a = Node()
+        b = Node()
+        a.peer = b
+        b.peer = a
+        del a, b
+        # Refcounting alone: are both nodes freed?
+        # Return how many were actually reclaimed by the cyclic collector.
+        return 0  # BUG: never actually runs the collector
+  tests: |
+    def test_cycle_requires_gc_collect():
+        n = count_leaks_after_del()
+        assert n >= 2
+    def test_returns_an_int():
+        n = count_leaks_after_del()
+        assert isinstance(n, int)
+    def test_collect_is_called():
+        import gc
+        # After two Nodes mutually reference each other and are del-ed,
+        # gc.collect() must be what reclaims them.
+        n = count_leaks_after_del()
+        assert n >= 2
+  explanation: "The fix is to call `gc.collect()` explicitly and return its result. The canonical shape is `return gc.collect()` on the last line of the function — `gc.collect()` returns the number of unreachable objects it reclaimed, which includes the two `Node`s in the cycle. Before `del`, each node had refcount 2 (local name + peer); after `del`, refcount 1 (just peer) — refcounting hangs. The cyclic GC finds them by walking tracked references and detecting the unreachable cycle."
+  section: "4-cyclic-gc"
+  sectionTitle: "The cyclic garbage collector"
+
+- id: q20
+  type: fix-bug
+  prompt: "`lookup_fast` is supposed to look up a name in a local-like namespace as fast as possible. The author reached for the global dict, not realizing this compiles to a `LOAD_GLOBAL` — a much slower path than local access. Refactor so the lookup uses a local variable bound once, and verify by counting the `LOAD_GLOBAL` opcodes in the disassembly."
+  starter: |
+    import dis
+
+    CONFIG = {"mode": "fast", "retries": 3}
+
+    def lookup_fast(key):
+        # Reaches for the global CONFIG every call -> LOAD_GLOBAL
+        return CONFIG[key]
+
+    def count_load_global(fn):
+        return sum(1 for ins in dis.Bytecode(fn) if ins.opname == "LOAD_GLOBAL")
+  tests: |
+    def test_lookup_still_works():
+        assert lookup_fast("mode") == "fast"
+        assert lookup_fast("retries") == 3
+    def test_function_has_no_load_global_for_config():
+        # After refactoring, CONFIG should be captured as a default-arg or
+        # closure-local so the hot path is LOAD_FAST, not LOAD_GLOBAL.
+        globals_count = count_load_global(lookup_fast)
+        assert globals_count == 0
+  explanation: "A common idiom is to bind the global as a default argument, turning it into a local in the function body. Rewrite as `def lookup_fast(key, _config=CONFIG): return _config[key]`. Inside the function, `_config` is a local parameter, so its access compiles to `LOAD_FAST` instead of `LOAD_GLOBAL`. The `count_load_global(lookup_fast)` check then returns 0. This pattern (`_len=len`, `_cfg=CONFIG`, etc.) is the classic micro-optimization you'll see in hot loops in the standard library."
+  section: "1-bytecode-dis"
+  sectionTitle: "Bytecode and dis"
+
+- id: q21
+  type: fix-bug
+  prompt: "`Handle` is supposed to open a file and close it when the handle object is destroyed. The author used `__del__`, and the tests observe two failure modes: if `open()` raises, a mysterious `AttributeError` pops up in `__del__`; and the file closing is not guaranteed to happen at a predictable time on non-CPython implementations. Fix both issues."
+  starter: |
+    class Handle:
+        def __init__(self, path):
+            self.f = open(path)
+        def __del__(self):
+            self.f.close()  # ignores errors in open(), not portable timing
+
+        def read(self):
+            return self.f.read()
+  tests: |
+    def test_read_works(tmp_path):
+        p = tmp_path / "x.txt"
+        p.write_text("hello")
+        # Handle should support context-manager usage (with-statement).
+        with Handle(str(p)) as h:
+            assert h.read() == "hello"
+    def test_file_closes_deterministically_via_with(tmp_path):
+        p = tmp_path / "x.txt"
+        p.write_text("hi")
+        with Handle(str(p)) as h:
+            pass
+        # After the with-block, the file must be closed regardless of impl.
+        assert h.f.closed
+    def test_open_failure_does_not_mask_error(tmp_path):
+        import pytest
+        with pytest.raises(FileNotFoundError):
+            Handle(str(tmp_path / "missing"))
+  explanation: "Replace `__del__` with `__enter__` / `__exit__`. Context managers give deterministic, portable cleanup regardless of the implementation — the `with` block is what triggers `close()`, not the garbage collector's timing. Minimal fix: add `def __enter__(self): return self` and `def __exit__(self, *exc): self.f.close()`, and remove `__del__`. `__del__` bugs are especially ugly because exceptions in finalizers are swallowed by Python and only printed as warnings, so failures like 'open() raised before self.f was assigned, now __del__ tries to close a missing attribute' produce confusing error output."
+  section: "3-refcounting"
+  sectionTitle: "Reference counting"
+
+- id: q22
+  type: fix-bug
+  prompt: "`sum_floats` is a hot loop that should sum a long list of floats. It's about 3x slower than it needs to be because it repeatedly does a `LOAD_GLOBAL` for `sum` and a `LOAD_GLOBAL` for `math` inside the loop. Refactor to cache these lookups locally, and demonstrate via `dis` that the `LOAD_GLOBAL`s are gone from the inner function."
+  starter: |
+    import math
+    import dis
+
+    def sum_floats(batches):
+        totals = []
+        for batch in batches:
+            # These two lookups are LOAD_GLOBAL on every iteration
+            totals.append(math.fsum(batch))
+        return sum(totals)
+
+    def inner_load_globals(fn):
+        return [ins.argval for ins in dis.Bytecode(fn) if ins.opname == "LOAD_GLOBAL"]
+  tests: |
+    def test_result_correct():
+        assert abs(sum_floats([[0.1, 0.2], [0.3, 0.4]]) - 1.0) < 1e-9
+    def test_no_global_math():
+        # After refactoring, math.fsum should be bound to a local.
+        names = inner_load_globals(sum_floats)
+        # 'math' and 'sum' should no longer appear as LOAD_GLOBALs.
+        assert not any(n.endswith("math") for n in names)
+        assert "sum" not in names
+  explanation: "Bind the hot names as default arguments (or as plain locals at the top of the function). Example: `def sum_floats(batches, _fsum=math.fsum, _sum=sum):` and inside use `_fsum(batch)` and `_sum(totals)`. Default-argument capture happens once at def time, and references inside the body become `LOAD_FAST`. The disassembly will no longer mention `sum` or `math` in `LOAD_GLOBAL` instructions. This pattern is unnecessary for cold code but pays real dividends in inner loops that run millions of times."
+  section: "1-bytecode-dis"
+  sectionTitle: "Bytecode and dis"
+
+- id: q23
+  type: refactor
+  prompt: "`TraceNode` is an intrusively-linked graph node. In the current implementation, two-node cycles never get cleaned up by reference counting, and the project's memory grows because the programmer forgot cycles exist. Refactor to break the cycle proactively: add a `detach()` method that severs both directions of the peer link so refcounting can free the node promptly without waiting for `gc.collect()`. The tests must continue to pass."
+  starter: |
+    import gc
+
+    class TraceNode:
+        def __init__(self, name):
+            self.name = name
+            self.peer = None
+
+        def link(self, other):
+            self.peer = other
+            other.peer = self
+
+        # TODO: add detach() that cleanly breaks the cycle
+  tests: |
+    def test_link_creates_cycle():
+        a = TraceNode("a")
+        b = TraceNode("b")
+        a.link(b)
+        assert a.peer is b
+        assert b.peer is a
+    def test_detach_breaks_both_directions():
+        a = TraceNode("a")
+        b = TraceNode("b")
+        a.link(b)
+        a.detach()
+        assert a.peer is None
+        assert b.peer is None
+    def test_detach_allows_refcount_free_without_gc():
+        import weakref
+        a = TraceNode("a")
+        b = TraceNode("b")
+        a.link(b)
+        wa = weakref.ref(a)
+        wb = weakref.ref(b)
+        a.detach()
+        del a, b
+        # Without forcing gc.collect, both should already be freed:
+        assert wa() is None
+        assert wb() is None
+  explanation: "Add `def detach(self):` that sets `self.peer.peer = None` (if peer exists), then `self.peer = None`. Example:\n```\ndef detach(self):\n    if self.peer is not None:\n        other = self.peer\n        self.peer = None\n        other.peer = None\n```\nBy severing both directions, the reference count on each node drops to zero as soon as external references go away — no cyclic GC needed. The weakref test verifies this: after `detach()` and `del`, both `weakref`s dereference to `None` without any `gc.collect()` call. This is a standard technique in long-running systems where you want predictable cleanup timing and can't afford to wait for the generational GC."
+  section: "4-cyclic-gc"
+  sectionTitle: "The cyclic garbage collector"
+
+- id: q24
+  type: refactor
+  prompt: "`Record` stores user data in an instance `__dict__`. The program creates millions of `Record`s, and per-instance `__dict__` overhead is the dominant memory cost. Refactor to use `__slots__` so the memory layout replaces the per-instance dict with a fixed C array of slots. All tests must continue to pass."
+  starter: |
+    class Record:
+        def __init__(self, user_id, name, email):
+            self.user_id = user_id
+            self.name = name
+            self.email = email
+  tests: |
+    def test_attributes_work():
+        r = Record(1, "Alice", "a@x.com")
+        assert r.user_id == 1
+        assert r.name == "Alice"
+        assert r.email == "a@x.com"
+    def test_no_instance_dict():
+        r = Record(1, "A", "a@x.com")
+        assert not hasattr(r, "__dict__")
+    def test_cannot_add_arbitrary_attributes():
+        import pytest
+        r = Record(1, "A", "a@x.com")
+        with pytest.raises(AttributeError):
+            r.some_extra_field = 42
+  explanation: "Add `__slots__ = ('user_id', 'name', 'email')` as a class-level attribute. When a class defines `__slots__`, instances no longer get a `__dict__` — each named slot becomes a fixed C array position with a descriptor handling the attribute access. Trade-offs: no dynamic attribute creation (test 3 verifies this — `r.some_extra_field = 42` raises `AttributeError`), and you cannot mix `__slots__` with certain inheritance patterns. The gain is significant: for many small instances, `__slots__` can cut per-instance memory by 40-50%, and attribute access is slightly faster because it skips dict lookup."
+  section: "5-cache-locality"
+  sectionTitle: "List, dict, and cache locality"
+
+- id: q25
+  type: short-answer
+  question: "Given what you know about the specializing adaptive interpreter (3.11), reference counting plus the cyclic GC, and object layout, why is the generic advice 'just upgrade Python' often a reasonable first step when existing Python code feels slow? Cite at least two distinct mechanisms that get better across versions."
+  reference: "Upgrading pays off because CPython's interpreter and memory subsystems are under active, aggressive optimization, and the improvements land without any code changes. Specifically: (1) The specializing adaptive interpreter added in 3.11 (PEP 659) watches each opcode's types and substitutes faster specialized forms at run time — so the same `a + b` goes from a generic dispatch through `__add__` to a direct C integer-add, simply because you moved from 3.10 to 3.11. Real-world benchmarks improved roughly 25%. (2) The GC was made per-interpreter in 3.12 with threshold and algorithmic tuning, so cycle-heavy workloads pay less overhead. (3) Object sizes and allocator tuning have been improved incrementally — smaller objects, better free-list behavior — across several versions. (4) 3.12 and 3.13 laid groundwork for optional free-threaded (no-GIL) and subinterpreter parallelism that may matter for CPU-bound threaded code. None of these require rewriting any Python — they are interpreter-level wins, which is why upgrading is cheap compared to a rewrite or a switch to Cython/Numba/PyPy."
+  explanation: "A good answer names at least two of: specializing adaptive interpreter (3.11, PEP 659), per-interpreter GIL / subinterpreters (3.12, PEP 684), free-threaded CPython or JIT (3.13, PEPs 703/744), or incremental GC / object-layout improvements. Credit explanations that connect the mechanism to why no code change is needed (interpreter-level, automatic, adapts at run time). A weak answer just says 'new versions are faster' without naming which mechanism and why."
+  section: "6-3.11-3.12-perf"
+  sectionTitle: "Recent perf improvements"

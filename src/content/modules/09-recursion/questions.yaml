@@ -1,0 +1,484 @@
+- id: q01
+  type: mcq
+  question: "Which pair of ingredients must every correctly-written recursive function have?"
+  choices:
+    - "A decorator and a docstring."
+    - "A base case that returns without recursing, and a recursive case that reduces the input toward that base case."
+    - "At least two recursive calls per function body."
+    - "An explicit stack and a `while` loop."
+  answer: 1
+  explanation: "Every terminating recursion needs two ingredients: at least one base case that returns without calling itself (so recursion can stop), and a recursive case whose argument is strictly closer to a base case than the current argument (so the base case is eventually reached). Missing the first causes infinite recursion; failing to reduce causes the same symptom for a different reason."
+  section: "1-base-recursive"
+  sectionTitle: "Base and recursive cases"
+
+- id: q02
+  type: mcq
+  question: "Why does CPython not optimize tail calls into loops the way Scheme or Scala do?"
+  choices:
+    - "The CPython implementation lacks the compiler machinery to detect tail calls."
+    - "Guido van Rossum decided against TCO because it would lose traceback information and because Python programmers should express iteration as `for`/`while` loops rather than tail recursion."
+    - "Python's bytecode format does not support jumps, only function calls."
+    - "TCO would break generator functions."
+  answer: 1
+  explanation: "Tail-call optimization is a deliberate omission, not a technical limitation. Guido's public reasoning: TCO would throw away intermediate stack frames, crippling tracebacks; and it would encourage a functional style at odds with Python's loop-first iteration idioms. The consequence for your code: do not write deeply recursive linear algorithms in Python — each tail call eats a frame, and you'll hit `RecursionError`."
+  section: "2-no-tco"
+  sectionTitle: "Why Python has no tail-call optimization"
+
+- id: q03
+  type: mcq
+  question: "What is `sys.getrecursionlimit()` protecting against, and why does it exist as a Python-level check rather than relying on the operating system?"
+  choices:
+    - "It protects against infinite loops of any kind, recursive or iterative."
+    - "It protects against stack overflow on the C stack. Without it, runaway recursion would segfault the interpreter with no traceback; `RecursionError` is a friendly, catchable alternative raised before the C stack is exhausted."
+    - "It enforces a time limit on how long any single function may run."
+    - "It limits the total number of function calls in a program's lifetime."
+  answer: 1
+  explanation: "Every Python frame consumes C-stack space in the interpreter process. An unbounded recursion would blow the C stack and segfault the process — no traceback, no `finally` blocks. Python counts frames itself and raises `RecursionError` before the C stack is in danger, giving you a normal Python exception instead of a crash."
+  section: "3-recursion-limit"
+  sectionTitle: "The recursion limit"
+
+- id: q04
+  type: mcq
+  question: "Which of these problems is recursion the *clearest* tool for?"
+  choices:
+    - "Summing a flat list of 10,000 integers."
+    - "Computing a running average over a stream of events."
+    - "Traversing a directory tree to list every file under a root, descending into each subdirectory."
+    - "Counting the number of vowels in a string."
+  answer: 2
+  explanation: "Directory-tree traversal has recursive structure — each directory may contain subdirectories — and the recursive function (visit this directory, recurse into each subdirectory) mirrors that structure directly. The other three have *linear* structure; they're clearer and faster as plain loops, and they risk `RecursionError` if written recursively on large inputs."
+  section: "4-when-recursion-wins"
+  sectionTitle: "When recursion wins"
+
+- id: q05
+  type: mcq
+  question: "You memoize Fibonacci with `@functools.cache`. How does it change the asymptotic cost of `fib(n)`?"
+  choices:
+    - "No change — memoization is a runtime optimization, not an algorithmic one."
+    - "From O(n²) to O(n log n)."
+    - "From exponential (roughly O(φⁿ)) to linear O(n), because each argument 0..n is computed exactly once and then served from the cache."
+    - "From O(n) to O(log n)."
+  answer: 2
+  explanation: "Naive recursive Fibonacci revisits the same sub-problems exponentially often — `fib(30)` makes over a million calls, `fib(50)` is infeasible. Memoization stores each result the first time it's computed and returns it from the cache thereafter; the call graph collapses to n+1 distinct computations. This is also the essence of top-down dynamic programming."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q06
+  type: mcq
+  question: "`functools.cache` raises `TypeError` when you call a cached function with a list argument. Why?"
+  choices:
+    - "The cache is capped at a fixed size and lists are too large."
+    - "The cache uses the arguments as dictionary keys, and lists are unhashable because they are mutable (a mutating list would change its hash and corrupt the cache)."
+    - "Lists are banned by the `functools` module for security reasons."
+    - "The cache requires arguments to have a `__cache_key__` method."
+  answer: 1
+  explanation: "The cache is a dict keyed on arguments. Dict keys must be hashable, and Python's built-in lists, dicts, and sets are unhashable exactly because they're mutable: a list whose hash changed after insertion would become invisible to the container. To cache on list-like data, pass a tuple instead."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q07
+  type: mcq
+  question: "You define two functions `is_even` and `is_odd` at module scope, each calling the other. In which order must you define them, and why?"
+  choices:
+    - "`is_even` must come first because it's called first."
+    - "The order does not matter at definition time — name lookups inside a function body happen at *call* time, so as long as both are defined before either is called, mutual recursion works."
+    - "`is_odd` must come first because it contains the `True` base case."
+    - "They must be defined simultaneously using a single `def` statement."
+  answer: 1
+  explanation: "Python resolves names referenced inside a function body at call time, not at definition time. When the `def` runs, Python compiles `is_odd(n-1)` to bytecode that says 'at call time, look up the global `is_odd` and call it'. So mutual recursion works in either definition order, as long as both names are bound in the enclosing scope by the time either function is actually invoked. The one exception is default-argument expressions and decorators, which *are* evaluated at def-time."
+  section: "7-mutual-recursion"
+  sectionTitle: "Mutual recursion"
+
+- id: q08
+  type: mcq
+  question: "You are converting a recursive depth-first tree traversal into an iterative one using an explicit stack (a Python list with `.append`/`.pop`). You want the left subtree visited before the right. In what order should you push the children?"
+  choices:
+    - "Push the left child first, then the right."
+    - "Push the right child first, then the left — because a stack is LIFO, the last-pushed item is popped first, so the left child ends up on top."
+    - "It does not matter; any order produces the same traversal."
+    - "Push them both at once using `stack.extend([left, right])`."
+  answer: 1
+  explanation: "A stack is last-in-first-out: the most recently pushed item is popped next. To visit the left subtree first, it needs to be the last one pushed, which means you push the right child first. This is a surprising source of bugs when converting recursion to iteration — swap these two lines and you get a valid traversal but in the wrong order."
+  section: "5-recursion-to-iteration"
+  sectionTitle: "Converting recursion to iteration"
+
+- id: q09
+  type: mcq
+  question: "Which of the following is a legitimate reason to call `sys.setrecursionlimit(5000)`?"
+  choices:
+    - "A linearly recursive list-sum function hits `RecursionError` on a list of 1200 items."
+    - "You are parsing a legitimately deep JSON document whose nesting depth reliably exceeds 1000 levels, and rewriting the parser iteratively is infeasible."
+    - "As a defensive measure, so your program 'doesn't hit the limit'."
+    - "You think Python's default is 'too conservative' in general."
+  answer: 1
+  explanation: "Raising the limit is reasonable for a specific diagnosed need where the recursion depth is fundamentally driven by the data (deep JSON, deeply nested ASTs, genuinely deep trees). It is not reasonable for a linearly recursive function — that should be rewritten as a loop — and it is not reasonable as a defensive blanket, because a higher limit doesn't make your recursion correct; it just lets a bug eat more memory before failing."
+  section: "3-recursion-limit"
+  sectionTitle: "The recursion limit"
+
+- id: q10
+  type: mcq
+  question: "What does `functools.lru_cache(maxsize=128)` do differently from `functools.cache`?"
+  choices:
+    - "It is faster because it uses a fixed-size array instead of a dictionary."
+    - "It evicts the least-recently-used entry when the cache exceeds `maxsize`, whereas `cache` is an unbounded cache that stores every distinct argument forever."
+    - "It only works on functions with a single argument."
+    - "It runs the decorated function in a separate thread."
+  answer: 1
+  explanation: "Both decorators memoize, but `lru_cache(maxsize=N)` is bounded — once the cache has N entries, each new entry evicts the least-recently-used one. `cache` (new in 3.9) is equivalent to `lru_cache(maxsize=None)`: unbounded, grows forever. Use `lru_cache` when the argument space is large and you want to cap memory; use `cache` when the argument space is small and you want every distinct call remembered."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q11
+  type: predict-output
+  code: |
+    def fact(n):
+        if n == 0:
+            return 1
+        return n * fact(n - 1)
+
+    print(fact(0))
+    print(fact(5))
+  accepted:
+    - "1\n120"
+    - "1\n120\n"
+  explanation: "Base case: `fact(0)` returns `1` directly. Recursive case: `fact(5) = 5 * fact(4) = 5 * 4 * fact(3) = ... = 5 * 4 * 3 * 2 * 1 * 1 = 120`. The base case is what turns the chain of multiplications into a concrete number."
+  section: "1-base-recursive"
+  sectionTitle: "Base and recursive cases"
+
+- id: q12
+  type: predict-output
+  code: |
+    from functools import cache
+
+    @cache
+    def fib(n):
+        if n < 2:
+            return n
+        return fib(n - 1) + fib(n - 2)
+
+    print(fib(10))
+    info = fib.cache_info()
+    print(info.misses, info.hits)
+  accepted:
+    - "55\n11 8"
+    - "55\n11 8\n"
+  explanation: "`fib(10)` is 55. With memoization, each of the 11 distinct arguments 0..10 is computed exactly once (11 misses). Each subsequent reference — `fib(9)+fib(8)` references both once, `fib(8)` will be requested again by `fib(9)`'s own expansion, and so on — hits the cache. For `fib(10)` specifically the count is 8 hits. Without memoization this same function makes 177 calls; with memoization, 19."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q13
+  type: predict-output
+  code: |
+    def is_even(n):
+        if n == 0:
+            return True
+        return is_odd(n - 1)
+
+    def is_odd(n):
+        if n == 0:
+            return False
+        return is_even(n - 1)
+
+    print(is_even(4))
+    print(is_odd(4))
+    print(is_even(7))
+  accepted:
+    - "True\nFalse\nFalse"
+    - "True\nFalse\nFalse\n"
+  explanation: "Mutual recursion bottoms out at `n == 0` in one of the two functions. `is_even(4) -> is_odd(3) -> is_even(2) -> is_odd(1) -> is_even(0) -> True`. `is_odd(4)` bottoms out at `is_odd(0) -> False`. `is_even(7)` bottoms out at `is_odd(0) -> False`. This works because name lookup happens at call time, so each function can reference the other even though they're defined in sequence."
+  section: "7-mutual-recursion"
+  sectionTitle: "Mutual recursion"
+
+- id: q14
+  type: predict-output
+  code: |
+    def collect(node):
+        # node is (value, left, right) or None
+        if node is None:
+            return []
+        value, left, right = node
+        return [value] + collect(left) + collect(right)
+
+    tree = (1, (2, (4, None, None), (5, None, None)), (3, None, None))
+    print(collect(tree))
+  accepted:
+    - "[1, 2, 4, 5, 3]"
+    - "[1, 2, 4, 5, 3]\n"
+  explanation: "Preorder traversal: visit root, then left subtree, then right subtree. Tree root is 1; left subtree rooted at 2 contains 4 and 5 (visited in that order); right subtree is just 3. So the order is 1, 2, 4, 5, 3."
+  section: "4-when-recursion-wins"
+  sectionTitle: "When recursion wins"
+
+- id: q15
+  type: predict-output
+  code: |
+    def collect_iter(root):
+        # root is (value, left, right) or None
+        if root is None:
+            return []
+        result = []
+        stack = [root]
+        while stack:
+            value, left, right = stack.pop()
+            result.append(value)
+            if right is not None:
+                stack.append(right)
+            if left is not None:
+                stack.append(left)
+        return result
+
+    tree = (1, (2, (4, None, None), (5, None, None)), (3, None, None))
+    print(collect_iter(tree))
+  accepted:
+    - "[1, 2, 4, 5, 3]"
+    - "[1, 2, 4, 5, 3]\n"
+  explanation: "The iterative version matches the recursive preorder from the previous question. Push right first so that left ends up on top of the stack and is popped next. Visit 1, push right=3 and left=2 (so 2 is on top), pop 2, push right=5 then left=4, pop 4, pop 5, pop 3. Order: 1, 2, 4, 5, 3."
+  section: "5-recursion-to-iteration"
+  sectionTitle: "Converting recursion to iteration"
+
+- id: q16
+  type: predict-output
+  code: |
+    from functools import cache
+
+    calls = []
+
+    @cache
+    def compute(x):
+        calls.append(x)
+        return x * 2
+
+    print(compute(3))
+    print(compute(3))
+    print(compute(5))
+    print(compute(3))
+    print(calls)
+  accepted:
+    - "6\n6\n10\n6\n[3, 5]"
+    - "6\n6\n10\n6\n[3, 5]\n"
+  explanation: "`@cache` runs the function body only the first time each argument is seen. The side effect (`calls.append(x)`) fires on the first `compute(3)` and the first `compute(5)`, but not on the second or third `compute(3)`. This is a textbook case of why memoizing a function with side effects is dangerous — the side effect silently stops happening. `calls` ends up as `[3, 5]`, not `[3, 3, 5, 3]`."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q17
+  type: predict-output
+  code: |
+    def depth(node):
+        if node is None:
+            return 0
+        _, left, right = node
+        return 1 + max(depth(left), depth(right))
+
+    t1 = None
+    t2 = (1, None, None)
+    t3 = (1, (2, (3, None, None), None), None)
+    t4 = (1, (2, None, None), (3, (4, None, None), None))
+    print(depth(t1))
+    print(depth(t2))
+    print(depth(t3))
+    print(depth(t4))
+  accepted:
+    - "0\n1\n3\n3"
+    - "0\n1\n3\n3\n"
+  explanation: "`depth(None) = 0` (base case). A single node is depth 1. The left chain `1 -> 2 -> 3` is depth 3. The branching tree `1` with a depth-1 left subtree and a depth-2 right subtree (`3 -> 4`) is `1 + max(1, 2) = 3`. Each recursive call increments by 1 off the deepest subtree."
+  section: "1-base-recursive"
+  sectionTitle: "Base and recursive cases"
+
+- id: q18
+  type: predict-output
+  code: |
+    import sys
+
+    def run(n):
+        if n == 0:
+            return "done"
+        return run(n - 1)
+
+    try:
+        original = sys.getrecursionlimit()
+        sys.setrecursionlimit(50)
+        try:
+            run(10_000)
+        except RecursionError:
+            print("caught RecursionError")
+    finally:
+        sys.setrecursionlimit(original)
+    print("after")
+  accepted:
+    - "caught RecursionError\nafter"
+    - "caught RecursionError\nafter\n"
+  explanation: "With the limit set to 50, `run(10_000)` exceeds the frame limit well before reaching its base case and raises `RecursionError`. The `except` clause catches it and prints. The `finally` restores the original limit — important so the rest of the program continues to behave normally — and execution continues."
+  section: "3-recursion-limit"
+  sectionTitle: "The recursion limit"
+
+- id: q19
+  type: fix-bug
+  prompt: "`sum_to` should return the sum `n + (n-1) + ... + 1 + 0`, but it raises `RecursionError` on positive `n`. Fix it."
+  starter: |
+    def sum_to(n):
+        if n == 0:
+            return 0
+        return n + sum_to(n + 1)
+  tests: |
+    def test_zero():
+        assert sum_to(0) == 0
+    def test_one():
+        assert sum_to(1) == 1
+    def test_small():
+        assert sum_to(5) == 15
+    def test_ten():
+        assert sum_to(10) == 55
+  explanation: "The reduction goes in the wrong direction: `n + 1` moves *away* from the base case `n == 0`, so for any positive `n` the recursion never terminates and eventually hits `RecursionError`. Change `n + 1` to `n - 1` so the argument strictly decreases toward zero. This is bug #2 from section 1: the base case exists but is unreachable from the starting input because the reduction is wrong. (In real code you'd write this as a loop or `sum(range(n+1))` — linear recursion in Python is a bad shape.)"
+  section: "1-base-recursive"
+  sectionTitle: "Base and recursive cases"
+
+- id: q20
+  type: fix-bug
+  prompt: "`fib` is correct but painfully slow for `n > 35` because it recomputes the same subproblems exponentially many times. Add memoization so `fib(50)` returns instantly. Do not rewrite it as a loop; keep the recursive structure."
+  starter: |
+    def fib(n):
+        if n < 2:
+            return n
+        return fib(n - 1) + fib(n - 2)
+  tests: |
+    def test_small_values():
+        assert fib(0) == 0
+        assert fib(1) == 1
+        assert fib(2) == 1
+        assert fib(5) == 5
+    def test_tenth():
+        assert fib(10) == 55
+    def test_large_completes_quickly():
+        # Without memoization this would take many seconds; with it, microseconds.
+        import time
+        start = time.perf_counter()
+        result = fib(50)
+        elapsed = time.perf_counter() - start
+        assert result == 12586269025
+        assert elapsed < 1.0, f"fib(50) too slow: {elapsed:.2f}s — did you memoize?"
+  explanation: "Add `from functools import cache` and decorate `fib` with `@cache` (or `@lru_cache(maxsize=None)`). The recursive structure is unchanged, but each `n` is now computed once, bringing the complexity from roughly O(φⁿ) down to O(n). `fib(50)` goes from taking many seconds to microseconds. Note that `@cache` is safe here because `fib` is pure — no side effects, no I/O, same argument always produces the same result."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q21
+  type: fix-bug
+  prompt: "`count_nodes` should count nodes in a binary tree represented as `(value, left, right)` or `None`. Two tests fail. Find and fix the bug."
+  starter: |
+    def count_nodes(node):
+        if node is None:
+            return 1
+        _, left, right = node
+        return 1 + count_nodes(left) + count_nodes(right)
+  tests: |
+    def test_empty():
+        assert count_nodes(None) == 0
+    def test_single():
+        assert count_nodes((1, None, None)) == 1
+    def test_three():
+        assert count_nodes((1, (2, None, None), (3, None, None))) == 3
+    def test_chain():
+        t = (1, (2, (3, None, None), None), None)
+        assert count_nodes(t) == 3
+  explanation: "The base case is wrong. A missing subtree (`None`) is not a node — it should contribute 0, not 1. As written, the function double-counts every `None` child, giving inflated counts. Fix: `if node is None: return 0`. This is bug #3 from section 1: correct termination, wrong reduction — no exception, just silently wrong output."
+  section: "1-base-recursive"
+  sectionTitle: "Base and recursive cases"
+
+- id: q22
+  type: fix-bug
+  prompt: "`get_price` fetches stock prices from a fake API, and was memoized for speed. But users report that prices never update — the cache returns the original value forever. Remove or replace the memoization so every call reflects a fresh fetch, while still avoiding pointless recomputation within a single batch call to `get_batch`."
+  starter: |
+    from functools import cache
+
+    _fake_api_calls = []
+
+    def _fetch_price_from_api(symbol):
+        # In real code, this would be a network call.
+        _fake_api_calls.append(symbol)
+        return len(symbol) * 10  # pretend price
+
+    @cache
+    def get_price(symbol):
+        return _fetch_price_from_api(symbol)
+
+    def get_batch(symbols):
+        # Deduplicate requests within a single batch.
+        return [get_price(s) for s in symbols]
+  tests: |
+    def test_batch_deduplicates_within_call():
+        _fake_api_calls.clear()
+        get_batch(["AAPL", "MSFT", "AAPL", "MSFT", "AAPL"])
+        # Only two unique symbols in this batch, so the API should see two calls.
+        assert sorted(_fake_api_calls) == ["AAPL", "MSFT"]
+    def test_second_batch_refetches():
+        _fake_api_calls.clear()
+        get_batch(["AAPL"])
+        get_batch(["AAPL"])
+        # Two separate batches must both trigger a fresh fetch.
+        assert _fake_api_calls == ["AAPL", "AAPL"]
+  explanation: "`@cache` on `get_price` is wrong here: prices are time-sensitive, so caching globally returns stale data forever. The fix is to scope memoization to a single batch. One clean approach: remove `@cache` from `get_price`, and build a local cache inside `get_batch`: `cache = {}; return [cache.setdefault(s, get_price(s)) for s in symbols]`. Another: give `get_batch` its own inner function decorated with `@cache`, so the cache lives only for that batch. Either way, calls across batches refetch; calls within a batch deduplicate. This is section 6's 'time-sensitive results' pitfall."
+  section: "6-memoization"
+  sectionTitle: "Memoization"
+
+- id: q23
+  type: refactor
+  prompt: "`flatten_list` walks a nested list recursively, but for long *flat* input lists it hits `RecursionError` because it recurses once per element. Rewrite it so flat inputs don't consume stack depth — only nested substructures should recurse. Behavior must match on all inputs."
+  starter: |
+    def flatten_list(items):
+        if not items:
+            return []
+        head, *rest = items
+        if isinstance(head, list):
+            return flatten_list(head) + flatten_list(rest)
+        return [head] + flatten_list(rest)
+  tests: |
+    def test_empty():
+        assert flatten_list([]) == []
+    def test_flat():
+        assert flatten_list([1, 2, 3]) == [1, 2, 3]
+    def test_nested():
+        assert flatten_list([1, [2, 3], 4]) == [1, 2, 3, 4]
+    def test_deeply_nested():
+        assert flatten_list([1, [2, [3, [4, [5]]]]]) == [1, 2, 3, 4, 5]
+    def test_long_flat_input_no_recursion_error():
+        big = list(range(5000))
+        assert flatten_list(big) == big
+  explanation: "The starter recurses on *every* element of the list (via `rest`), so a flat list of 5000 elements needs a recursion depth of 5000 — well over the default limit. The fix is to loop over the top-level elements and only recurse into nested sub-lists:\n\n```python\ndef flatten_list(items):\n    out = []\n    for item in items:\n        if isinstance(item, list):\n            out.extend(flatten_list(item))\n        else:\n            out.append(item)\n    return out\n```\n\nRecursion depth is now driven by *nesting depth*, not by list length. A 10,000-element flat list uses depth 1; a `[1, [2, [3, ...]]]` of nesting 10 uses depth 10. This is a direct application of section 2's rule: don't use recursion where the depth scales with input length — use a loop."
+  section: "2-no-tco"
+  sectionTitle: "Why Python has no tail-call optimization"
+
+- id: q24
+  type: refactor
+  prompt: "`tree_sum` is recursive and works fine on balanced trees, but a user wants to run it on a degenerate linked-list-shaped tree (all left children, 10,000 deep) without raising `RecursionError`. Rewrite it iteratively using an explicit stack. Behavior must match on all tree shapes."
+  starter: |
+    def tree_sum(node):
+        # node is (value, left, right) or None.
+        if node is None:
+            return 0
+        value, left, right = node
+        return value + tree_sum(left) + tree_sum(right)
+  tests: |
+    def test_empty():
+        assert tree_sum(None) == 0
+    def test_single():
+        assert tree_sum((5, None, None)) == 5
+    def test_balanced():
+        t = (1, (2, None, None), (3, None, None))
+        assert tree_sum(t) == 6
+    def test_nested():
+        t = (1, (2, (4, None, None), (5, None, None)), (3, None, None))
+        assert tree_sum(t) == 15
+    def test_deeply_left_skewed_no_recursion_error():
+        t = None
+        for v in range(10000):
+            t = (v, t, None)
+        assert tree_sum(t) == sum(range(10000))
+  explanation: "Use a list as an explicit stack instead of the call stack:\n\n```python\ndef tree_sum(root):\n    total = 0\n    stack = [root] if root is not None else []\n    while stack:\n        value, left, right = stack.pop()\n        total += value\n        if left is not None:\n            stack.append(left)\n        if right is not None:\n            stack.append(right)\n    return total\n```\n\nBecause addition is commutative, the order in which we pop nodes doesn't affect the sum, so we don't need to worry about pre- vs. post-order or which side to push first. The key change: recursion depth no longer scales with tree depth, because we're using a Python list (which lives on the heap) instead of the C call stack. The degenerate tree now works, and performance on normal trees is the same or better."
+  section: "5-recursion-to-iteration"
+  sectionTitle: "Converting recursion to iteration"
+
+- id: q25
+  type: short-answer
+  question: "Explain why memoization is only safe to apply to pure functions. Give at least two concrete categories of functions where applying `@functools.cache` would silently introduce bugs, and describe the bug in each."
+  reference: "Memoization returns the *first* result computed for each argument tuple and serves it to all subsequent calls. That is correct if and only if the function is pure — same input always yields the same output, and the function has no observable side effects. Concrete categories where memoization silently breaks:\n\n(1) Functions with side effects (printing, logging, writing to a file, appending to a list, sending an email). The side effect fires on the first call for each argument and is silently skipped thereafter, because the cached return value is served without running the body. This looks like 'the logs mysteriously stopped' or 'emails aren't being sent on retries'.\n\n(2) Functions whose return value depends on external state that changes over time (current time, file contents, database rows, API prices, random numbers). The cache returns stale data forever — `get_stock_price('AAPL')` memoized will return the first-seen price on every call until the process ends. Indistinguishable from the function being broken.\n\n(3) Functions taking mutable or unhashable arguments. This doesn't *silently* break — it raises `TypeError: unhashable type` — but it's worth mentioning as the failure mode you actually see.\n\nGiven these, the rule of thumb from section 6: 'if I called this function 100 times with the same input, am I OK with Python only running it once?' If no, don't cache."
+  explanation: "A complete answer should (a) state the core requirement — pure functions only, same input/same output, no observable side effects — and (b) give at least two distinct concrete failure categories with the mechanism of the bug. Strong answers mention: side-effecting functions (the side effect fires only on the first call), time-dependent or I/O-backed results (stale cache), and/or unhashable arguments (raises TypeError). A weaker answer just says 'memoization caches results' without explaining *which kinds of functions* that assumption breaks."
+  section: "6-memoization"
+  sectionTitle: "Memoization"

@@ -1,0 +1,95 @@
+---
+kind: section
+title: "Performance and pitfalls"
+order: 6
+moduleSlug: "04-dicts-sets"
+---
+
+Dicts and sets are fast, but "fast" is not "free." A handful of things to know so you stop being surprised.
+
+### Hashing has a cost
+
+`hash()` is O(1) *in the size of the hash table*, but not O(1) in the size of the key. Hashing a 10-character string and hashing a 10-million-character string are not the same operation — the string hash reads every byte. For typical short keys (identifiers, UUIDs, file paths) this is imperceptible; for very large strings or bytes objects used as dict keys, it's real.
+
+Interned strings and small ints get shortcuts. CPython caches `hash()` on `str` objects after first computation, so a string used repeatedly as a dict key only pays the hashing cost once.
+
+### Memory overhead
+
+A dict carries more memory overhead than an equivalent list or tuple. Each entry stores a hash value, a key pointer, and a value pointer, and the table is kept at roughly 2/3 load factor — so a dict with N entries typically uses around 1.5N slots, and each slot is several machine words. Rough numbers:
+
+```python
+>>> import sys
+>>> sys.getsizeof({})
+64
+>>> sys.getsizeof({i: i for i in range(8)})
+352
+>>> sys.getsizeof([i for i in range(8)])
+120
+```
+
+A 1000-entry dict uses on the order of tens of kilobytes. Usually fine. If you're building millions of small dicts (e.g. parsed rows), consider alternatives: `__slots__` classes, `dataclasses` with `slots=True`, or `NamedTuple`, all of which store fields in fixed offsets rather than a hash table.
+
+Sets have similar overhead. A `set` of N elements uses roughly the same memory as a `dict` of N keys.
+
+### Iteration order is stable within one run
+
+Dict iteration order is insertion order (guaranteed since 3.7). Set iteration order is not specified. But within a *single process run*, both are deterministic — they don't shift between one iteration and the next unless the collection is modified.
+
+That said, don't cross processes with this assumption. Hash randomization (see Section 1) means set iteration order can differ between runs. Code that serializes a set to JSON and expects byte-identical output across runs will break.
+
+### The big pitfall: mutating during iteration
+
+Modifying a dict's or set's *size* while iterating over it raises `RuntimeError: dictionary changed size during iteration`. The iterator holds a reference to the table's internal state, including its bucket count; if the table grows or shrinks (which can trigger a resize), the iterator's indices become meaningless.
+
+```python
+>>> d = {"a": 1, "b": 2, "c": 3}
+>>> for k in d:
+...     if d[k] == 2:
+...         del d[k]
+Traceback (most recent call last):
+  ...
+RuntimeError: dictionary changed size during iteration
+```
+
+The standard fixes:
+
+1. **Iterate over a snapshot.** `for k in list(d):` — now you're iterating the list, and you can delete from `d` freely.
+
+    ```python
+    for k in list(d):
+        if d[k] == 2:
+            del d[k]
+    ```
+
+2. **Build a new collection.** Dict comprehensions are usually clearer than in-place mutation:
+
+    ```python
+    d = {k: v for k, v in d.items() if v != 2}
+    ```
+
+3. **Collect-then-delete.** Useful when the filter is complex:
+
+    ```python
+    to_delete = [k for k, v in d.items() if v == 2]
+    for k in to_delete:
+        del d[k]
+    ```
+
+Note that *updating* an existing key's value during iteration is fine — no size change, no resize, no error. It's only inserts and deletes that trigger the guard. But leaning on that distinction is fragile; prefer one of the three fixes above.
+
+Sets have the same guard and the same fixes. `for x in s: s.discard(x)` raises `RuntimeError`; `for x in set(s): s.discard(x)` works.
+
+> **Warning:** Iterating a dict's `.items()` or `.keys()` is a **view** — it reflects the dict live. Mutating the dict while iterating a view is just as broken as iterating the dict directly. The `list(d)` pattern works because it materializes a snapshot list that's independent of the dict.
+
+<details>
+<summary>Click to expand: when you actually want to modify during iteration</summary>
+
+A lot of "modify during iteration" problems disappear when you rephrase them:
+
+- "Remove items matching predicate" — dict comprehension filter.
+- "Merge in updates" — `d.update(other)` or `d |= other`.
+- "Process each item and accumulate" — use `.items()` without mutation and build a result.
+
+If you *genuinely* need to delete during a single-pass scan (e.g. a huge dict you can't afford to copy), `list(d.keys())` is still cheap in memory for most cases — you're only copying the keys, not the values. For truly enormous dicts where even the key list is too big, reach for a database.
+
+</details>

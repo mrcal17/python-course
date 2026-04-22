@@ -1,0 +1,72 @@
+---
+kind: section
+title: "Keyword-only arguments"
+order: 2
+moduleSlug: "06-function-mechanics"
+---
+
+Sometimes you want to force the caller to pass an argument *by keyword*, not positionally. Python lets you say that in the signature, and the mechanism is subtle: anything after a `*` in the parameter list is keyword-only.
+
+```python
+def connect(host: str, port: int, *, timeout: float = 10.0, retries: int = 3) -> None:
+    ...
+```
+
+```python
+>>> connect("localhost", 5432, timeout=5.0)          # fine
+>>> connect("localhost", 5432, 5.0)                  # TypeError
+TypeError: connect() takes 2 positional arguments but 3 were given
+```
+
+The bare `*` has no name and collects nothing — it's purely a separator that marks the boundary. Everything before it can be positional or keyword; everything after it *must* be keyword.
+
+You can also use `*args` as the separator, which has a different effect: it still forces keyword-only for what follows, but *also* accepts arbitrary extra positional arguments:
+
+```python
+def log(*messages: str, level: str = "INFO", file=None) -> None:
+    ...
+```
+
+```python
+>>> log("boot", "ok", level="DEBUG")
+>>> log("boot", "ok", "DEBUG")   # "DEBUG" goes into messages, level stays "INFO"
+```
+
+Both forms exist because they do different things. Use the bare `*` when you have a fixed set of positional parameters and want the rest to be keyword-only. Use `*args` when you also want variadic positional capture.
+
+**When to force keyword-only.** Two situations keep coming up.
+
+**Call-site clarity for boolean-like or configuration flags.** A positional `True` at a call site is a puzzle — the reader has to go look up the signature to know what `True` means. A keyword argument reads itself:
+
+```python
+# unclear:
+parse(data, True, False)
+
+# obvious:
+parse(data, strict=True, allow_nulls=False)
+```
+
+By making `strict` and `allow_nulls` keyword-only in the definition, you prevent the unreadable call site from ever happening:
+
+```python
+def parse(data: str, *, strict: bool = False, allow_nulls: bool = True) -> dict:
+    ...
+```
+
+Good rule: if a parameter is a flag, a mode, or a configuration knob — especially a boolean — make it keyword-only.
+
+**APIs likely to grow.** If you expect to add parameters later, putting them after `*` protects callers. You can reorder keyword-only parameters, insert new ones in the middle, or deprecate old ones, and no call site breaks because nobody was relying on positions. Positional parameters, by contrast, are a public contract that's painful to change.
+
+```python
+# v1
+def request(url: str, *, timeout: float = 10.0) -> Response: ...
+
+# v2: add retries in the "middle"
+def request(url: str, *, retries: int = 3, timeout: float = 10.0) -> Response: ...
+```
+
+No caller of v1 cares, because no caller was passing `timeout` positionally.
+
+**Discoverability.** Keyword-only arguments show up in `help()` and IDE autocomplete with their names, so callers can discover what's available. That's one more reason to prefer them for anything optional.
+
+> **Aside:** You will occasionally see `*,` used in contexts where the function has no preceding positional parameters at all — `def f(*, x, y): ...`. That's perfectly legal: every parameter is keyword-only. For small helpers where the argument names carry real meaning, this can be a deliberate readability choice.

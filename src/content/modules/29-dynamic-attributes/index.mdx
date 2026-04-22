@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Dynamic Attributes"
+order: 29
+---
+
+Most attributes on most Python objects are boring. You write `self.name = "Ada"` in `__init__`, later you write `obj.name`, and Python reads the string out of `obj.__dict__`. That's it — a dictionary lookup, fast, predictable, uninteresting. The interesting thing is that the whole mechanism is a protocol, and like every Python protocol, you can plug into it. Override the right dunder and `obj.name` stops being a dictionary lookup. It can hit a remote API, consult a config file, validate a value on assignment, or fabricate the attribute on the fly from something else entirely.
+
+That's what this module is about. Python exposes four hooks for attribute access — `__getattr__`, `__getattribute__`, `__setattr__`, `__delattr__` — plus `__dir__` for customizing what `dir(obj)` advertises. Together they let you build objects whose attribute surface is **computed**, **routed**, or **validated**, not stored. This is the engine behind a surprising amount of real Python: SQLAlchemy's `User.email` that translates into a SQL column reference; the config wrapper that lets you write `settings.database.host` on top of a parsed YAML file; the JSON-API client that exposes `response.user.address.city` over a dict tree you never actually flatten; the lazy-loading `LazyObject` in Django that stands in for a database row until something touches it.
+
+The usual confusion is that `__getattr__` and `__getattribute__` sound like the same thing and aren't. `__getattribute__` is called for **every** attribute access, including successful ones; it's the top of the lookup pipeline, and overriding it is a loaded gun. `__getattr__` is a **fallback** — Python only calls it when the normal lookup has already failed. Ninety-nine percent of the time `__getattr__` is the hook you actually want, because it composes cleanly with the rest of Python's attribute machinery. The other one percent is where `__getattribute__` earns its keep (logging, transparent proxies, enforcing access control before the normal lookup runs), and we'll cover that case with appropriate warnings.
+
+Along the way we'll look at the full attribute lookup order — data descriptors on the type, then the instance `__dict__`, then non-data descriptors and the class `__dict__`, then `__getattr__` — because you can't reason about these hooks without knowing where they sit in the pipeline. We'll cover `__dir__` and why it matters for tooling (IPython autocomplete, Jupyter's object explorer). And we'll end with patterns: the JSON-to-object wrapper (every Python programmer writes one eventually), the proxy/decorator pattern, and the common anti-patterns — most notably, reaching for `__getattr__` when a plain `@property` would have been clearer.
+
+The capstone is that JSON-to-object wrapper. You'll write `Wrapped(some_nested_dict)` and then access `.user.address.city` on it like it's a real object graph, backed entirely by attribute lookup hooks.
+
+Use the table of contents below to work through each section.

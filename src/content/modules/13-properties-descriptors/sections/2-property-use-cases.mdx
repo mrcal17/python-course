@@ -1,0 +1,87 @@
+---
+kind: section
+title: "When to reach for @property"
+order: 2
+moduleSlug: "13-properties-descriptors"
+---
+
+Four patterns cover nearly every real use of `@property`.
+
+**1. Validation on assignment.** You want `obj.x = v` to raise early if `v` is nonsense, rather than letting bad state propagate until some later operation fails confusingly. The temperature example from the last section is the canonical form: the setter checks and either stores or raises.
+
+```python
+class Percentage:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    @property
+    def value(self) -> float:
+        return self._value
+
+    @value.setter
+    def value(self, v: float) -> None:
+        if not 0 <= v <= 100:
+            raise ValueError(f"percentage must be 0-100, got {v}")
+        self._value = v
+```
+
+Note that the validation runs in `__init__` too, because `self.value = value` in `__init__` is a *write*, which dispatches to the setter. You get one place to enforce the invariant instead of duplicating the check at every entry point.
+
+**2. Computed from other fields.** The attribute is derived, not stored. Reading it runs a small function; writing is either disallowed or translated back into the underlying fields.
+
+```python
+class Rectangle:
+    def __init__(self, width: float, height: float) -> None:
+        self.width = width
+        self.height = height
+
+    @property
+    def area(self) -> float:
+        return self.width * self.height
+
+    @property
+    def diagonal(self) -> float:
+        return (self.width ** 2 + self.height ** 2) ** 0.5
+```
+
+Callers write `rect.area`, not `rect.area()`. The pay-off is conceptual: `area` *is* an attribute of the rectangle — it just happens to be derived. Making it look like a method (`rect.area()`) would invite the mental question "does this have side effects? is it expensive?" which distracts from the fact that it's a simple value.
+
+**3. Lazy-but-cached values.** Sometimes the computation is expensive and the result shouldn't change for the life of the instance. You want to defer until first access, then stash the result. You can write this by hand with a property plus a sentinel, but the stdlib has a dedicated tool: `functools.cached_property`.
+
+```python
+from functools import cached_property
+
+class Dataset:
+    def __init__(self, path: str) -> None:
+        self.path = path
+
+    @cached_property
+    def statistics(self) -> dict:
+        print(f"computing statistics for {self.path} (expensive)")
+        # ... read the file, compute means, histograms, etc. ...
+        return {"mean": 42.0, "stdev": 3.14}
+```
+
+On first access, `dataset.statistics` runs the function and stores the result *in the instance's `__dict__`* under the same name. Subsequent accesses skip the method entirely — Python finds `statistics` on the instance before it would consult the class, and the cached value is returned directly. `cached_property` is itself implemented as a descriptor (it's a non-data descriptor, which is why the instance `__dict__` shadows it on the second hit — we'll see why in the next section).
+
+> **Note:** `cached_property` requires the class to be writeable through `__dict__`. It doesn't work on classes with `__slots__` unless you explicitly include the attribute name in `__slots__`, and even then the caching mechanics are subtly different. A regular `@property` is slot-friendly.
+
+**4. Read-only public interface.** You have some internal state you want to expose for reading but forbid writing. A property with only a getter does this — assignment raises `AttributeError`.
+
+```python
+class Order:
+    def __init__(self, items: list) -> None:
+        self._items = list(items)
+
+    @property
+    def items(self) -> tuple:
+        return tuple(self._items)   # defensive copy as a tuple
+
+    @property
+    def total(self) -> float:
+        return sum(item.price for item in self._items)
+```
+
+`order.items` gives callers a read-only view (a tuple, so they can't even mutate the copy). `order.total` is derived. Neither can be assigned from outside. The invariants are enforced by the interface itself.
+
+When *not* to use `@property`: when the computation has observable side effects, takes non-trivial time without caching, or depends on arguments. Those should be methods. The attribute-access syntax promises "cheap, idempotent read" — if you violate that, callers will be surprised when reading `obj.x` twice costs them a database round-trip.

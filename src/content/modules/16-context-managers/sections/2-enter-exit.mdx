@@ -1,0 +1,94 @@
+---
+kind: section
+title: "__enter__ and __exit__"
+order: 2
+moduleSlug: "16-context-managers"
+---
+
+The context manager protocol is two methods:
+
+- `__enter__(self)` — called when Python enters the `with` block. Its return value is what `as name` binds to. If you don't need a handle, return `self` (the convention for "the manager is also the resource").
+- `__exit__(self, exc_type, exc_value, traceback)` — called when Python leaves the `with` block, by any path. Its three arguments describe an exception if one is propagating; all three are `None` on a normal exit. The return value controls whether a propagating exception is suppressed.
+
+That's the whole protocol. Let's build one by hand.
+
+```python
+class Timer:
+    def __enter__(self):
+        import time
+        self._t0 = time.perf_counter()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        import time
+        self.elapsed = time.perf_counter() - self._t0
+        # Return None (or False) — do not suppress exceptions.
+```
+
+```python
+>>> with Timer() as t:
+...     sum(range(10_000_000))
+...
+>>> t.elapsed
+0.13...
+```
+
+`__enter__` captured the start time and returned `self`, so `as t` binds to the `Timer` instance. `__exit__` ran when the block ended and recorded the elapsed time. The `Timer` *is* the resource — there's no separate handle to hand out.
+
+Now the exception-handling part. `__exit__` receives three arguments describing any exception propagating out of the `with` body. On a clean exit they're all `None`. On an exception, they're the standard triple: the exception class, the exception instance, and the traceback.
+
+```python
+class Logged:
+    def __enter__(self):
+        print("enter")
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        if exc_type is None:
+            print("exit clean")
+        else:
+            print(f"exit with {exc_type.__name__}: {exc_value}")
+        # No return → returns None → exception keeps propagating.
+```
+
+```python
+>>> with Logged():
+...     raise ValueError("bad thing")
+...
+enter
+exit with ValueError: bad thing
+Traceback (most recent call last):
+    ...
+ValueError: bad thing
+```
+
+The exit method runs, sees the exception, logs it — and then the exception keeps propagating. That's what you want almost always.
+
+The one exception (pun grudgingly accepted) is when you want the context manager to *suppress* the error. `__exit__` suppresses by returning a truthy value — typically `True`. Most of the time you do not want this; silently swallowing exceptions is a great way to hide bugs. A legitimate use is a context manager whose job *is* to swallow a specific category, like `contextlib.suppress(FileNotFoundError)`:
+
+```python
+class SuppressValueError:
+    def __exit__(self, exc_type, exc_value, traceback):
+        if exc_type is ValueError:
+            return True   # swallow ValueError; propagate everything else
+        return False      # or just: return None
+
+    def __enter__(self):
+        return self
+```
+
+```python
+>>> with SuppressValueError():
+...     int("not a number")
+...
+>>> # No traceback — the ValueError was suppressed.
+```
+
+A few rules to internalize:
+
+- **Never raise from `__enter__` unless you also clean up anything you've already allocated.** If `__enter__` acquires resource A, then acquires resource B and fails, you have to release A on the way out — `__exit__` will *not* be called, because the `with` block was never entered.
+- **`__exit__` should be idempotent and defensive.** It may be called after partial setup in some patterns, and it will certainly be called on every exit path. Code it so double calls are harmless.
+- **Return `None` (or `False`) from `__exit__` unless you specifically intend to suppress.** Accidentally returning a truthy value eats exceptions and makes debugging miserable.
+- **Don't rely on the exception arguments to do anything other than introspect.** Re-raising from inside `__exit__` is allowed, but replacing one exception with another is a power tool — Python will chain them via `__context__`, which is correct but can confuse readers.
+
+> **Note:** on Python 3.11+ there's also `__aenter__` / `__aexit__` for `async with`. Same protocol, same semantics, just `await`-able. We'll meet those in the concurrency module.

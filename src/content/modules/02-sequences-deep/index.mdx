@@ -1,0 +1,17 @@
+---
+kind: module
+title: "Sequences in Depth"
+order: 2
+---
+
+The word "sequence" sounds so ordinary that it's easy to miss how much Python packs into the concept. A sequence is, loosely, a finite ordered thing you can index into with an integer — but that definition covers `str`, `bytes`, `list`, `tuple`, `range`, `array.array`, `bytearray`, `memoryview`, and more. Each of these implements the same small protocol (indexing, length, iteration, membership) and each makes different trade-offs on mutability, memory layout, element type, and the operations that are fast. Knowing the menu — and why the choices differ — is the difference between "I always use a list" and writing code that's both ergonomic and appropriately efficient.
+
+Once you see sequences as a family, slicing and unpacking stop looking like syntax tricks and start looking like uniform operations defined on every member. `obj[start:stop:step]` is not something special the list type does; it's a `slice` object handed to `__getitem__`, and any sequence-like class you write can accept it. Tuple unpacking — `x, y, z = point`, `first, *rest = items`, `(a, b), c = nested` — is not a list or tuple feature either; it's iteration, which means it works on anything iterable, including your own classes. The data model from Module 1 is still doing the work underneath.
+
+This module has three goals. First, give you a map of the sequence landscape so you can pick the right one: `list` for heterogeneous mutable data, `tuple` for immutable records *and* for fixed-length homogeneous data, `array.array` for dense numeric data when `list` is too wasteful, `collections.deque` when you need O(1) push and pop at both ends, `str` and `bytes` for text and bytes respectively, and `range` as the lazy arithmetic progression that doesn't materialize its elements. Second, teach the full slicing grammar — including the third stride argument, `None` as the "open" sentinel, negative indices, and slice assignment — so that reading `matrix[::2, ::-1]`-style NumPy code later feels like an extension of something you already know rather than a new language. Third, drill tuple unpacking until it's reflex: `*rest`, nested patterns, the `_` convention for throwaway values, and why function signatures like `def f(a, b, *args, **kwargs)` are just unpacking in a different outfit.
+
+Along the way we'll talk about tuples playing two different roles — as records (a `(name, age, email)` triple where position matters) versus as frozen lists (a homogeneous sequence you don't want anyone to mutate). Named tuples are the bridge. We'll also look under the hood at how `list` and `tuple` and `array.array` lay out their memory, which explains why numeric-heavy code reaches for `array` and why `list` is so flexible.
+
+By the end of this module you should be able to pick the right sequence type for a job, slice and stride comfortably, and unpack sequences in every form Python offers. The capstone puts these together in a small `RingBuffer` class that implements the sequence protocol by hand.
+
+Use the table of contents below to work through each section.

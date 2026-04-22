@@ -1,0 +1,47 @@
+---
+kind: section
+title: "numba"
+order: 2
+moduleSlug: "35-speeding-up"
+---
+
+`numba` is the lowest-friction option. You import it, put a decorator on the function you want to speed up, and — as long as the function sticks to a restricted subset of Python — the first call triggers a JIT compilation and every subsequent call runs native code.
+
+```python
+import numba
+import numpy as np
+
+@numba.jit
+def sum_of_squares(xs):
+    total = 0.0
+    for x in xs:
+        total += x * x
+    return total
+```
+
+The first call to `sum_of_squares(np.arange(1_000_000, dtype=np.float64))` takes a moment — numba inspects the types of the arguments, specializes the function for those types, runs the resulting IR through LLVM, and caches the compiled code. The second call skips straight to the machine code. On a typical laptop a loop like the one above runs ~50x faster than the pure-Python version, and roughly matches `np.sum(xs ** 2)` because that's also a C loop under the hood.
+
+The workhorse decorator in practice is `@numba.njit`, which is equivalent to `@numba.jit(nopython=True)`. "nopython mode" means numba refuses to fall back to calling into the Python runtime — if anything in the function can't be compiled to native code, compilation fails with a clear error instead of silently producing slow code. Always start with `@njit`; the failure mode "slower than plain Python because numba fell back to object mode" is worse than the failure mode "import error at startup, fix your function."
+
+What numba supports:
+
+- Numeric scalars (`int`, `float`, `bool`) and NumPy arrays of numeric dtypes.
+- Tight `for` and `while` loops, arithmetic, comparisons, indexing.
+- A useful subset of NumPy operations: array indexing, slicing, most `ufunc`s, reductions like `.sum()`, broadcasting in many cases.
+- Tuples of the supported types, and a subset of lists.
+
+What numba does not support:
+
+- Arbitrary Python objects. Custom classes, dicts keyed by strings, most of the standard library (`re`, `json`, `datetime`, `pathlib`, ...). These force object mode or outright fail under `@njit`.
+- String manipulation beyond the basics.
+- Exceptions, with some limitations (they work but are slower than in CPython).
+
+So numba is specifically for **numeric kernels**: a function that takes numbers or NumPy arrays, does arithmetic in a loop, and returns numbers or arrays. Inside that niche, speedups of 10x-100x over pure Python are routine, and often it matches or beats hand-tuned C for the same loop.
+
+Two gotchas worth internalizing:
+
+**Compile latency.** The first call is slow. If you JIT a function that runs 5ms but compiles for 2 seconds, your benchmark — if you run the function once — will report 2 seconds and you will conclude JIT made it slower. Always time the second call, or call `f(*args)` once as a warmup before timing. numba also offers `@njit(cache=True)` which persists the compiled code to disk so subsequent *processes* skip recompilation; useful when you're running short scripts repeatedly.
+
+**Silent type specialization.** If you call `f(int_array)` once and `f(float_array)` once, numba compiles *two* versions and caches both. If you call it with an exotic dtype, it compiles a third. This is usually a good thing, but it means your "fast" function can have a 2-second compile latency the first time a new type shows up in production. The fix: know your dtypes and call once at startup to warm the cache.
+
+> **Aside:** numba also has `@vectorize` and `@guvectorize` for writing NumPy-style ufuncs and generalized ufuncs in Python, and `@njit(parallel=True)` with `numba.prange` to auto-parallelize obvious-looking loops across cores. Both are worth knowing about once `@njit` alone isn't getting you what you need.

@@ -1,0 +1,111 @@
+---
+kind: section
+title: "Unpacking"
+order: 4
+moduleSlug: "02-sequences-deep"
+---
+
+Unpacking is one of those Python features that reads as syntactic elegance and turns out to be deep. The surface form is simple:
+
+```python
+>>> point = (3, 4)
+>>> x, y = point
+>>> x, y
+(3, 4)
+```
+
+Under the hood, that's iteration. Python iterates over the right-hand side and binds the yielded values to the names on the left. Which means unpacking works for *anything iterable*, not just tuples: lists, generators, your own class with `__iter__`, a `str` (character by character), a `range`. If the number of yielded items doesn't match the number of names, you get `ValueError: too many values to unpack` or `ValueError: not enough values to unpack`. That mismatch check is why unpacking is useful — it's a one-line structural assertion.
+
+The classic use is the swap idiom:
+
+```python
+>>> a, b = 10, 20
+>>> a, b = b, a
+>>> a, b
+(20, 10)
+```
+
+The right side `b, a` builds a tuple `(20, 10)`, then unpacks it into `a, b`. No temporary variable needed — the whole operation is atomic at the bytecode level, which is also why it's idiomatic even in tight loops.
+
+**Star-unpacking (`*rest`).** For cases where you know some of the positions but want to grab "everything else" as a list, prefix one target with `*`. Exactly one star is allowed; it can be in any position; the starred target receives a `list` of leftover items.
+
+```python
+>>> first, *rest = [1, 2, 3, 4, 5]
+>>> first, rest
+(1, [2, 3, 4, 5])
+>>> *head, last = [1, 2, 3, 4, 5]
+>>> head, last
+([1, 2, 3, 4], 5)
+>>> first, *middle, last = [1, 2, 3, 4, 5]
+>>> first, middle, last
+(1, [2, 3, 4], 5)
+```
+
+The starred name always binds to a `list`, even when there's nothing left — it can be empty. That's convenient: `first, *rest = [7]` gives `first = 7`, `rest = []`, no error.
+
+**Nested unpacking.** The pattern on the left can mirror the shape of the right side:
+
+```python
+>>> ((a, b), c) = ((1, 2), 3)
+>>> a, b, c
+(1, 2, 3)
+>>> for (name, (x, y)) in [("origin", (0, 0)), ("a", (3, 4))]:
+...     print(name, x, y)
+origin 0 0
+a 3 4
+```
+
+This is the unpacking analogue of destructuring in JavaScript or pattern matching in ML-family languages, and it's particularly clean inside `for` loops over structured data.
+
+**The `_` convention for throwaway.** When you need to unpack but don't care about one of the values, bind it to `_`:
+
+```python
+>>> _, _, year = (11, 17, 2025)
+>>> year
+2025
+>>> for _ in range(3):
+...     print("hi")
+hi
+hi
+hi
+```
+
+`_` is just a normal variable name; there's nothing special about it to the interpreter. The convention is purely social: "I'm telling you I'm not going to use this." Linters and readers respect it. For "don't care about multiple, but keep them together," the common pattern is `*_`:
+
+```python
+>>> first, *_ = [1, 2, 3, 4, 5]
+>>> first
+1
+```
+
+**Unpacking in function signatures and calls.** The `*args` and `**kwargs` you see in function definitions are the same unpacking, aimed at function arguments:
+
+```python
+>>> def first(a, *rest):
+...     return a, rest
+...
+>>> first(1, 2, 3, 4)
+(1, (2, 3, 4))
+>>> args = [10, 20, 30]
+>>> first(*args)
+(10, (20, 30))
+```
+
+In a function *definition*, `*rest` collects extra positional arguments into a tuple (note: tuple in function sigs, list in assignment unpacking — a small inconsistency but easy to remember once you've hit it). In a function *call*, `*args` spreads an iterable out as individual arguments. The symmetry is deliberate: you can round-trip between packed and unpacked forms.
+
+The `**` variant does the same for keyword arguments: `**kwargs` in a definition collects extra keywords as a dict, and `**some_dict` in a call spreads a dict as keyword arguments.
+
+```python
+>>> def describe(**fields):
+...     return fields
+...
+>>> describe(name="ada", role="pioneer")
+{'name': 'ada', 'role': 'pioneer'}
+>>> config = {"host": "localhost", "port": 8080}
+>>> def connect(host, port):
+...     return f"{host}:{port}"
+>>> connect(**config)
+'localhost:8080'
+```
+
+> **Note:** The line between unpacking and iteration is thinner than it looks. `x, y = v` is semantically `x, y = iter(v)` — anything iterable, including a generator you can only consume once, can appear on the right. A subtle gotcha: after `x, y, *rest = some_generator`, the generator is exhausted. The same generator won't yield again.

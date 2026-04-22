@@ -1,0 +1,122 @@
+---
+kind: section
+title: "flatten and unflatten"
+order: 7
+moduleSlug: "42-shape-manipulation"
+---
+
+`flatten` and `unflatten` are the cleanest tools for a very common pattern: you have an N-D tensor, you need to hand it to something that only speaks 2D (a linear layer, a matmul, a loss function), and after the operation you want the original shape back.
+
+### `flatten(start_dim, end_dim)` folds axes together
+
+`x.flatten(start_dim, end_dim=-1)` merges a consecutive range of axes into one. `start_dim` defaults to 0; `end_dim` defaults to the last axis. The output's axis count equals `x.ndim - (end_dim - start_dim)`.
+
+```python
+>>> x = torch.zeros(2, 3, 4, 5)
+>>> x.flatten().shape                    # all axes -> one
+torch.Size([120])
+>>> x.flatten(start_dim=1).shape         # keep dim 0, fold the rest
+torch.Size([2, 60])
+>>> x.flatten(start_dim=1, end_dim=2).shape
+torch.Size([2, 12, 5])
+>>> x.flatten(0, 1).shape                # fold the first two
+torch.Size([6, 4, 5])
+```
+
+The most common call by far is `x.flatten(start_dim=1)` — "keep the batch dim, flatten everything else." That is the shape you want to feed into a fully-connected head after a CNN's feature maps, which are `(B, C, H, W)`. After `flatten(1)`, you have `(B, C*H*W)`, the input a `nn.Linear` expects.
+
+```python
+>>> feat = torch.randn(32, 64, 7, 7)         # (B, C, H, W)
+>>> flat = feat.flatten(start_dim=1)         # (B, C*H*W) = (32, 3136)
+>>> linear = torch.nn.Linear(64 * 7 * 7, 10)
+>>> logits = linear(flat)
+>>> logits.shape
+torch.Size([32, 10])
+```
+
+This is exactly `feat.view(feat.size(0), -1)` in disguise. Both work; `flatten(start_dim=1)` reads slightly better because the intent is explicit.
+
+### `unflatten(dim, sizes)` breaks an axis back apart
+
+The inverse. `x.unflatten(dim, sizes)` takes one axis and splits it into multiple axes whose sizes you specify. The product of `sizes` must equal the original axis length.
+
+```python
+>>> x = torch.zeros(2, 12)
+>>> x.unflatten(1, (3, 4)).shape
+torch.Size([2, 3, 4])
+>>> x.unflatten(1, (4, 3)).shape
+torch.Size([2, 4, 3])
+>>> x.unflatten(1, (2, 2, 3)).shape
+torch.Size([2, 2, 2, 3])
+```
+
+`sizes` can be any tuple or list whose product matches, and (as with `view`) you can pass `-1` for one of them to have PyTorch infer it:
+
+```python
+>>> x.unflatten(1, (3, -1)).shape
+torch.Size([2, 3, 4])
+```
+
+`unflatten` is nothing `view`/`reshape` cannot do, but it is easier to read in code because the axis being split and the new sizes are named explicitly. Compare:
+
+```python
+>>> # harder to read at a glance
+>>> x.view(2, 3, 4)
+
+>>> # easier to read: you can see which dim is being split
+>>> x.unflatten(1, (3, 4))
+```
+
+On a tensor with many axes, this difference compounds.
+
+### The "flatten, op, unflatten" sandwich
+
+The pattern shows up whenever an op wants 2D but your data is really `(B, T, ...)` — the temporal axis has to be folded into the batch for the op, then unfolded back afterwards. A Transformer's per-position linear is the canonical example:
+
+```python
+>>> x = torch.randn(8, 128, 512)         # (B, T, D) — batch, time, features
+>>> linear = torch.nn.Linear(512, 256)
+
+>>> # approach 1: rely on Linear's own batching
+>>> out = linear(x)                      # (B, T, 256) — nn.Linear handles this
+>>> out.shape
+torch.Size([8, 128, 256])
+
+>>> # approach 2: explicit flatten/unflatten
+>>> flat = x.flatten(0, 1)               # (B*T, D) = (1024, 512)
+>>> flat_out = linear(flat)              # (B*T, 256)
+>>> out = flat_out.unflatten(0, (8, 128))  # (B, T, 256)
+>>> out.shape
+torch.Size([8, 128, 256])
+```
+
+`nn.Linear` handles the batched case automatically (it treats every axis except the last as a batch), so you rarely need the explicit form for it. But for operations that genuinely require a 2D input — certain losses, `torch.nn.functional.cross_entropy` on per-position targets, custom kernels — this is the idiom:
+
+```python
+>>> # per-position cross-entropy: logits (B, T, V), targets (B, T)
+>>> logits = torch.randn(8, 128, 1000)
+>>> targets = torch.randint(0, 1000, (8, 128))
+>>> loss = torch.nn.functional.cross_entropy(
+...     logits.flatten(0, 1),    # (B*T, V)
+...     targets.flatten(0, 1),   # (B*T,)
+... )
+```
+
+Same idea: flatten away the axes the op does not understand, let the op do its work, unflatten back if you need the original shape.
+
+### Flatten also exists as `torch.flatten` (free function) and on tensors without `unflatten`
+
+Every tensor has `.flatten()` and `.unflatten()` methods; there is also a free `torch.flatten(x, ...)`. The method form is what you will use 99% of the time. `torch.nn.Flatten` is a module wrapper (default: `start_dim=1`) you drop into `Sequential` when building a model.
+
+```python
+>>> model = torch.nn.Sequential(
+...     torch.nn.Conv2d(3, 16, 3),
+...     torch.nn.AdaptiveAvgPool2d(1),
+...     torch.nn.Flatten(),                # (B, 16, 1, 1) -> (B, 16)
+...     torch.nn.Linear(16, 10),
+... )
+```
+
+No `view`, no `reshape`, no hand-computed product of spatial dims. The module version is a standard part of CNN head construction and you should recognize it when you see it.
+
+> **Note:** `flatten` and `unflatten` return **views** whenever they can (which is almost always for `flatten`, and whenever the requested new axes fit the existing stride pattern for `unflatten`). Under the hood they are both `reshape` calls with friendlier argument lists — and, like `reshape`, they fall back to a copy rather than raising if contiguity forces it.

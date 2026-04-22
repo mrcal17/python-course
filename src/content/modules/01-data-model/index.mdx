@@ -1,0 +1,15 @@
+---
+kind: module
+title: "The Python Data Model"
+order: 1
+---
+
+If you've written Python for a while, you've probably noticed something odd: the language feels unusually consistent. `len` works on strings, lists, dicts, files, NumPy arrays, and Django querysets. You can iterate over a file, a range, a generator, or a tuple with the exact same `for` loop. `in` tests membership in every sequence-like or set-like thing you'll ever meet. This isn't a coincidence, and it isn't because the core developers keep adding special cases. It's because Python defines a small, published protocol, and every object — built-in or user-defined — plays by the same rules.
+
+That protocol is the **Python data model**. It's a set of hooks, each spelled with leading and trailing double underscores, that Python's built-in functions and operators call into when they need to do something with your object. `len(x)` is not magic; it's just a polite way of asking `x` for its `__len__`. `x + y` asks `x` for its `__add__`. `for item in x` asks `x` for its `__iter__`. You don't write `x.__len__()` in user code — but *you implement it* when you want your class to answer that question.
+
+The payoff of understanding this is large. Once you see the data model clearly, writing idiomatic Python stops being about memorizing recipes ("use a list comprehension here, use `enumerate` there") and starts being about picking which protocol you want your class to join. Want your object to be indexable? Implement `__getitem__`. Want it to work with `sorted`? Make it comparable, or supply a key. Want it to drop into a set or a `dict` key? Get `__eq__` and `__hash__` right. The built-in machinery does the rest.
+
+This module covers the core dunders you'll use constantly: `__len__`, `__getitem__`, `__repr__`, `__str__`, `__eq__`, `__hash__`, `__bool__`, and a first look at `__iter__`. We'll build a small card deck class that becomes surprisingly powerful with only two methods defined, then work through string representation, equality, hashing, truthiness, and iteration. By the end you should be comfortable reading the [Data Model chapter](https://docs.python.org/3/reference/datamodel.html) in the language reference — which is where you'll go when you need a dunder this module doesn't cover.
+
+Use the table of contents below to work through each section.

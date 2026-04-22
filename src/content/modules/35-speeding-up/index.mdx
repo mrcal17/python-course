@@ -1,0 +1,19 @@
+---
+kind: module
+title: "Speeding Python Up"
+order: 35
+---
+
+Profiling (the previous module) tells you where your program spends its time. Suppose the profiler is clear: one pure-Python function — a tight numeric loop over a few million elements — is eating ninety percent of the wall clock, and you've already done the obvious things. You've vectorized what NumPy could vectorize, you've cached what you could cache, you've picked the right data structure. The hot path is still pure Python and still too slow. Now what?
+
+Now you reach for a language bridge. There are three you should know, and they ask for increasing levels of commitment in exchange for increasing speedups.
+
+**`numba`** is a decorator-based JIT. You put `@numba.jit` on a function and, the first time you call it, numba walks the bytecode, infers types from the arguments, and emits specialized machine code via LLVM. For tight numeric loops over NumPy arrays or scalars, 10x-100x over pure Python is routine. The friction is almost nothing — you add a decorator and maybe a type hint — but numba only supports a subset of Python (numeric types and NumPy, mostly) and the first call pays a compile cost.
+
+**Cython** is ahead-of-time compilation. You write `.pyx` files that look like Python with optional C-style type annotations (`cdef int i`), a build step compiles them to a C extension module, and the compiled code runs at roughly C speed. The friction is real — there's a build pipeline, you're distributing compiled wheels, you're learning a dialect — but the speedup is large and the tool has decades of maturity. Most of the performance-critical internals of NumPy, pandas, scikit-learn, and many scientific packages are Cython.
+
+**PyPy** is a different Python interpreter. It runs your unmodified code under a tracing JIT that specializes hot loops at runtime. For long-running pure-Python programs — web servers, simulations, interpreters — it's often 5x-10x faster than CPython with zero code changes. The catch is that PyPy's C-extension support (via `cpyext`) is slower than CPython's, so a program that spends most of its time in NumPy or `lxml` may be *slower* on PyPy. It's a whole-runtime decision, not a per-function one.
+
+None of these are free lunches. Each has a preferred shape of problem, each has failure modes, and each has a cost — in dependencies, in build complexity, or in the subset of Python you give up. The last section is a decision flow for which one to reach for when.
+
+Use the table of contents below to work through each section.
